@@ -5,6 +5,7 @@
 - **PC doctor: launch options that undo your settings.** It now says when `-dxlevel` or `-autoconfig` is still set; each one resets your video settings at every start.
 - **A switch for the game's sound in the background.** Garry's Mod goes silent when you alt-tab. Meowy settings, General, now has a switch for that (the game's own `snd_mute_losefocus`), so you can keep hearing voice chat or a round starting.
 - **A join's progress on the taskbar.** The game's taskbar button fills while a join loads, so you can alt-tab away and see when you're nearly in.
+- **Waiting for a slot goes on when you leave Find servers.** "Join when a slot opens" on a full server used to stop the moment you closed Find servers or picked another list. Now the pack keeps asking that server every few seconds from the main menu, shows a banner with Cancel, and joins the moment there's room. It stops when you join anything else, cancel, or 45 minutes pass.
 
 **New in 1.9.0:** the join speed-ups look after themselves.
 
