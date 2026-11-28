@@ -2187,11 +2187,22 @@ local OTHERS = { meowy_serverlist_reports = "1", meowy_server_index = "1", meowy
 	meowy_console_badge = "1", meowy_console_overlay = "0" }
 local function toggleNamed(name) return find(function(p) return p.meowyToggle == name end) end
 w = world({ settings = ON, menu = true, others = OTHERS })
+w.cvars.snd_mute_losefocus = "1"   -- the game mutes in the background, as it does by default
 w.concommands.meowy_settings()
 check("settings: a Privacy tab", find(function(p) return p.tabId == "privacy" end) ~= nil, true)
 check("settings: a Performance tab", find(function(p) return p.tabId == "performance" end) ~= nil, true)
 for _, name in ipairs({ "meowy_loadingscreen", "meowy_loading_strip", "meowy_mouse_confine", "meowy_audio_follow", "meowy_console_badge" }) do
 	check("settings: General has " .. name, toggleNamed(name) ~= nil, true)
+end
+-- The game's own background-sound setting: shown as it is, changed through the console.
+do
+	local bg = toggleNamed("background_sound")
+	check("settings: background sound has a switch", bg ~= nil, true)
+	check("settings: it shows the game's value (muted in the background: off)", bg and bg.on, false)
+	if bg then bg:SetOn(true) end
+	check("settings: on sets snd_mute_losefocus 0", w.commands[#w.commands], "snd_mute_losefocus 0")
+	if bg then bg:SetOn(false) end
+	check("settings: off sets it back to 1", w.commands[#w.commands], "snd_mute_losefocus 1")
 end
 check("settings: General has the other-servers loading screen choice",
 	find(function(p) return p.meowyChoice == "meowy_loadingscreen_everywhere" end) ~= nil, true)
