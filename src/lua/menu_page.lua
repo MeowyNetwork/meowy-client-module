@@ -583,6 +583,30 @@ end
 
 local browsePassword   -- { i, password } for the next join of that row (never logged)
 
+-- The slot queue: one full server waited for. The page's "Join when a slot
+-- opens" starts it; from then on it lives here, so it goes on with Find
+-- servers closed or another list open. Every QUEUE_EVERY seconds the server
+-- is asked (the game's own ping); the moment it has room, it's joined, the
+-- way a click on Join is. It ends when the player joins anything, cancels, or
+-- QUEUE_MAX has passed. The page is told (window.MeowyQueue) so the home
+-- screen shows a banner with Cancel and the server's details show the state.
+local QUEUE_EVERY, QUEUE_MAX = 5, 45 * 60
+local queue        -- { address, name, since, next, password }
+local queueSent    -- what the page was last told (an address, or false)
+local function queueTell()
+	if not (IsValid(pnlMainMenu) and pnlMainMenu.Call) then return end
+	local key = queue and queue.address or false
+	if key == queueSent then return end
+	queueSent = key
+	pnlMainMenu:Call("window.MeowyQueue = " .. (queue and Home.encode({ a = queue.address, n = queue.name }) or "null")
+		.. ";\nif (window.MeowyShellQueue) window.MeowyShellQueue();\nif (window.MeowyBrowse && window.MeowyBrowse.queue) window.MeowyBrowse.queue();\n")
+end
+local function queueStop(why)
+	if not queue then return end
+	log("slot queue: stopped waiting for %s (%s)", queue.address, why)
+	queue = nil
+end
+
 -- The page's messages: kind -> handler(value). Anything else is ignored.
 local handlers = {
 	browse = function(v) browseStart(v) end,
@@ -623,6 +647,18 @@ local handlers = {
 		browsePassword = nil
 		join(address)
 	end,
+	-- "Join when a slot opens" on a full server's details: the row's server is
+	-- waited for (its password, if one was typed for it, kept for that join).
+	browse_wait = function(v)
+		local address = browseAddress(v)
+		local i = math.floor(tonumber(v) or 0)
+		local r = browse.rows[i]
+		if not address or not r or not (serverlist and isfunction(serverlist.PingServer)) then return end
+		queue = { address = address, name = Home.clean and Home.clean(r.name or "") or tostring(r.name or ""), since = SysTime(), next = 0,
+			password = browsePassword and browsePassword.i == i and browsePassword.password or nil }
+		log("slot queue: waiting for a slot on %s", address)
+	end,
+	wait_cancel = function() queueStop("cancelled") end,
 	-- "12:secret": the password for row 12's next join.
 	browse_pass = function(v)
 		local i, password = tostring(v or ""):match("^(%d+):(.*)$")
@@ -763,6 +799,7 @@ local function tick()
 		html.OnDocumentReady = function(self, url, ...)
 			sent, zoomSent, nextLook, addonsSent, loaded = nil, nil, 0, nil, nil
 			browse.prepSent = nil
+			queueSent = nil   -- the new page is told again
 			-- A new document: every script put in once a page (home.lua's, resilience.lua's) goes in again.
 			menuPage.doc = (menuPage.doc or 0) + 1
 			if ready then return ready(self, url, ...) end
@@ -778,6 +815,29 @@ local function tick()
 	-- measured are saved (never during a join).
 	local away = IsInLoading() or IsInGame()
 	if away and not wasAway then browseSuspend() end
+	-- The slot queue: over once the player is joining anything (this join too).
+	if queue then
+		if away then
+			queueStop("a join started")
+		elseif now - queue.since > QUEUE_MAX then
+			queueStop("no slot in 45 minutes")
+		elseif now >= queue.next and serverlist and isfunction(serverlist.PingServer) then
+			queue.next = now + QUEUE_EVERY
+			local q = queue
+			serverlist.PingServer(q.address, function(_, name, _, _, players, maxplayers)
+				-- An answer for a queue that's gone, or no answer: nothing.
+				if queue ~= q or not name or not tonumber(players) or not tonumber(maxplayers) then return end
+				if tonumber(players) >= tonumber(maxplayers) then return end
+				if IsInLoading() or IsInGame() then return end
+				log("slot queue: %s has room (%d of %d), joining", q.address, players, maxplayers)
+				queue = nil
+				browseStop(true)
+				browseSuspend()
+				if q.password then RunConsoleCommand("password", q.password) end
+				join(q.address)
+			end)
+		end
+	end
 	if wasAway and not away then savePings() end
 	wasAway = away
 
@@ -794,6 +854,7 @@ local function tick()
 		if want then browsePump() else browseStop(away) end   -- in game or switched off: stop asking Steam
 	end
 	if want then browsePrep() end
+	if want or queueSent then queueTell() end
 
 	-- The page's zoom (meowy_menu_scale), on whatever it shows: sent when it
 	-- changes or the page has reloaded (a language change does), and only while

@@ -2420,6 +2420,70 @@ check("find: the answer sent", (w.browseCalls[#w.browseCalls] or ""):find("Meowy
 pinged = {}
 w.post("browse_find", "bad host!")
 check("find: nothing asked for odd text", #pinged, 0)
+-- The slot queue: a full server waited for from here, so it goes on with Find
+-- servers closed; joined the moment the server has room.
+do
+	w = world({ settings = ON, menu = true, convars = PAGE_ON })
+	w.run(1)
+	w.post("browse")
+	w.sq = { { address = "1.2.3.4:27015", name = "Full RP", map = "rp_x", tags = "", desc = "DarkRP", players = 64, max = 64, bots = 0, ping = 30, pass = true } }
+	w.sqDone = true
+	w.run(0.5)
+	local asked = {}
+	w.env.serverlist = { PingServer = function(a, cb) asked[#asked + 1] = { a, cb } end, IsServerFavorite = function() return false end }
+	local row = 1
+	local before = w.connects()
+	w.post("browse_pass", tostring(row) .. ":hunter2")
+	w.post("browse_wait", row)
+	w.run(0.5)
+	check("queue: the server is asked", #asked >= 1, true)
+	check("queue: the page is told, the name as a string", (w.browseJS or ""):find('window.MeowyQueue = {', 1, true) ~= nil and (w.browseJS or ""):find('Full RP', 1, true) ~= nil, true)
+	local address = asked[1][1]
+	asked[#asked][2](30, "Full RP", "DarkRP", "rp_x", 64, 64, 0, true)
+	w.run(0.5)
+	check("queue: still full, no join", w.connects(), before)
+	w.run(6)
+	check("queue: asked again a few seconds later", #asked >= 2, true)
+	asked[#asked][2](30, "Full RP", "DarkRP", "rp_x", 63, 64, 0, true)
+	check("queue: room, joined", w.connects(), before + 1)
+	check("queue: that server", w.lastConnect(), "connect " .. address)
+	check("queue: with the password typed for it", w.commands[#w.commands - 1], "password hunter2")
+	local n = #asked
+	w.run(12)
+	check("queue: over, no more asking", #asked, n)
+end
+-- Cancelled: no more asking, and the page is told.
+do
+	w = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })
+	w.run(1)
+	w.post("browse")
+	w.sq = { { address = "1.2.3.4:27015", name = "A server", map = "rp_x", tags = "", desc = "DarkRP", players = 64, max = 64, bots = 0, ping = 30, pass = false } }
+	w.sqDone = true
+	w.run(0.5)
+	local asked = {}
+	w.env.serverlist = { PingServer = function(a, cb) asked[#asked + 1] = { a, cb } end, IsServerFavorite = function() return false end }
+	w.post("browse_wait", 1)
+	w.run(0.5)
+	check("queue: waiting", #asked, 1)
+	w.post("wait_cancel", "")
+	w.run(12)
+	check("queue: cancelled, no more asking", #asked, 1)
+	-- A late answer for the cancelled wait joins nothing.
+	asked[1][2](30, "A server", "DarkRP", "rp_x", 10, 64, 0, false)
+	check("queue: an answer after cancelling joins nothing", w.joinedVia, nil)
+	-- Waiting, then the player joins something else: the wait is over.
+	w.post("browse_wait", 1)
+	w.run(0.5)
+	local n = #asked
+	w.loading = true
+	w.run(1)
+	w.loading = false
+	w.run(12)
+	-- (The home screen asks its own servers again at the menu; only this one counts.)
+	local later = 0
+	for k = n + 1, #asked do if asked[k][1] == "1.2.3.4:27015" then later = later + 1 end end
+	check("queue: a join of the player's own ends it", later, 0)
+end
 -- Without Steam's lists: the page is told.
 w = world({ settings = ON, menu = true, convars = PAGE_ON })
 w.env.meowy.ServerQueryStart = nil

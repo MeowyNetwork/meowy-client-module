@@ -24,6 +24,10 @@
 		+ '#meowy-shell .ms-link { display: block; font-size: 25px; font-weight: bold; padding: 4px 12px; margin: 0 0 2px -12px; border-radius: 6px; cursor: pointer; outline: none; color: #fff; text-decoration: none; }'
 		+ '#meowy-shell .ms-link:hover, #meowy-shell .ms-link:focus { background: rgba(255,255,255,0.14); color: #ffa; }'
 		+ '#meowy-shell .ms-gap { height: 16px; }'
+		+ '#meowy-shell .ms-queue { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 70%; z-index: 30; background: rgba(16,15,21,0.92); border: 1px solid rgba(255,255,255,0.18); border-radius: 18px; padding: 7px 8px 7px 16px; font-size: 14px; white-space: nowrap; }'
+		+ '#meowy-shell .ms-qtext { display: inline-block; max-width: 620px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }'
+		+ '#meowy-shell .ms-qcancel { display: inline-block; margin-left: 12px; padding: 2px 12px; border-radius: 12px; background: rgba(255,255,255,0.14); cursor: pointer; vertical-align: middle; }'
+		+ '#meowy-shell .ms-qcancel:hover { background: rgba(255,255,255,0.26); }'
 		+ '#meowy-shell .ms-cont { display: none; }'
 		+ '#meowy-shell .ms-cont.on { display: block; }'
 		+ '#meowy-shell .ms-csub { display: block; font-size: 15px; font-weight: normal; opacity: 0.85; white-space: nowrap; }'
@@ -84,6 +88,26 @@
 		return e;
 	}
 	function shell() { return document.getElementById('meowy-shell'); }
+	// The slot queue's banner (menu_page.lua's queue, window.MeowyQueue = { a,
+	// n } or null): which server is waited for, with Cancel, on the home screen
+	// and over Find servers alike. The name is a server's: text only.
+	function queueBanner() {
+		var s = shell(), q = window.MeowyQueue;
+		var b = s ? s.querySelector('.ms-queue') : null;
+		if (!s || !q || typeof q.a !== 'string') {
+			if (b && b.parentNode) b.parentNode.removeChild(b);
+			return;
+		}
+		if (!b) {
+			b = node('div', 'ms-queue');
+			b.appendChild(node('span', 'ms-qtext'));
+			var x = node('span', 'ms-qcancel', 'Cancel');
+			x.onclick = function () { post('wait_cancel', ''); };
+			b.appendChild(x);
+			s.appendChild(b);
+		}
+		b.children[0].textContent = 'Waiting for a slot on ' + (typeof q.n === 'string' && q.n ? q.n : q.a) + '\u2026 You\u2019ll join the moment there\u2019s room.';
+	}
 	// Resting the pointer on a row for a moment: get that server ready (prewarm.h).
 	function intentOn(el, kind, id) {
 		var timer = null;
@@ -444,7 +468,9 @@
 		on = want;
 		newsShown = null;
 		draw();
+		queueBanner();
 	};
+	window.MeowyShellQueue = queueBanner;
 	window.MeowyShellLists = lists;
 	window.MeowyShellContinue = continueEntry;
 	window.MeowyShellParty = party;

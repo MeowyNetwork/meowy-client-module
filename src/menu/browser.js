@@ -230,7 +230,7 @@
 	var TABS = [['internet', 'Internet'], ['favorite', 'Favourites'], ['history', 'History'], ['lan', 'Local network'], ['friends', 'Friends']];
 	var TAB_NAMES = dict();
 	for (var tn = 0; tn < TABS.length; tn++) TAB_NAMES[TABS[tn][0]] = TABS[tn][1];
-	var DETAIL_W = 340, REFRESH_MS = 10000, WAIT_MS = 5000, SELECT_MS = 250, PREFS_MS = 800, PREFS_MAX = 600, PLAYERS_MAX = 256;
+	var DETAIL_W = 340, REFRESH_MS = 10000, SELECT_MS = 250, PREFS_MS = 800, PREFS_MAX = 600, PLAYERS_MAX = 256;
 	var INDEX_REFRESH_MS = 60000;   // a newer index while the Internet list from it stays open
 	var TOGGLES = [['notFull', 'Not full'], ['hasPlayers', 'Has players'], ['noPass', 'No password'], ['hideOutdated', 'Not outdated']];
 
@@ -349,7 +349,7 @@
 	var st = {
 		open: false, built: false, tab: 'internet', lists: {}, gm: null, gmSort: 'players', gmQuery: '', cats: {}, f: freshFilters(),
 		q: '', sortKey: 'rank', reverse: false, sel: null, view: [], viewFor: null, timer: null, first: -1, last: -1,
-		players: null, playersFor: null, waitFor: null, refresh: null, selTimer: null, prefsTimer: null, prefsLoaded: false,
+		players: null, playersFor: null, refresh: null, selTimer: null, prefsTimer: null, prefsLoaded: false,
 		passwords: {}, found: [], foundGen: 0, foundDone: true, foundAsked: '',
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
 	};
@@ -859,14 +859,13 @@
 			if (!st.open || st.sel === null) return;
 			post('browse_select', st.sel);
 			scheduleRefresh();
-		}, st.waitFor !== null ? WAIT_MS : REFRESH_MS);
+		}, REFRESH_MS);
 	}
 	function select(i) {
 		if (st.sel === i) return;
 		st.sel = i;
 		st.players = null;
 		st.playersFor = null;
-		st.waitFor = null;
 		if (st.selTimer) clearTimeout(st.selTimer);
 		st.selTimer = null;
 		if (i !== null) {
@@ -887,7 +886,6 @@
 			return;
 		}
 		if (s.pass && pw) post('browse_pass', s.i + ':' + pw);
-		st.waitFor = null;
 		post('browse_join', s.i);
 	}
 	function fact(box, label, text) {
@@ -970,18 +968,23 @@
 			ui.dFacts.appendChild(how);
 		}
 		clear(ui.dActions);
-		var full = s.players >= s.max, waiting = st.waitFor === s.i;
+		// Waiting for a slot is the pack's menu code's job (menu_page.lua's queue),
+		// so it goes on after this page is closed: window.MeowyQueue says which
+		// server is waited for ({ a: address, n: name }), if any.
+		var q = window.MeowyQueue;
+		var full = s.players >= s.max, waiting = !!(q && q.a === s.address);
 		var jb = node('span', 'mb-join' + (full ? ' full' : ''), full ? 'Join anyway' : 'Join');
 		jb.title = full ? 'It is full: the game will say so unless a slot opens' : '';
 		jb.onclick = function () { join(s); };
 		ui.dActions.appendChild(jb);
 		if (full || waiting) {
 			var w = button(waiting ? 'Waiting for a slot\u2026 (cancel)' : 'Join when a slot opens', waiting ? 'on' : '', function () {
-				st.waitFor = waiting ? null : s.i;
-				if (st.waitFor !== null) post('browse_select', s.i);
-				scheduleRefresh();
-				updateDetail();
+				if (waiting) { post('wait_cancel', ''); return; }
+				var pw = st.passwords[s.i] || '';
+				if (s.pass && pw) post('browse_pass', s.i + ':' + pw);
+				post('browse_wait', s.i);
 			});
+			w.title = waiting ? '' : 'Keeps asking the server and joins the moment there is room, also after you close Find servers';
 			ui.dActions.appendChild(w);
 		}
 		// Its Workshop content, prepared before the join (docs/CONTENT_PLATFORM.md):
@@ -1069,10 +1072,6 @@
 			s.pass = pass === true || pass === 1 || pass === '1' || pass === 'true';
 			s.rank = rank(s) + s.penalty;
 			st.viewFor = null;
-			if (st.waitFor === s.i && s.players < s.max) {
-				st.waitFor = null;
-				join(s);
-			}
 			drawRows(true);
 			updateDetail();
 		}
@@ -1116,7 +1115,6 @@
 		st.reverse = false;
 		st.viewFor = null;
 		st.sel = null;
-		st.waitFor = null;
 		var l = st.lists[tab];
 		if (!l || !l.complete || Date.now() - l.at > STALE) post('browse', tab);
 		scheduleIndexRefresh();
@@ -1262,7 +1260,6 @@
 			st.lists[tab] = l;
 			if (tab === st.tab) {
 				st.sel = null;
-				st.waitFor = null;
 				st.viewFor = null;
 				if (st.gm && st.gm !== ALL) st.gm = null;
 				ui.mainFor = null;
@@ -1330,6 +1327,8 @@
 			st.prep = { i: i, text: typeof text === 'string' ? text : '', ask: ask === true };
 			if (st.sel === i) updateDetail();
 		},
+		// The slot queue changed (window.MeowyQueue): the picked server's button follows.
+		queue: function () { if (st.open && st.sel !== null) updateDetail(); },
 		// The tests' and shell's way in: open(false) closes.
 		open: function (on) { window.MeowyBrowser.open(on !== false); }
 	};
