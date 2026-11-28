@@ -386,6 +386,18 @@ local function openSettings(startTab)
 		settingToggle(blocks, "meowy_audio_follow", "Sound follows your headphones",
 			"When Windows' default sound device changes (headphones plugged in or out), the game's sound restarts so "
 			.. "it follows, instead of staying on the old device until you restart.")
+		-- The game's own setting (snd_mute_losefocus), not one of the pack's: the
+		-- switch shows what the game has and changes that, so the game saves it
+		-- and it stays as set without the pack.
+		if GetConVarString and GetConVarString("snd_mute_losefocus") ~= "" then
+			local t = UI.Toggle(nil, "Keep the game's sound on in the background",
+				"Garry's Mod goes silent when you switch to another window. On: you keep hearing it (voice chat, a round "
+				.. "starting) while alt-tabbed. This is the game's own setting, snd_mute_losefocus.",
+				tonumber(GetConVarString("snd_mute_losefocus")) == 0,
+				function(on) RunConsoleCommand("snd_mute_losefocus", on and "0" or "1") end)
+			t.meowyToggle = "background_sound"
+			blocks[#blocks + 1] = t
+		end
 		heading(blocks, "Console")
 		settingToggle(blocks, "meowy_console_badge", "A small badge for Lua errors",
 			"In place of Garry's Mod's error notices: a count you can click to open the Meowy console's errors.", S(10))

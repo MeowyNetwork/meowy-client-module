@@ -3,6 +3,7 @@
 - **A live status strip on servers with their own loading page.** Their page freezes for most of a join and Windows calls the game "Not Responding", which looks like a crash. A small strip at the top of the window now keeps moving: the stage, the time so far (and the time left on a server you've joined before), and that "Not Responding" is normal there. The server's page stays as it is and clicks go through the strip. Meowy settings, General, turns it off.
 - **What happened?** After Garry's Mod closes unexpectedly, the pack reads the game's own crash report on your PC and says in plain words what kind of crash it was, what most likely caused it (a graphics driver, an overlay, the game's browser, a binary module, running out of memory on the 32-bit game, or the pack itself) and what to try first. **Copy report** gives a short text to paste when you ask for help, with no file paths. It's on the rejoin card, in the PC doctor, and under `meowy_crash_status`. Nothing is sent.
 - **PC doctor: launch options that undo your settings.** It now says when `-dxlevel` or `-autoconfig` is still set; each one resets your video settings at every start.
+- **A switch for the game's sound in the background.** Garry's Mod goes silent when you alt-tab. Meowy settings, General, now has a switch for that (the game's own `snd_mute_losefocus`), so you can keep hearing voice chat or a round starting.
 
 **New in 1.9.0:** the join speed-ups look after themselves.
 
