@@ -282,6 +282,10 @@ on Meowy Network's servers.
     before. It sits at the top because the game's Cancel is at the bottom.
   - Only in a window (borderless or windowed), like the pack's loading screen, and never on a server
     whose page the pack replaces (the loading screen setting on "Every server").
+- **A join's progress on the taskbar** (from 1.9.1). While the pack's loading screen or strip is up, the
+  game's taskbar button fills as the join goes on, from the same stage times as the screen's own
+  estimate, so a join can be followed with the game minimised or behind another window. On a server
+  this PC hasn't timed yet, the button shows activity instead of a length. It's cleared when the join ends.
 - **What a crash was, in plain words** (from 1.9.1). Garry's Mod writes a report when it crashes, and
   it says little to anyone who hasn't read many. The pack reads the last one on this PC (where the game
   stopped, Windows' error code, and what Lua was running) and says what kind of stop it was, what most
