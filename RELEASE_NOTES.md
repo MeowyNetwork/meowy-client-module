@@ -12,6 +12,7 @@
 - **Forget this server.** A link in a server's details removes what the pack remembers about that server on your PC, and tells you what it was.
 - **Bigger console text.** The Meowy console's text size is now a setting: Small, Normal, Large or Larger.
 - **For server owners.** A guide (docs/SERVERS.md) and a one-file addon (sdk/meowy_content) that lets any server have its Workshop content ready before players with the pack join.
+- **Back after a restart, on any server.** A server that says it's about to restart (other servers can now, not only Meowy Network) gets you back by itself once it's up, if you left Stay connected on.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 

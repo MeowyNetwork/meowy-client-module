@@ -34,7 +34,13 @@ end
 --   pcall(meowy.TimelineEvent, "arrested"). Kinds: arrested, released, printer_destroyed, hit_completed,
 --   wanted_on_you. Reasons: "only works on Meowy Network servers", "unknown kind", "timeline unavailable",
 --   "rate limited")
--- meowy.ExpectRestart(seconds) -> true, seconds | false, reason   (1.6+; the server restarts within
+-- meowy.Capabilities() -> { version, restart = true, discord = s, notify = s, timeline = s } | false, reason
+--   (after 1.10.0; any public server. What the player allowed this server: s is "granted", "denied",
+--   "asked" or "none"; all "granted" on ours. Reasons: "only works on a public server", not connected)
+-- meowy.Request({ "discord", "notify", "timeline" }) -> the same table | false, reason   (after 1.10.0;
+--   asks the player, who answers in the menu; once per server per game start. src/server_grants.h)
+-- meowy.ExpectRestart(seconds) -> true, seconds | false, reason   (1.6+; any public server after 1.10.0;
+--   the server restarts within
 --   `seconds`, clamped to 30..600. If the connection ends before then, players who chose to stay
 --   connected are rejoined once the server answers again, within 5 minutes)
 -- meowy.MulticoreManaged() -> true | false (false, reason off our servers)   (1.8.0+; the pack turned
@@ -69,6 +75,11 @@ where it's run from or asks the player first.
 -- meowy.CrashSince(unix) -> bool   (1.8.0+) whether Garry's Mod's crash handler wrote a report
 --   (crashes\*.txt) after `unix` and before this process started: multicore_guard.txt's marker left
 --   behind counts as a crash only then
+-- meowy.ServerGrants() -> { { address, discord = s, notify = s, timeline = s, used = unix, asked = { ... } }, ... }
+--   (after 1.10.0) what the player allowed other servers, and what is waiting for an answer;
+--   meowy.ServerGrantSet(address, capability, "granted" | "denied" | "none") -> ok;
+--   meowy.ServerGrantDismiss(address) puts a request off until the next start. Kept in
+--   server_grants.txt in the pack's folder, not in a convar
 -- meowy.MulticoreStatus() -> "managed" | "setting_off" | "guard_off" | nil   (Lua, multicore.lua; the
 --   PC doctor's multicore tip)
 ```

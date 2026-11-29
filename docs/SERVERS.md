@@ -86,14 +86,51 @@ Worth knowing when a player reports something:
 - **Discord status.** A player can choose to show the server they're on (*Discord status on other servers*, off by default). Your server's name is shown
   as text; nothing your server sends reaches Discord.
 
+## Tell the pack your server is about to restart
+
+After version 1.10.0. When your server restarts on purpose, players with the pack can be brought back
+by themselves once it's up again. Run this on each client shortly before the restart:
+
+```lua
+-- Client side, for example from a net message your restart script sends.
+if util.IsBinaryModuleInstalled("meowy") and pcall(require, "meowy") and meowy.ExpectRestart then
+	pcall(meowy.ExpectRestart, 120)   -- the server goes down within 120 s (30 to 600)
+end
+```
+
+What happens then, for a player who left *Stay connected through drops* on: when the connection
+ends, the pack waits until your server has really gone down, then joins again as soon as it answers.
+If the server never goes down (the player was kicked, or left), nothing happens. A server other than
+Meowy Network's gets at most a few automatic rejoins an hour per player. No permission from the
+player is needed for this one: it only returns them to the server they were on.
+
+## Asking a player for more
+
+Three more things need the player to allow them, per server: showing what they do on your server
+in their **Discord** status, Windows **notifications** while the game is in the background, and
+markers in their **Steam Timeline**. The functions that do these are not open to other servers yet.
+What exists after 1.10.0 is the asking:
+
+```lua
+local caps = meowy.Capabilities and meowy.Capabilities()
+-- { version = "1.10.0", restart = true, discord = "none", notify = "none", timeline = "none" }
+if caps and caps.notify == "none" then meowy.Request({ "notify" }) end
+```
+
+- `meowy.Capabilities()` says what this build offers and what this player allowed **your** server:
+  `"granted"`, `"denied"` (they said no: don't ask again), `"asked"` (waiting for them) or `"none"`.
+  It never says anything about other servers.
+- `meowy.Request({ ... })` asks. Nothing is allowed by calling it; the player answers in the pack's own
+  menu, never in a popup while playing, and the pack counts one request per server per game start.
+- A grant belongs to your server's address and port. It lapses when it hasn't been used for 90 days.
+- Both answer `false, "only works on a public server"` in singleplayer and on LAN.
+
 ## What only Meowy Network's servers can do
 
-The Lua functions in [DEVELOPERS.md](DEVELOPERS.md) (`meowy.DiscordSetActivity`, `meowy.Notify`,
-`meowy.ExpectRestart` and the rest) answer `false, "only works on Meowy Network servers"` anywhere
-else. They change what the player's PC does outside the game (notifications, Discord, an automatic
-rejoin), so they stay closed until there is a way for a player to grant them per server. The content
-list above is different: all it can make a PC do is download Workshop items that a join would
-download anyway, after the player agreed.
+The other Lua functions in [DEVELOPERS.md](DEVELOPERS.md) (crash reports, the hardware profile, the
+game patches) answer `false, "only works on Meowy Network servers"` anywhere else and stay that way:
+they read the player's data or change the game itself. `meowy.DiscordSetActivity`, `meowy.Notify` and
+`meowy.TimelineEvent` answer the same until the grants above are wired to them.
 
 ## Questions and problems
 

@@ -77,7 +77,8 @@ local function world(opts)
 			if w.state == "other" and w.otherAddress then return "other", w.otherAddress, w.timingOut, w.silence end
 			return w.state
 		end,
-		ResilienceRestartExpected = function() return w.restartUntil ~= nil and w.now <= w.restartUntil end,
+		-- Whether a restart notice is in force, and the server it came from (w.restartOn; nil: ours).
+		ResilienceRestartExpected = function() return w.restartUntil ~= nil and w.now <= w.restartUntil, w.restartOn or "" end,
 		ResilienceClearRestart = function() w.restartUntil = nil end,
 		ResilienceSettingsRead = function() return w.settingsText end,
 		ResilienceSettingsWrite = function(t) w.settingsText = t return true end,
@@ -868,13 +869,44 @@ playOther(w, 10)
 w.drop(60)
 w.run(5)
 check("other server: off is off", w.connects(), 0)
--- Its restart notice means nothing there: only a real timeout counts.
+-- A restart notice from a different server means nothing there.
 w = world({ settings = ON })
 playOther(w, 10)
-w.restartUntil = w.now + 600
+w.restartUntil, w.restartOn = w.now + 600, "9.9.9.9:27015"
 w.cut()
 w.run(30)
-check("other server: no restart rejoin", w.connects(), 0)
+check("other server: another server's restart notice isn't its own", w.connects(), 0)
+check("other server: and the notice is spent", w.restartUntil, nil)
+-- Its own restart notice (1.11: any public server may give one): down, then back, then a rejoin.
+w = world({ settings = ON })
+playOther(w, 10)
+w.restartUntil, w.restartOn = w.now + 120, OTHER
+w.run(30)
+w.pingAnswer = false
+w.cut()
+w.run(120)
+check("other server restart: no join while it's down", w.connects(), 0)
+check("other server restart: logged as a restart", (w.logs or ""):find("-> rejoin (restart)", 1, true) ~= nil, true)
+w.pingAnswer = true
+w.run(40)
+check("other server restart: joins when it answers, to its own address", w.lastConnect(), "connect " .. OTHER)
+-- A notice, then a kick or the player's own Disconnect (the server never goes down): never rejoined.
+w = world({ settings = ON })
+playOther(w, 10)
+w.restartUntil, w.restartOn = w.now + 120, OTHER
+w.cut()
+w.run(120)
+check("other server restart: still up means it wasn't one", w.connects(), 0)
+-- Staying connected off: a notice changes nothing.
+w = world({ settings = "asked=1\r\nenabled=0\r\n" })
+playOther(w, 10)
+w.restartUntil, w.restartOn = w.now + 120, OTHER
+w.pingAnswer = false
+w.cut()
+w.run(60)
+w.pingAnswer = true
+w.run(60)
+check("other server restart: off is off", w.connects(), 0)
 -- At most 3 automatic rejoins an hour to a server that isn't ours.
 w = world({ settings = ON })
 for _ = 1, 4 do

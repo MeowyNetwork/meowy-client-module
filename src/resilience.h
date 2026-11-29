@@ -24,9 +24,11 @@ namespace resilience
 {
 	// Our server says it restarts within `seconds` (clamped to 30..600).
 	// Returns the seconds used.
-	int ExpectRestart(double seconds);
+	// `address`: the server that said so ("a.b.c.d:port", the engine's).
+	int ExpectRestart(double seconds, const std::string& address = std::string());
 	// Whether that is still in force (not used and not run out).
-	bool RestartExpected();
+	// `address` receives the server the notice came from.
+	bool RestartExpected(std::string* address = nullptr);
 	// Used, or the player left: forget it.
 	void ClearRestart();
 
