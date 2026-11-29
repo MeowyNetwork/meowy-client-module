@@ -249,6 +249,22 @@ local function world(opts)
 			return out
 		end or nil,
 		ContentState = function() return "adverts" end,
+		-- A server's rules (content_advert.h): answered on the next Take.
+		RulesAsk = function(a)
+			w.rulesAsked = w.rulesAsked or {}
+			w.rulesAsked[#w.rulesAsked + 1] = a
+			w.rulesQueue = w.rulesQueue or {}
+			w.rulesQueue[#w.rulesQueue + 1] = a
+			return true
+		end,
+		RulesTake = function()
+			local out = {}
+			for _, a in ipairs(w.rulesQueue or {}) do
+				out[#out + 1] = { address = a, answered = true, rules = { { "sv_allowcslua", "0" }, { "x", "</script>" }, { 5, "not a rule" } } }
+			end
+			w.rulesQueue = {}
+			return #out > 0 and out or nil
+		end,
 		WorkshopItemProgress = function(id) return (w.progress or {})[id] end,
 		-- Menu settings (module.cpp's meowy.Setting): a convar-like value.
 		Setting = function(name, default)
@@ -2493,6 +2509,27 @@ do
 	local later = 0
 	for k = n + 1, #asked do if asked[k][1] == "1.2.3.4:27015" then later = later + 1 end end
 	check("queue: a join of the player's own ends it", later, 0)
+end
+-- A picked server's settings: asked once, sent to the page as strings.
+do
+	w = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })
+	w.run(1)
+	w.post("browse")
+	w.sq = { { address = "1.2.3.4:27015", name = "A server", map = "rp_x", tags = "", desc = "DarkRP", players = 4, max = 64, bots = 0, ping = 30, pass = false } }
+	w.sqDone = true
+	w.run(0.5)
+	w.post("browse_select", 1)
+	w.run(0.5)
+	check("rules: asked for the picked server", (w.rulesAsked or {})[1], "1.2.3.4:27015")
+	local sent
+	for _, js in ipairs(w.browseCalls or {}) do if js:find("MeowyBrowse.rules(", 1, true) then sent = js end end
+	check("rules: the page gets them, by address", sent ~= nil and sent:find('window.MeowyBrowse.rules("1.2.3.4:27015", [["sv_allowcslua","0"],["x","', 1, true) ~= nil, true)
+	check("rules: a value can't end the script", sent ~= nil and sent:find("</script>", 1, true) == nil, true)
+	check("rules: only pairs of strings", sent ~= nil and sent:find("not a rule", 1, true) == nil, true)
+	w.run(3)
+	w.post("browse_select", 1)
+	w.run(0.5)
+	check("rules: not asked again right away", #(w.rulesAsked or {}), 1)
 end
 -- Without Steam's lists: the page is told.
 w = world({ settings = ON, menu = true, convars = PAGE_ON })

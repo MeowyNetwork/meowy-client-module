@@ -595,6 +595,12 @@ local browsePassword   -- { i, password } for the next join of that row (never l
 -- QUEUE_MAX has passed. The page is told (window.MeowyQueue) so the home
 -- screen shows a banner with Cancel and the server's details show the state.
 local QUEUE_EVERY, QUEUE_MAX = 5, 45 * 60
+-- A picked server's settings: every rule of its A2S_RULES answer (meowy.RulesAsk,
+-- content_advert.h; public servers only), asked when it's picked and at most
+-- every RULES_AGAIN seconds; the page keeps what it was sent and shows it in
+-- the server's details, as text.
+local RULES_AGAIN = 120
+local rulesAsked = {}
 local queue        -- { address, name, since, next, password }
 local queueSent    -- what the page was last told (an address, or false)
 local function queueTell()
@@ -685,6 +691,10 @@ local handlers = {
 		browse.pinged[address] = now
 		if isfunction(GetPlayerList) then GetPlayerList(address) end
 		if isfunction(PingServer) then PingServer(address) end
+		if meowy.RulesAsk and Home.publicAddress(address) and now - (rulesAsked[address] or -math.huge) >= RULES_AGAIN
+			and meowy.RulesAsk(address) then
+			rulesAsked[address] = now
+		end
 		if Home.publicAddress(address) and MeowyClientPackWarm then MeowyClientPackWarm(address, "picked in Find servers") end
 	end,
 	-- The star: a Steam favourite (Garry's Mod's Favourites list), on or off.
@@ -811,6 +821,7 @@ local function tick()
 			sent, zoomSent, nextLook, addonsSent, loaded = nil, nil, 0, nil, nil
 			browse.prepSent = nil
 			queueSent = nil   -- the new page is told again
+			rulesAsked = {}   -- and has no server's settings yet
 			-- A new document: every script put in once a page (home.lua's, resilience.lua's) goes in again.
 			menuPage.doc = (menuPage.doc or 0) + 1
 			if ready then return ready(self, url, ...) end
@@ -826,6 +837,19 @@ local function tick()
 	-- measured are saved (never during a join).
 	local away = IsInLoading() or IsInGame()
 	if away and not wasAway then browseSuspend() end
+	-- Servers' settings that arrived (asked in browse_select): to the page.
+	if meowy.RulesTake then
+		for _, a in ipairs(meowy.RulesTake() or {}) do
+			if isstring(a.address) and IsValid(pnlMainMenu) and pnlMainMenu.Call then
+				local list = {}
+				for _, r in ipairs(istable(a.rules) and a.rules or {}) do
+					if istable(r) and isstring(r[1]) and isstring(r[2]) then list[#list + 1] = { r[1], r[2] } end
+				end
+				pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.rules) window.MeowyBrowse.rules("
+					.. Home.encode(a.address) .. ", " .. Home.encode(list) .. ");\n")
+			end
+		end
+	end
 	-- The slot queue: over once the player is joining anything (this join too).
 	if queue then
 		if away then

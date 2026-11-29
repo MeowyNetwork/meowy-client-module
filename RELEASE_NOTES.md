@@ -1,6 +1,7 @@
 **Coming in the next release:**
 
 - **Hide servers, and save your filters.** In Find servers, **Hide this server** keeps a server out of the Internet list for good (Favourites and History still show it, and "Hidden servers" in the side column brings them back to unhide one). **Save these filters** keeps your filters and regions under a name, so "Evening RP" or "Low ping only" is one click.
+- **See a server's settings before you join.** A server's details in Find servers now say whether your own scripts, cheats, noclip and god mode are allowed, whether players can hurt each other and the prop limit, with the full list of settings the server shows one click away.
 
 **New in 1.9.1:** crashes explained, and a join that never looks frozen.
 

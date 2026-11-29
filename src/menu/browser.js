@@ -303,6 +303,10 @@
 		+ '#meowy-browser .mb-flagchip { display: inline-block; font-size: 12px; padding: 3px 7px; margin: 2px 4px 2px 0; border-radius: 10px; background: rgba(255,255,255,0.12); cursor: pointer; text-transform: uppercase; }'
 		+ '#meowy-browser .mb-flagchip img { width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px; }'
 		+ '#meowy-browser .mb-srow.hid { opacity: 0.45; }'
+		+ '#meowy-browser .mb-rules { font-size: 13px; }'
+		+ '#meowy-browser .mb-rrow { position: relative; font-size: 12px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }'
+		+ '#meowy-browser .mb-rrow .mb-rn { position: absolute; left: 0; right: 42%; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }'
+		+ '#meowy-browser .mb-rrow .mb-rv { position: absolute; left: 60%; right: 0; overflow: hidden; text-overflow: ellipsis; }'
 		+ '#meowy-browser .mb-preset { white-space: nowrap; }'
 		+ '#meowy-browser .mb-px { display: inline-block; padding: 0 7px; font-size: 16px; opacity: 0.55; cursor: pointer; vertical-align: middle; }'
 		+ '#meowy-browser .mb-px:hover { opacity: 1; }'
@@ -362,6 +366,8 @@
 		// first), whether they're shown for now, and the saved filter presets
 		// ({ n: name, f: the seven filter values, r: regions }).
 		hidden: dict(), hiddenList: [], showHidden: false, presets: [], presetAsk: false,
+		// Servers' settings by address (MeowyBrowse.rules: [[name, value], ...], sorted), and whether the whole list shows.
+		rules: dict(), rulesN: 0, rulesOpen: false,
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
 	};
 	var ui = {};
@@ -1045,6 +1051,45 @@
 		f.appendChild(document.createTextNode(text));
 		box.appendChild(f);
 	}
+	// A server's settings (its A2S_RULES answer, sent by menu_page.lua): the few
+	// a player asks about in words, then all of them on request. Every name and
+	// value is the server's text and is only ever shown as text.
+	function onOff(v) { return v === '0' ? 'off' : 'on'; }
+	var NOTABLE = [
+		['sv_allowcslua', 'Own scripts', function (v) { return v === '0' ? 'not allowed' : 'allowed'; }],
+		['sv_cheats', 'Cheats', onOff],
+		['sbox_noclip', 'Noclip', function (v) { return v === '0' ? 'off' : 'allowed'; }],
+		['sbox_godmode', 'God mode', onOff],
+		['sbox_playershurtplayers', 'PvP damage', function (v) { return v === '0' ? 'no' : 'yes'; }],
+		['sbox_maxprops', 'Prop limit', function (v) { return /^[0-9]{1,6}$/.test(v) ? v : null; }]
+	];
+	function drawRules(s) {
+		var box = ui.dRules;
+		if (!box) return;
+		clear(box);
+		var list = st.rules[s.address];
+		if (!list || !list.length) return;
+		box.appendChild(node('div', 'mb-label', 'Server settings'));
+		var by = dict();
+		for (var i = 0; i < list.length; i++) by[list[i][0]] = list[i][1];
+		for (var n = 0; n < NOTABLE.length; n++) {
+			var v = by[NOTABLE[n][0]];
+			var text = typeof v === 'string' ? NOTABLE[n][2](v) : null;
+			if (text) fact(box, NOTABLE[n][1], text);
+		}
+		var link = node('div', 'mb-link mb-rules', st.rulesOpen ? 'Hide the list' : 'All ' + list.length + ' settings it shows');
+		link.title = "The server's public settings (its convars marked to be shown), as it sent them";
+		link.onclick = function () { st.rulesOpen = !st.rulesOpen; drawRules(s); };
+		box.appendChild(link);
+		if (!st.rulesOpen) return;
+		for (var r = 0; r < list.length; r++) {
+			var row = node('div', 'mb-rrow');
+			row.title = list[r][0] + ' ' + list[r][1];
+			row.appendChild(node('span', 'mb-rn', list[r][0]));
+			row.appendChild(node('span', 'mb-rv', list[r][1]));
+			box.appendChild(row);
+		}
+	}
 	function buildDetail() {
 		var d = ui.detail;
 		if (!d || !ui.table) return;
@@ -1095,6 +1140,7 @@
 			take.onclick = function () { post('party_go', s.i); };
 			d.appendChild(take);
 		}
+		ui.dRules = d.appendChild(node('div'));
 		ui.dPlayers = d.appendChild(node('div'));
 		updateDetail();
 	}
@@ -1156,6 +1202,7 @@
 		}
 		ui.dFav.textContent = s.fav ? '\u2605 Favourite' : '\u2606 Add to favourites';
 		ui.dFav.className = 'mb-btn' + (s.fav ? ' on' : '');
+		drawRules(s);
 		var box = ui.dPlayers;
 		clear(box);
 		box.appendChild(node('div', 'mb-label', 'Players'));
@@ -1415,6 +1462,23 @@
 		}, INDEX_REFRESH_MS);
 	}
 	window.MeowyBrowse = {
+		// A server's settings arrived: kept by address (a few dozen at most), sorted by name.
+		rules: function (address, list) {
+			if (typeof address !== 'string' || !list || typeof list.length !== 'number') return;
+			var out = [];
+			for (var i = 0; i < list.length && out.length < 256; i++) {
+				var r = list[i];
+				if (r && typeof r[0] === 'string' && typeof r[1] === 'string' && r[0]) out.push([r[0].substr(0, 64), r[1].substr(0, 256)]);
+			}
+			out.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+			if (!st.rules[address]) {
+				if (st.rulesN >= 60) { st.rules = dict(); st.rulesN = 0; }
+				st.rulesN++;
+			}
+			st.rules[address] = out;
+			var s = selectedServer();
+			if (st.open && s && s.address === address) updateDetail();
+		},
 		reset: function (gen, ok, tab, prefs, hidden, presets) {
 			if (!st.prefsLoaded) {
 				if (typeof prefs === 'string' && prefs) loadPrefs(prefs);
