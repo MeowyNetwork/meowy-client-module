@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "../src/storage.h"
@@ -142,6 +143,106 @@ int main(int argc, char** argv)
 	const Item* scanned = Find(got, "workshop");
 	Check("start: the worker's result", got.done && !got.scanning && scanned && scanned->bytes == 7000);
 	Check("start: a fresh scan isn't repeated", !Start(game, pack));
+
+	// Clearing: only inside the three folders of a real game folder, never through a link.
+	Check("game folder: the usual layout", detail::IsGameDir(game) && detail::IsGameDir(game + L"\\"));
+	Check("game folder: any case, forward slashes", detail::IsGameDir(L"D:/Lib/SteamApps/Common/GarrysMod/GarrysMod"));
+	Check("game folder: not a garrysmod folder", !detail::IsGameDir(root + L"\\lib\\steamapps\\common\\GarrysMod"));
+	Check("game folder: not under steamapps\\common", !detail::IsGameDir(root + L"\\elsewhere\\garrysmod") && !detail::IsGameDir(L"garrysmod")
+		&& !detail::IsGameDir(L"C:\\garrysmod") && !detail::IsGameDir(L""));
+
+	// A folder outside the game with a file, and a junction to it from inside the cache.
+	const std::wstring outside = root + L"\\outside";
+	MakeDirs(outside);
+	WriteFileOf(outside + L"\\precious.txt", 77);
+	const std::wstring link = game + L"\\cache\\link_out";
+	const std::wstring mk = L"cmd /c mklink /J \"" + link + L"\" \"" + outside + L"\" >nul 2>nul";
+	_wsystem(mk.c_str());
+	const bool linked = GetFileAttributesW(link.c_str()) != INVALID_FILE_ATTRIBUTES;
+	// A file the "game" has open: it can't be deleted and has to be counted as kept.
+	HANDLE held = CreateFileW((game + L"\\cache\\lua\\a.lua").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+
+	MakeDirs(root + L"\\elsewhere\\garrysmod\\cache");
+	WriteFileOf(root + L"\\elsewhere\\garrysmod\\cache\\keep.bin", 5);
+	CleanResult wrong = detail::Clean(root + L"\\elsewhere\\garrysmod", "cache");
+	Check("clean: a folder that isn't the game's is left alone", wrong.done && wrong.files == 0
+		&& GetFileAttributesW((root + L"\\elsewhere\\garrysmod\\cache\\keep.bin").c_str()) != INVALID_FILE_ATTRIBUTES);
+	CleanResult unknown = detail::Clean(game, "data");
+	Check("clean: an id that isn't one of the three deletes nothing", unknown.done && unknown.files == 0
+		&& GetFileAttributesW((game + L"\\data\\some_addon\\save.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
+
+	CleanResult cleared = detail::Clean(game, "cache");
+	Check("clean: the cache's free files go, counted", cleared.done && cleared.id == "cache" && cleared.files == 2 && cleared.bytes == 1001);
+	Check("clean: a file in use stays, and is counted", held != INVALID_HANDLE_VALUE && cleared.kept >= 1
+		&& GetFileAttributesW((game + L"\\cache\\lua\\a.lua").c_str()) != INVALID_FILE_ATTRIBUTES);
+	Check("clean: an emptied subfolder goes, the cache folder stays", GetFileAttributesW((game + L"\\cache\\workshop").c_str()) == INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((game + L"\\cache").c_str()) != INVALID_FILE_ATTRIBUTES);
+	if (linked)
+	{
+		Check("clean: a junction is not followed (the file outside is still there)",
+			GetFileAttributesW((outside + L"\\precious.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
+		Check("clean: the junction itself stays", GetFileAttributesW(link.c_str()) != INVALID_FILE_ATTRIBUTES);
+	}
+	else
+	{
+		std::printf("note: no junction could be made here; the link checks were skipped\n");
+	}
+	if (held != INVALID_HANDLE_VALUE)
+		CloseHandle(held);
+	Check("clean: nothing else was touched", GetFileAttributesW((game + L"\\download\\maps\\x.bsp").c_str()) != INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((game + L"\\data\\some_addon\\save.txt").c_str()) != INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((workshop + L"\\123\\a.gma").c_str()) != INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((pack + L"\\settings.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
+
+	CleanResult dl = detail::Clean(game, "downloads");
+	Check("clean: both download folders", dl.files == 2 && dl.bytes == 570 && dl.kept == 0
+		&& GetFileAttributesW((game + L"\\download").c_str()) != INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((game + L"\\download\\maps").c_str()) == INVALID_FILE_ATTRIBUTES);
+
+	// Crash dumps: the three newest stay.
+	MakeDirs(game + L"\\crashes\\sub");
+	WriteFileOf(game + L"\\crashes\\sub\\inner.mdmp", 3);
+	for (int i = 1; i <= 5; ++i)
+	{
+		const std::wstring dump = game + L"\\crashes\\crash" + std::to_wstring(i) + L".mdmp";
+		WriteFileOf(dump, 100 * i);
+		HANDLE d = CreateFileW(dump.c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+		if (d != INVALID_HANDLE_VALUE)
+		{
+			// crash1 the oldest, crash5 the newest.
+			ULARGE_INTEGER t;
+			t.QuadPart = 132000000000000000ULL + static_cast<unsigned long long>(i) * 600000000ULL;
+			FILETIME ft{ t.LowPart, t.HighPart };
+			SetFileTime(d, nullptr, nullptr, &ft);
+			CloseHandle(d);
+		}
+	}
+	CleanResult dumps = detail::Clean(game, "crashes");
+	Check("clean: the two oldest crash dumps go", dumps.files == 2 && dumps.bytes == 300 && dumps.kept == 3
+		&& GetFileAttributesW((game + L"\\crashes\\crash1.mdmp").c_str()) == INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((game + L"\\crashes\\crash2.mdmp").c_str()) == INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((game + L"\\crashes\\crash3.mdmp").c_str()) != INVALID_FILE_ATTRIBUTES
+		&& GetFileAttributesW((game + L"\\crashes\\crash5.mdmp").c_str()) != INVALID_FILE_ATTRIBUTES);
+	Check("clean: a subfolder of crashes is left alone", GetFileAttributesW((game + L"\\crashes\\sub\\inner.mdmp").c_str()) != INVALID_FILE_ATTRIBUTES);
+
+	Check("clean state: nothing before one is started", !CleanState().done && !CleanState().running);
+	Check("start clean: an unknown id is refused", !StartClean(game, "data") && !StartClean(game, ""));
+	Check("start clean: not the game's folder is refused", !StartClean(root + L"\\elsewhere\\garrysmod", "cache"));
+	WriteFileOf(game + L"\\cache\\again.bin", 42);
+	Check("start clean: a clean-up starts", StartClean(game, "cache"));
+	CleanResult got2;
+	for (int i = 0; i < 100; ++i)
+	{
+		got2 = CleanState();
+		if (got2.done && !got2.running)
+			break;
+		Sleep(50);
+	}
+	Check("start clean: the worker's result", got2.done && !got2.running && got2.id == "cache" && got2.files >= 1
+		&& GetFileAttributesW((game + L"\\cache\\again.bin").c_str()) == INVALID_FILE_ATTRIBUTES);
+	Check("start: a forced scan runs right after a fresh one", Start(game, pack, true));
+	for (int i = 0; i < 100 && State().scanning; ++i)
+		Sleep(50);
 
 	std::printf("%d checks, %d failed\n", g_count, g_failures);
 	return g_failures == 0 ? 0 : 1;

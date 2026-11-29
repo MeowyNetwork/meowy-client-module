@@ -876,8 +876,8 @@ on Meowy Network's servers.
   which convar, and its range, is the pack's own list. `meowy_server_now` prints the engine's reading.
   Off in Meowy settings, or `meowy_menu_escape 0`.
 - **PC doctor** (1.6+). A tab in the pack's settings (and `meowy_doctor` in the console) with tips for
-  the usual reasons the game runs slowly. It only reads; it changes no Windows or game setting, and
-  nothing it finds leaves your PC.
+  the usual reasons the game runs slowly. It changes no Windows or game setting and nothing it finds
+  leaves your PC; the only thing it can delete is what the Clear buttons under Storage say.
   - **Which web browser the game has.** The report says whether the game's built-in browser is the one
     Garry's Mod ships or GModPatchTool's replacement (the other widely used client tool), with its
     Chromium version. It's told apart the way GModPatchTool's own example does: the page is asked
@@ -889,7 +889,15 @@ on Meowy Network's servers.
     the free space on the game's drive. File sizes are added up on a background thread (under a second
     for tens of gigabytes; links and junctions aren't followed), at most once a minute. The block fills in
     by itself when the measuring is done. Nothing is
-    opened, moved or deleted: this only tells you where the space went.
+    opened, moved or deleted by the measuring: it only tells you where the space went.
+  - **Clearing what refills by itself.** Under the storage list, a button each for the game cache,
+    server downloads (`download` and `downloads`) and old crash dumps (all but the three newest), with
+    the size it would free. The first click only arms the button ("Click again to delete 8.3 GB", for
+    eight seconds); the second deletes. Files go for good, not to the recycle bin. A file the game has
+    open stays and is counted, links and junctions are never followed or removed, and nothing outside
+    those three folders of the game's own `garrysmod` folder is touched. It refuses while you're on a
+    server or joining one. Afterwards the tab says what went and measures again. The game and its
+    servers fetch these files again when needed, so the next join to each server is slower once.
   - **Which GPU draws the game.** It lists your graphics adapters (with Windows' own "high performance"
     and "power saving" ranking) and reads how much GPU time Windows has charged to the game on each one,
     the same numbers Task Manager shows per process. If the game is on the integrated GPU while a

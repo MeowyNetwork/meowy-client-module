@@ -303,6 +303,9 @@ local function world(opts)
 		-- Storage (storage.h): w.storage is what a scan found (nil: none yet).
 		StorageScan = function() w.storageScans = (w.storageScans or 0) + 1 return true end,
 		StorageState = function() return w.storage or { scanning = true, done = false, items = {} } end,
+		-- Clearing: each start kept; w.cleanResult is what StorageCleanState says.
+		StorageClean = function(id) w.cleans = w.cleans or {} w.cleans[#w.cleans + 1] = id return true end,
+		StorageCleanState = function() return w.cleanResult or { running = true, done = false } end,
 		ResilienceProbe = opts.native and function(a) w.pinged = a w.probeAsked = true return true end or nil,
 		ResilienceProbeResult = opts.native and function()
 			if not w.probeAsked then return nil end
@@ -740,6 +743,38 @@ check("storage: rows on the open tab once measured", storageRows ~= nil and stor
 local scansBefore = w.storageScans
 if navPanel then navPanel.Think(navPanel) navPanel.Think(navPanel) end
 check("storage: then it's left alone", w.storageScans, scansBefore)
+-- Clearing: a button per folder that refills, two clicks to delete, never while on a server.
+local function cleanButton(id) return find(function(p) return p.meowyClean == id and not p.gone end) end
+local function lastCleanButton(id)
+	local found
+	for _, p in ipairs(w.panels) do if p.meowyClean == id and not p.removed then found = p end end
+	return found
+end
+check("clean: a button for the cache, with its size", lastCleanButton("cache") ~= nil and lastCleanButton("cache").text, "Clear the game cache (3.0 GB)")
+check("clean: no button for what isn't there", lastCleanButton("downloads"), nil)
+lastCleanButton("cache").DoClick()
+check("clean: one click deletes nothing", w.cleans, nil)
+check("clean: it asks again", lastCleanButton("cache").text, "Click again to delete 3.0 GB")
+w.inGame = true
+lastCleanButton("cache").DoClick()
+check("clean: not while on a server", w.cleans, nil)
+local function lastTagged(tag)
+	local found
+	for _, p in ipairs(w.panels) do if p.meowyStorage == tag and not p.removed then found = p end end
+	return found
+end
+check("clean: and says why", lastTagged("cleannote") ~= nil, true)
+w.inGame = false
+lastCleanButton("cache").DoClick()
+lastCleanButton("cache").DoClick()
+check("clean: the second click starts it", table.concat(w.cleans or {}, ","), "cache")
+check("clean: clearing is shown", lastTagged("clearing") ~= nil, true)
+w.cleanResult = { running = false, done = true, id = "cache", bytes = 2 * 1024 ^ 3, files = 1400, kept = 100 }
+local scansAt = w.storageScans
+navPanel.Think(navPanel)
+check("clean: done, the page says what went", lastTagged("cleared") ~= nil and lastTagged("cleared").text or (lastTagged("cleared") and lastTagged("cleared").GetText and lastTagged("cleared"):GetText()),
+	"Cleared 2.0 GB (1,400 files) from the game cache. 100 files were in use and stayed.")
+check("clean: and the folders are measured again", w.storageScans > scansAt, true)
 
 local ON = "asked=1\r\nenabled=1\r\nsaved_cl_timeout=30\r\n"
 

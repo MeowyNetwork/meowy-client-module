@@ -554,16 +554,16 @@ local function openSettings(startTab)
 		return blocks
 	end
 
-	local storagePending = false
 	pages.doctor = function()
 		if not DoctorUI or not tips then
 			return { UI.Text(nil, "The PC doctor couldn't run.", "MeowyPack.Body", C.body) }
 		end
-		-- Storage is measured on a worker thread: when there's nothing yet, the
-		-- page is shown again by itself once it's done (navPanel.Think, below).
-		local rows, note = DoctorUI.storage()
-		storagePending = rows ~= nil and #rows == 0 and note ~= nil
-		return DoctorUI.build(tips, report, rows, note)
+		-- Storage is measured (and cleared) on a worker thread: the page is shown
+		-- again by itself when that's done (navPanel.Think, below).
+		local rows, note, state = DoctorUI.storage()
+		-- What this page was built from: a scan still running is waited for (not what meowy_storage saw).
+		DoctorUI.clean.waiting = rows ~= nil and (state == nil or state.scanning == true or not state.done)
+		return DoctorUI.build(tips, report, rows, note, state, function() if show then show("doctor") end end)
 	end
 
 	-- The page area: a quiet scrollbar, used only when a page is taller than
@@ -613,12 +613,9 @@ local function openSettings(startTab)
 	-- measured, the page (still the one showing) is built again with the rows.
 	navPanel.meowyNav = true
 	navPanel.Think = function()
-		if not storagePending or current ~= "doctor" or not meowy.StorageState then return end
-		local ok, state = pcall(meowy.StorageState)
-		if ok and istable(state) and state.done and not state.scanning then
-			storagePending = false
-			show("doctor")
-		end
+		if current ~= "doctor" or not (DoctorUI and DoctorUI.storagePoll) then return end
+		local ok, again = pcall(DoctorUI.storagePoll)
+		if ok and again then show("doctor") end
 	end
 
 	local navY = S(14)

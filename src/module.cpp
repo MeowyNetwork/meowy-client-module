@@ -1778,11 +1778,46 @@ namespace
 	}
 
 	// Menu: meowy.DoctorOpen(id) -> bool. Only the doctor's fixed pages (doctor::Open).
-	// Menu only (storage.h). StorageScan() -> bool: start measuring the game's
-	// folders (false: one is running, or one finished under a minute ago).
+	// Menu only (storage.h). StorageScan([force]) -> bool: start measuring the
+	// game's folders (false: one is running, or one finished under a minute ago
+	// and `force` isn't set).
 	int StorageScan(lua_State* L)
 	{
-		L->luabase->PushBool(storage::Start(GarrysModDir(), DataDir()));
+		ILuaBase* LUA = L->luabase;
+		LUA->PushBool(storage::Start(GarrysModDir(), DataDir(), LUA->GetBool(1)));
+		return 1;
+	}
+
+	// StorageClean(id) -> bool: delete what's in one of the three folders the
+	// game refills ("cache", "downloads", "crashes": storage.h says exactly
+	// what), on a worker thread. The player's click only: the PC doctor asks
+	// twice, and never while on a server.
+	int StorageClean(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		LUA->PushBool(LUA->IsType(1, Type::String) && storage::StartClean(GarrysModDir(), LUA->GetString(1)));
+		return 1;
+	}
+
+	// StorageCleanState() -> { running, done, id, bytes, files, kept }: the
+	// clean-up running or last finished.
+	int StorageCleanState(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const storage::CleanResult r = storage::CleanState();
+		LUA->CreateTable();
+		LUA->PushBool(r.running);
+		LUA->SetField(-2, "running");
+		LUA->PushBool(r.done);
+		LUA->SetField(-2, "done");
+		LUA->PushString(r.id.c_str());
+		LUA->SetField(-2, "id");
+		LUA->PushNumber(static_cast<double>(r.bytes));
+		LUA->SetField(-2, "bytes");
+		LUA->PushNumber(static_cast<double>(r.files));
+		LUA->SetField(-2, "files");
+		LUA->PushNumber(static_cast<double>(r.kept));
+		LUA->SetField(-2, "kept");
 		return 1;
 	}
 
@@ -4692,6 +4727,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "DoctorOpen", Guarded<DoctorOpen>);
 	SetFunction(LUA, "StorageScan", Guarded<StorageScan>);
 	SetFunction(LUA, "StorageState", Guarded<StorageState>);
+	SetFunction(LUA, "StorageClean", Guarded<StorageClean>);
+	SetFunction(LUA, "StorageCleanState", Guarded<StorageCleanState>);
 	SetFunction(LUA, "AudioChanges", Guarded<AudioChanges>);
 	SetFunction(LUA, "AudioState", Guarded<AudioState>);
 	SetFunction(LUA, "FastLuaLookup", Guarded<FastLuaLookup>);

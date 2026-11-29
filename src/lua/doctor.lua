@@ -74,11 +74,71 @@ end
 
 -- Storage: start measuring (a worker thread; nothing if one ran in the last
 -- minute) and give what's known now as rows, or a note while there's nothing.
+-- Clearing: arm = the id whose button was clicked once (armAt: when), running
+-- = the id being cleared, last = the last clean-up's result, waiting = a scan
+-- is awaited, note = a line to show once ("leave the server first").
+DoctorUI.clean = { arm = nil, armAt = 0, running = nil, last = nil, waiting = false, note = nil }
+local CLEAN_ARMED = 8   -- seconds a first click stays armed
+
 function DoctorUI.storage()
 	if not (meowy.StorageScan and meowy.StorageState) then return nil end
+	local st = DoctorUI.clean
+	-- A clean-up that's done: kept for the page, and the folders are measured again at once.
+	if st.running and meowy.StorageCleanState then
+		local okClean, r = pcall(meowy.StorageCleanState)
+		if okClean and type(r) == "table" and r.done and not r.running then
+			st.running, st.last = nil, r
+			pcall(meowy.StorageScan, true)
+		end
+	end
 	pcall(meowy.StorageScan)
 	local ok, state = pcall(meowy.StorageState)
-	return Doctor.storageRows(ok and state or nil)
+	state = ok and type(state) == "table" and state or nil
+	local rows, note = Doctor.storageRows(state)
+	return rows, note, state
+end
+
+-- Whether the doctor page should be built again now: a clean-up or a scan it
+-- was waiting for has finished, or an armed button has timed out.
+function DoctorUI.storagePoll()
+	local st = DoctorUI.clean
+	if st.arm and SysTime() - st.armAt > CLEAN_ARMED then
+		st.arm = nil
+		return true
+	end
+	if st.running and meowy.StorageCleanState then
+		local ok, r = pcall(meowy.StorageCleanState)
+		if ok and type(r) == "table" and r.done and not r.running then return true end
+		return false
+	end
+	if st.waiting and meowy.StorageState then
+		local ok, state = pcall(meowy.StorageState)
+		if ok and type(state) == "table" and state.done and not state.scanning then return true end
+	end
+	return false
+end
+
+-- A clean-up button's click: the first arms it, the second (within a few
+-- seconds) deletes. Never while on a server: its files are in use then.
+function DoctorUI.cleanClick(id)
+	local st = DoctorUI.clean
+	st.note = nil
+	if IsInGame() or IsInLoading() then
+		st.arm, st.note = nil, "Leave the server first: the game is using these files."
+		return
+	end
+	if st.running then return end
+	if st.arm == id and SysTime() - st.armAt <= CLEAN_ARMED then
+		st.arm = nil
+		local ok, started = pcall(meowy.StorageClean, id)
+		if ok and started then
+			st.running, st.last = id, nil
+		else
+			st.note = "The clean-up couldn't start."
+		end
+	else
+		st.arm, st.armAt = id, SysTime()
+	end
 end
 
 -- "GPU: NVIDIA ... (8017 MB), drawing the game" -> { "GPU", "NVIDIA ... drawing the game" }
@@ -94,7 +154,7 @@ end
 
 -- The PC doctor tab's contents, as blocks for the settings window to stack:
 -- a verdict card, one card per tip (with its button), then what was checked.
-function DoctorUI.build(tips, report, storageRows, storageNote)
+function DoctorUI.build(tips, report, storageRows, storageNote, storageState, refresh)
 	local C, S = UI.C, UI.S
 	local blocks = {}
 
@@ -154,9 +214,42 @@ function DoctorUI.build(tips, report, storageRows, storageNote)
 			st.meowyStorage = "note"
 			blocks[#blocks + 1] = st
 		end
+		-- Clearing what refills by itself: a click arms a button, a second deletes.
+		local clean = DoctorUI.clean
+		local function line(text, tag)
+			local t = UI.Text(nil, text, "MeowyPack.Small", C.body)
+			t.gapBefore = S(10)
+			t.meowyStorage = tag
+			blocks[#blocks + 1] = t
+		end
+		if clean.running then
+			line("Clearing\226\128\166", "clearing")
+		elseif meowy.StorageClean then
+			if clean.last then
+				local said = Doctor.cleanedText(clean.last)
+				if said then line(said, "cleared") end
+			end
+			if clean.note then line(clean.note, "cleannote") end
+			for _, c in ipairs(Doctor.cleanables(storageState)) do
+				local armed = clean.arm == c.id
+				local label = armed and ("Click again to delete " .. c.size) or ("Clear " .. c.what .. " (" .. c.size .. ")")
+				local id = c.id
+				local b = UI.Button(nil, label, armed and "primary" or "secondary", function()
+					DoctorUI.cleanClick(id)
+					if refresh then refresh() end
+				end)
+				b.gapBefore = S(8)
+				b.meowyClean = id
+				blocks[#blocks + 1] = b
+			end
+			if #Doctor.cleanables(storageState) > 0 then
+				line("Deleted for good, not to the recycle bin. The game and its servers fetch these again when they're needed, "
+					.. "so the next join to each server takes longer once.", "cleanhelp")
+			end
+		end
 	end
 
-	local note = UI.Text(nil, "Read-only: nothing is changed and nothing leaves your PC.", "MeowyPack.Small", C.dim)
+	local note = UI.Text(nil, "Nothing here changes a setting, and nothing leaves your PC. Only the Clear buttons delete anything.", "MeowyPack.Small", C.dim)
 	note.gapBefore = S(18)
 	blocks[#blocks + 1] = note
 	return blocks
