@@ -1028,6 +1028,21 @@ check('friends: never markup', shellH().all().some(e => e.tagName === 'B'), fals
 S.win.MeowyBrowse.friends({});
 check('friends: gone when they leave', friendTags() + (detH().querySelectorAll('.mb-fact').some(f => f.textContent.indexOf('Friends') === 0) ? ' still' : ''), '');
 
+// Forget this server: a link in the details, and what the pack says went.
+const forgetLink = () => detH().querySelector('.mb-forget');
+check('forget: a link in the details', forgetLink() && forgetLink().textContent, 'Forget this server');
+S.posts.length = 0;
+forgetLink().onclick();
+check('forget: asks the pack, by row', JSON.stringify(S.posts.pop()), '["browse_forget",1]');
+const forgotText = () => detH().querySelectorAll('.mb-small').map(e => e.textContent).filter(t => t.indexOf('Forgotten') === 0 || t.indexOf('The pack kept') === 0).join('|');
+S.win.MeowyBrowse.forgot(2, ['something else']);
+check('forget: another row\'s answer is not shown here', forgotText(), '');
+S.win.MeowyBrowse.forgot(1, ['the list of its files', '<b>Continue</b>', 5]);
+check('forget: what went, as text', forgotText(), 'Forgotten: the list of its files; <b>Continue</b>.');
+check('forget: never markup', detH().all().some(e => e.tagName === 'B'), false);
+S.win.MeowyBrowse.forgot(1, []);
+check('forget: nothing was kept', forgotText(), 'The pack kept nothing about this server.');
+
 // The picked server's player history: a bar an hour, and when it was busiest.
 const histBars = () => detH().querySelectorAll('.mb-hbar');
 check('history: no chart until the counts arrive', histBars().length, 0);

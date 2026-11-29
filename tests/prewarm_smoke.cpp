@@ -424,6 +424,40 @@ int main(int argc, char** argv)
 
 	for (const std::string& b : bigs)
 		DeleteFileA(b.c_str());
+	// Forget this server: a kept list goes, the others stay.
+	{
+		prewarm::detail::WaitIoIdle(10000);
+		std::vector<std::string> kept;
+		WIN32_FIND_DATAW ff;
+		HANDLE fh = FindFirstFileW((dir + L"\\joins\\*.txt").c_str(), &ff);
+		if (fh != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				std::string address;
+				for (const wchar_t* c = ff.cFileName; *c && *c != L't'; ++c)
+					address.push_back(*c == L'_' ? ':' : static_cast<char>(*c));
+				if (!address.empty() && address.back() == '.')
+					address.pop_back();
+				if (prewarm::Recorded(dir, address))
+					kept.push_back(address);
+			} while (FindNextFileW(fh, &ff));
+			FindClose(fh);
+		}
+		Check("forget: there is a kept server to forget", !kept.empty());
+		if (!kept.empty())
+		{
+			const std::string gone = kept.front();
+			Check("forget: asked", prewarm::Forget(dir, gone));
+			prewarm::detail::WaitIoIdle(10000);
+			Check("forget: its list is gone", !prewarm::Recorded(dir, gone) && prewarm::WorkshopItems(dir, gone).empty());
+			if (kept.size() > 1)
+				Check("forget: another server's list stays", prewarm::Recorded(dir, kept.back()));
+			Check("forget: again is harmless", prewarm::Forget(dir, gone) && (prewarm::detail::WaitIoIdle(10000), !prewarm::Recorded(dir, gone)));
+		}
+		Check("forget: not an address", !prewarm::Forget(dir, "example.com:27015") && !prewarm::Forget(dir, "..\\..\\x") && !prewarm::Forget(dir, ""));
+	}
+
 	DeleteFileA(f1.c_str());
 	DeleteFileA(f2.c_str());
 	h = FindFirstFileW((dir + L"\\joins\\*.txt").c_str(), &fd);

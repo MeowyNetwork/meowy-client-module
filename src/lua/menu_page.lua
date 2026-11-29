@@ -759,6 +759,20 @@ local handlers = {
 		local address = browseAddress(v)
 		if address and MeowyClientPackPrepare then MeowyClientPackPrepare(address) end
 	end,
+	-- "Forget this server" in its details: what the pack keeps about it on this PC goes
+	-- (home.lua's MeowyClientPackForget), a wait for a slot on it too. The page is told what went.
+	browse_forget = function(v)
+		local address = browseAddress(v)
+		if not address then return end
+		local i = math.floor(tonumber(v) or 0)
+		local gone = MeowyClientPackForget and MeowyClientPackForget(address) or {}
+		if queue and queue.address == address then
+			queueStop("the server was forgotten")
+			gone[#gone + 1] = "waiting for a slot on it"
+		end
+		browse.prepSent, browse.histSentFor = nil, nil
+		pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.forgot) window.MeowyBrowse.forgot(" .. i .. ", " .. Home.encode(gone) .. ");")
+	end,
 	-- The browser's sort, categories and filters, kept between starts (JSON the page reads back).
 	browse_prefs = function(v)
 		if isstring(v) and v:sub(1, 1) == "{" and not v:find("[%c]") and cookie and isfunction(cookie.Set) then cookie.Set(BROWSE_PREFS, v) end
