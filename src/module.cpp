@@ -843,7 +843,10 @@ namespace
 
 	int FileProbesAnswer(lua_State* L)
 	{
-		file_probes::SetAnswering(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1));
+		const bool on = L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1);
+		file_probes::SetAnswering(on);
+		// The open hook one level up answers too, so a missing file costs one lookup, not two tries.
+		fs_cache::SetPlayAnswers(on);
 		return 0;
 	}
 
@@ -879,6 +882,8 @@ namespace
 		LUA->SetField(-2, "sizeAskMs");
 		LUA->PushNumber(static_cast<double>(file_probes::AllCalls()));
 		LUA->SetField(-2, "allCalls");
+		LUA->PushNumber(static_cast<double>(fs_cache::WatchAnswered()));
+		LUA->SetField(-2, "openAnswered");
 		return 5;
 	}
 
@@ -1005,6 +1010,36 @@ namespace
 			LUA->SetTable(-3);
 		}
 		LUA->SetField(-2, "leaves");
+		LUA->CreateTable();
+		i = 0;
+		for (const hitch_sampler::Kind& k : r.running)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(k.name.c_str());
+			LUA->SetField(-2, "name");
+			LUA->PushNumber(k.samples);
+			LUA->SetField(-2, "samples");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "running");
+		LUA->CreateTable();
+		i = 0;
+		for (const hitch_sampler::Site& s : r.spots)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(s.module.c_str());
+			LUA->SetField(-2, "module");
+			LUA->PushNumber(static_cast<double>(s.rva));
+			LUA->SetField(-2, "rva");
+			LUA->PushString(s.label.c_str());
+			LUA->SetField(-2, "label");
+			LUA->PushNumber(s.samples);
+			LUA->SetField(-2, "samples");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "spots");
 		return 1;
 	}
 

@@ -28,6 +28,7 @@ M.KEEP_FILES = 6        -- files kept per hitch
 M.SLOW_OPEN_MS = 1      -- an open at least this long is named; quicker ones are only counted
 M.KEEP_SESSIONS = 10
 M.KEEP_SITES = 5        -- code sites kept per hitch (the sampler's)
+M.KEEP_SPOTS = 12       -- stretches of code it was running in, kept per hitch
 M.DUMP_BYTES = 15000    -- hitches.txt: the newest hitches that fit
 M.MIN_SECONDS = 30      -- a session shorter than this isn't kept
 
@@ -66,6 +67,23 @@ function M.work(report)
 	local out = { samples = samples, kinds = {}, sites = {}, leaves = {} }
 	-- Samples that went through one of the pack's hooks while something else was
 	-- working (counted under that, not under "this pack").
+	-- Where the thread itself was running: by module, and the busiest stretches of code.
+	out.running, out.spots = {}, {}
+	for _, k in ipairs(type(report.running) == "table" and report.running or {}) do
+		local n = tonumber(type(k) == "table" and k.samples or nil) or 0
+		if n > 0 and type(k.name) == "string" and #out.running < 8 then
+			out.running[#out.running + 1] = { name = string.sub(string.gsub(k.name, "[^%w%._%-%?]", ""), 1, 40), share = math.min(1, n / samples) }
+		end
+	end
+	for _, spot in ipairs(type(report.spots) == "table" and report.spots or {}) do
+		local n = tonumber(type(spot) == "table" and spot.samples or nil) or 0
+		if n > 0 and type(spot.module) == "string" and #out.spots < M.KEEP_SPOTS then
+			local where = string.gsub(spot.module, "[^%w%._%-]", "") .. string.format("+0x%x", math.max(0, math.floor(tonumber(spot.rva) or 0)))
+			local label = type(spot.label) == "string" and string.gsub(spot.label, "[^%w%._%+@%?%$]", "") or ""
+			if label ~= "" then where = where .. " " .. string.sub(label, 1, 60) end
+			out.spots[#out.spots + 1] = { where = where, share = math.min(1, n / samples) }
+		end
+	end
 	local through = math.floor(tonumber(report.through) or 0)
 	if through > 0 then out.through = math.min(1, through / samples) end
 	-- Which of Windows' own calls it was inside (reading, asking about a file, waiting).
@@ -134,6 +152,9 @@ function M.add(s, ms, at, files, work, probes)
 		if type(probes) == "table" then
 			local others = math.floor((tonumber(probes.allCalls) or 0) - (tonumber(probes.calls) or 0))
 			if others > 0 then h.otherChecks = others end
+			-- Opens the pack answered "not there" before the game tried them (fs_cache.h).
+			local answered = math.floor(tonumber(probes.openAnswered) or 0)
+			if answered > 0 then h.openAnswered = answered end
 		end
 		if type(probes) == "table" and (tonumber(probes.calls) or 0) > 0 then
 			h.probes = { calls = math.floor(tonumber(probes.calls) or 0), missed = math.floor(tonumber(probes.missed) or 0),
@@ -222,6 +243,14 @@ function M.workLine(w)
 	return text
 end
 
+-- Where the thread itself was running, by module: "ntdll.dll 31%, tier0.dll 12%".
+function M.runningLine(w)
+	if type(w) ~= "table" or type(w.running) ~= "table" or #w.running == 0 then return nil end
+	local parts = {}
+	for i, k in ipairs(w.running) do parts[i] = string.format("%s %d%%", k.name, math.floor(k.share * 100 + 0.5)) end
+	return table.concat(parts, ", ")
+end
+
 -- Which of Windows' calls a hitch sat in: "NtReadFile 40%, NtQueryAttributesFile 12%".
 function M.leafLine(w)
 	if type(w) ~= "table" or type(w.leaves) ~= "table" or #w.leaves == 0 then return nil end
@@ -239,6 +268,7 @@ function M.hitchLine(h)
 		text = text .. string.format("  %d file check%s (%d not there, %d answered by the pack), %.0f ms in Windows",
 			p.calls, p.calls == 1 and "" or "s", p.missed, p.answered, p.ms)
 	end
+	if h.openAnswered then text = text .. string.format("  %d opens answered \"not there\" before they were tried", h.openAnswered) end
 	if h.otherChecks then text = text .. string.format("  %d file checks on other threads", h.otherChecks) end
 	local io = h.io
 	if io then
@@ -264,6 +294,11 @@ function M.dump(s, at, server, pack, before)
 			lines[#lines + 1] = "  " .. M.hitchLine(h) .. string.format("  (%d samples)", h.work.samples)
 			local inside = M.leafLine(h.work)
 			if inside then lines[#lines + 1] = "      in Windows: " .. inside end
+			local running = M.runningLine(h.work)
+			if running then lines[#lines + 1] = "      running in: " .. running end
+			for _, spot in ipairs(h.work.spots or {}) do
+				lines[#lines + 1] = string.format("      at %3d%%  %s", math.floor(spot.share * 100 + 0.5), spot.where)
+			end
 			for _, site in ipairs(h.work.sites) do
 				lines[#lines + 1] = string.format("      %3d%%  %s", math.floor(site.share * 100 + 0.5), site.where)
 			end

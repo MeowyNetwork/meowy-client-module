@@ -62,7 +62,7 @@ local function probesNow()
 	io = istable(io) and io or {}
 	return { calls = calls or 0, missed = missed or 0, answered = answered or 0, ms = ms or 0,
 		reads = io.reads or 0, bytes = io.bytes or 0, readMs = io.readMs or 0, seeks = io.seeks or 0, seekMs = io.seekMs or 0,
-		sizeAsks = io.sizeAsks or 0, sizeAskMs = io.sizeAskMs or 0, allCalls = io.allCalls or 0 }
+		sizeAsks = io.sizeAsks or 0, sizeAskMs = io.sizeAskMs or 0, allCalls = io.allCalls or 0, openAnswered = io.openAnswered or 0 }
 end
 -- For measuring by script, with the game left in the background: frames count
 -- there too (they're slower: Windows and fps_max_nofocus hold the game back).
@@ -149,6 +149,11 @@ concommand.Add("meowy_frames_status", function()
 				print("    " .. Logic.hitchLine(h))
 				local inside = Logic.leafLine(h.work)
 				if inside then print("        in Windows: " .. inside) end
+				local running = Logic.runningLine(h.work)
+				if running then print("        running in: " .. running) end
+				for _, spot in ipairs(h.work and h.work.spots or {}) do
+					print(string.format("        at %3d%%  %s", math.floor(spot.share * 100 + 0.5), spot.where))
+				end
 				for _, site in ipairs(h.work and h.work.sites or {}) do
 					print(string.format("        %3d%%  %s", math.floor(site.share * 100 + 0.5), site.where))
 				end

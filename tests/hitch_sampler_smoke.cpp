@@ -162,6 +162,26 @@ int main()
 		Check(Tally({}, mods).samples == 0 && Tally({}, mods).kinds.empty(), "tally: nothing from nothing");
 		Check(r.throughPack == 0, "tally: nothing went through the pack");
 		{
+			// Where it was running: the sample's own address only, by module and by stretch of code.
+			unsigned ntdll = 0, lua = 0, unknown = 0;
+			for (const Kind& k : r.running)
+			{
+				if (k.name == "ntdll.dll")
+					ntdll = k.samples;
+				if (k.name == "lua_shared.dll")
+					lua = k.samples;
+				if (k.name == "?")
+					unknown = k.samples;
+			}
+			Check(ntdll == 3 && lua == 2 && unknown == 1 && r.running[0].name == "ntdll.dll", "running: by the module it was in, most first");
+			Check(!r.spots.empty() && r.spots[0].module == "ntdll.dll" && r.spots[0].rva == 0x10 && r.spots[0].samples == 3,
+				"running: the busiest stretch, named by an address seen in it");
+			bool together = false;
+			for (const Site& s : r.spots)
+				together = together || (s.module == "lua_shared.dll" && s.rva == 0x100 && s.samples == 2);
+			Check(together && r.spots.size() <= kTopSpots, "running: two addresses in one stretch count together");
+		}
+		{
 			// The pack's hooks: a call on its way through one is the caller's work.
 			std::vector<Module> withPack = mods;
 			Module pack;

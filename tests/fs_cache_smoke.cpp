@@ -524,6 +524,16 @@ int main(int argc, char** argv)
 	SetActiveForTest(true);   // the next join
 	Check("next join: answers again", OpenForTest(oomB.c_str(), "rb", &RealOpen) == nullptr && g_realOpens == 3);
 	SetActiveForTest(false);
+	// In game (the fast file probes setting): it answers there too, with no join window.
+	{
+		const int before = g_realOpens;
+		Check("in game, off: every open goes to the game", OpenForTest(oomB.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 1);
+		fs_cache::detail::SetPlayAnswersForTest(true);
+		Check("in game, on: a file that isn't there is not opened", OpenForTest(oomB.c_str(), "rb", &RealOpen) == nullptr && g_realOpens == before + 1);
+		Check("in game, on: a file that is there is opened", OpenForTest(oomA.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 2);
+		fs_cache::detail::SetPlayAnswersForTest(false);
+		Check("in game, off again: opened as before", OpenForTest(oomB.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 3);
+	}
 
 	// A folder that can't be read: one listing per join, not one per open.
 	Clear();

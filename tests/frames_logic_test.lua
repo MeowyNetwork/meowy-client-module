@@ -340,6 +340,11 @@ do
 	local wt = M.work({ samples = 10, through = 4, kinds = { { name = "files", samples = 9 }, { name = "this pack", samples = 1 } } })
 	check("work: what went through the pack's hooks", M.workLine(wt), "files 90%, this pack 10%; 40% through the pack's hooks")
 	check("work: nothing through, nothing said", M.work({ samples = 10, through = 0, kinds = {} }).through, nil)
+	local wr = M.work({ samples = 10, kinds = {}, running = { { name = "ntdll.dll", samples = 6 }, { name = "?", samples = 1 }, { name = 5, samples = 2 } },
+		spots = { { module = "ntdll.dll", rva = 0x166e94, label = "ZwCreateFile+0x14", samples = 4 }, { module = "x.dll", rva = 16, samples = 0 } } })
+	check("work: where it was running", M.runningLine(wr), "ntdll.dll 60%, ? 10%")
+	check("work: the busiest stretch", #wr.spots == 1 and wr.spots[1].where, "ntdll.dll+0x166e94 ZwCreateFile+0x14")
+	check("work: no running line without any", M.runningLine(M.work({ samples = 3, kinds = {} })), nil)
 	local many = { samples = 10, kinds = {}, sites = {} }
 	for i = 1, 20 do many.sites[i] = { module = "m" .. i .. ".dll", rva = i, label = "", samples = 1 } end
 	check("work: only the first few sites", #M.work(many).sites, M.KEEP_SITES)
@@ -364,6 +369,9 @@ do
 		sizeAsks = 32, sizeAskMs = 4, allCalls = 9 })
 	check("hitch: what it read, and what other threads asked", M.hitchLine(s.hitches[#s.hitches]),
 		"1:19  300 ms  2 file checks (2 not there, 0 answered by the pack), 1 ms in Windows  7 file checks on other threads  160 reads (117.4 MB, 61 ms), 230 seeks (1 ms), 32 disk-size asks (4 ms)")
+	M.add(s, 300, 79.5, nil, nil, { calls = 0, openAnswered = 22508 })
+	check("hitch: opens answered before they were tried", M.hitchLine(s.hitches[#s.hitches]),
+		"1:19  300 ms  22508 opens answered \"not there\" before they were tried")
 	M.add(s, 300, 78, nil, nil, "junk")
 	check("hitch: junk for the checks says nothing", M.hitchLine(s.hitches[#s.hitches]), "1:18  300 ms")
 	M.add(s, 300, 80, nil, function() return nil end)
@@ -371,7 +379,7 @@ do
 
 	-- hitches.txt: the newest session first, whole sessions only.
 	local text = M.dump(s, 1800000000, "5.6.7.8:27015", "1.10.0", "")
-	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=7")
+	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=8")
 	check("dump: the hitch and what it was doing", text:find("  1:11  300 ms  [lua 62%, materials 30%, windows 8%]  (50 samples)\n", 1, true) ~= nil, true)
 	check("dump: its code sites", text:find("\n       60%  lua_shared.dll+0x1c2a4 lua_pcall+0x1c\n", 1, true) ~= nil, true)
 	check("dump: a hitch the sampler didn't see isn't listed", text:find("1:20", 1, true), nil)
