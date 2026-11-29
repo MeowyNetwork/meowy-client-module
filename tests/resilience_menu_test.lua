@@ -1803,6 +1803,81 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Meowy settings: the search box, and the settings as text (copy, paste).
+do
+	local saved = w
+	w = world({ settings = ON, menu = true })
+	w.run(1)
+	w.concommands.meowy_settings()
+	local box = find(function(p) return p.meowySearch end)
+	check("settings search: a box in the header", box ~= nil, true)
+	local typed = ""
+	box.GetValue = function() return typed end
+	box.SetText = function(_, v) typed = v end
+	local function lastWhere(pred)
+		local found
+		for _, p in ipairs(w.panels) do if pred(p) then found = p end end
+		return found
+	end
+	local panelsBefore = #w.panels
+	typed = "discord"
+	box.OnChange(box)
+	local hits = {}
+	for i = panelsBefore + 1, #w.panels do
+		local p = w.panels[i]
+		if p.meowyToggle and not p.removed then hits[#hits + 1] = p.meowyToggle end
+	end
+	table.sort(hits)
+	check("settings search: the switches that say it, from any tab", table.concat(hits, ","), "discord,discord_anywhere")
+	local others = 0
+	for i = panelsBefore + 1, #w.panels do
+		local p = w.panels[i]
+		if (p.meowyToggle or p.meowyChoice) and p.removed then others = others + 1 end
+	end
+	check("settings search: the rest aren't left behind", others > 5, true)
+	typed = "zzzz nothing says this"
+	box.OnChange(box)
+	check("settings search: nothing found says so", lastWhere(function(p) return p.meowySearchEmpty end) ~= nil, true)
+	check("settings search: a tab ends it", w.click("Privacy") and typed, "")
+	panelsBefore = #w.panels
+	typed = "   "
+	box.OnChange(box)
+	check("settings search: an empty box searches nothing", #w.panels, panelsBefore)
+
+	-- The settings as text.
+	w.env.meowy.SettingsList = function()
+		return { { name = "meowy_updates", value = "1" }, { name = "meowy_discord", value = w.convars.meowy_discord or "1" },
+			{ name = "meowy_menu_version", value = "2" } }
+	end
+	w.click("General")
+	check("settings text: copied", w.click("Copy all settings") and (w.clipboard or ""):sub(1, 17), "meowy-settings 1\n")
+	check("settings text: with a setting's line", (w.clipboard or ""):find("\nmeowy_discord=1\n", 1, true) ~= nil, true)
+	check("settings text: the internal one left out", (w.clipboard or ""):find("meowy_menu_version", 1, true), nil)
+	check("settings text: says it was copied", lastWhere(function(p) return p.meowyTransfer == "note" end).text:sub(1, 7), "Copied.")
+	check("settings text: no box until asked", lastWhere(function(p) return p.meowyPaste end), nil)
+	w.click("Paste settings")
+	local paste = lastWhere(function(p) return p.meowyPaste end)
+	check("settings text: a box to paste into", paste ~= nil, true)
+	paste.GetValue = function() return "something else entirely" end
+	w.click("Use these settings")
+	w.run(0.2)
+	check("settings text: not a copy, nothing changes", lastWhere(function(p) return p.meowyTransfer == "note" end).text, "That isn't a copy of Meowy settings.")
+	check("settings text: discord still on", w.convars.meowy_discord, "1")
+	paste = lastWhere(function(p) return p.meowyPaste end)
+	paste.GetValue = function() return "meowy-settings 1\nmeowy_discord=0\nmeowy_made_up=7\n" end
+	w.click("Use these settings")
+	w.run(0.2)
+	local nav = lastWhere(function(p) return p.meowyNav end)
+	local built = #w.panels
+	nav.Think(nav)
+	check("settings text: the page is built again a frame later, once", #w.panels > built, true)
+	built = #w.panels
+	nav.Think(nav)
+	check("settings text: and then left alone", #w.panels, built)
+	check("settings text: a pasted copy is used", w.convars.meowy_discord, "0")
+	check("settings text: and it says what happened", lastWhere(function(p) return p.meowyTransfer == "note" end).text, "1 setting changed. 1 line wasn't a setting of this version.")
+	w = saved
+end
 -- Player-count history: the whole body fetched once, the picked server's counts to the page.
 do
 	local ww = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })

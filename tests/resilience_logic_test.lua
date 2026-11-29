@@ -278,5 +278,36 @@ check("entry: no time: nothing for it", e and e.ago, "")
 check("entry: no server", M.continueEntry(nil, "x", 1, 2), nil)
 check("entry: empty address", M.continueEntry("", "x", 1, 2), nil)
 
+-- Meowy settings' search.
+check("search: a word of the title", M.settingMatches("Stay connected through drops Waits through short drops", "drops"), true)
+check("search: any case, every word", M.settingMatches("Discord status on other servers", "DISCORD other"), true)
+check("search: one word missing", M.settingMatches("Discord status on other servers", "discord steam"), false)
+check("search: nothing typed matches nothing", M.settingMatches("anything", "   "), false)
+check("search: not a pattern", M.settingMatches("100% of it (really)", "% ("), true)
+check("search: no text", M.settingMatches(nil, "x"), false)
+-- Copy and paste of the settings.
+do
+	local list = {
+		{ name = "meowy_updates", value = "1" }, { name = "meowy_discord", value = "0" },
+		{ name = "meowy_menu_version", value = "2" }, { name = "meowy_odd", value = "a;b" },
+		{ name = "meowy_settings_guard_always", value = "1.2.3.4:27015 5.6.7.8:27015" },
+	}
+	local text = M.exportSettings(list)
+	check("export: a header, then name=value sorted; internal and unusable ones left out", text,
+		"meowy-settings 1\nmeowy_discord=0\nmeowy_settings_guard_always=1.2.3.4:27015 5.6.7.8:27015\nmeowy_updates=1\n")
+	check("export: nothing to say", M.exportSettings({}), "meowy-settings 1\n")
+	local changes, skipped = M.importSettings(text, list)
+	check("import: its own copy changes nothing", #changes .. " " .. skipped, "0 0")
+	changes, skipped = M.importSettings("  meowy-settings 1\r\n\r\nmeowy_discord=1\r\nmeowy_updates=1\nmeowy_unknown=5\nmeowy_menu_version=1\nmeowy_discord=0\nnot a line\nmeowy_updates=\"x\"\n", list)
+	check("import: only what differs, by known names, the first line for a name counting", #changes == 1 and changes[1][1] .. "=" .. changes[1][2], "meowy_discord=1")
+	check("import: the rest are counted", skipped, 5)
+	local none, why = M.importSettings("hello\nmeowy_discord=1\n", list)
+	check("import: not a copy", tostring(none) .. " " .. tostring(why), "nil That isn't a copy of Meowy settings.")
+	none, why = M.importSettings("", list)
+	check("import: empty", none, nil)
+	none, why = M.importSettings(string.rep("x", 70000), list)
+	check("import: far too long", tostring(none) .. " " .. tostring(why), "nil That's too long to be a copy of Meowy settings.")
+	check("import: not text", (M.importSettings(nil, list)), nil)
+end
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)
