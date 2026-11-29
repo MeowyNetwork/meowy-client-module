@@ -66,6 +66,13 @@ local function sweepInFlight()
 end
 
 -- settings_guard_session.txt and settings_guard_always.txt (module.cpp's MenuFileRead/Write).
+-- A text in the menu's language, its places ({0}, {1}) filled (UI.T is
+-- menu_page.lua's lookup; without it, the English).
+local function T(s, ...)
+	if UI.T then return UI.T(s, ...) end
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
 local function fileRead(kind) return meowy.MenuFileRead and meowy.MenuFileRead("settings_guard_" .. kind) or "" end
 local function fileWrite(kind, text) if meowy.MenuFileWrite then meowy.MenuFileWrite("settings_guard_" .. kind, text) end end
 
@@ -189,11 +196,12 @@ local function ask(part, still)
 	UI.Prompt({
 		width = 600,
 		icon = { "alert", "amber" },
-		title = string.format("%d %s changed while you were on %s", #still, #still == 1 and "setting" or "settings", whoOf(part)),
+		title = #still == 1 and T("1 setting changed while you were on {0}", whoOf(part))
+			or T("{0} settings changed while you were on {1}", #still, whoOf(part)),
 		body = Guard.describe(still, 8),
-		note = (part.gameClosed and "The game closed while you were there, so they were saved. " or "")
-			.. "Saved settings follow you to every server until they're changed back. Put back sets each to what it "
-			.. "was when you joined. Changed one yourself, in Options? Keep leaves them all as they are.",
+		note = (part.gameClosed and (T("The game closed while you were there, so they were saved.") .. " ") or "")
+			.. T("Saved settings follow you to every server until they're changed back. Put back sets each to what it "
+			.. "was when you joined. Changed one yourself, in Options? Keep leaves them all as they are."),
 		closable = true,
 		buttons = buttons,
 		onDismiss = function() answered(part) end,   -- Escape or the "x": kept
@@ -361,7 +369,7 @@ if settingsSections then
 		blocks[#blocks + 1] = head
 		for i = 1, math.min(#copies, BACKUPS_SHOWN) do
 			local b = copies[i]
-			local row = serverRow(tostring(b.when) .. (i == 1 and "  (the newest)" or ""), function()
+			local row = serverRow(tostring(b.when) .. (i == 1 and ("  " .. T("(the newest)")) or ""), function()
 				if askRestore then askRestore(b) end
 			end, "Put back")
 			row.meowyBackup = b.name
@@ -369,8 +377,9 @@ if settingsSections then
 			blocks[#blocks + 1] = row
 		end
 		if #copies > BACKUPS_SHOWN then
-			local more = UI.Text(nil, (#copies - BACKUPS_SHOWN) .. " older " .. (#copies - BACKUPS_SHOWN == 1 and "copy" or "copies")
-				.. ": meowy_settings_backups in the console lists them all.", "MeowyPack.Small", UI.C.dim)
+			local older = #copies - BACKUPS_SHOWN
+			local more = UI.Text(nil, older == 1 and T("1 older copy: meowy_settings_backups in the console lists them all.")
+				or T("{0} older copies: meowy_settings_backups in the console lists them all.", older), "MeowyPack.Small", UI.C.dim)
 			more.gapBefore = UI.S(8)
 			blocks[#blocks + 1] = more
 		end
@@ -475,7 +484,7 @@ function askRestore(b)
 	UI.Prompt({
 		width = 560,
 		icon = { "alert", "amber" },
-		title = "Put back your settings from " .. tostring(b.when) .. "?",
+		title = T("Put back your settings from {0}?", tostring(b.when)),
 		body = "Your binds and settings go back to how they were then. The ones you have now are copied first, "
 			.. "so they're the newest copy in this list afterwards.",
 		closable = true,
@@ -527,7 +536,7 @@ if concommand then
 		UI.Prompt({
 			width = 520,
 			icon = { "alert", "amber" },
-			title = "Ask again about " .. address .. "?",
+			title = T("Ask again about {0}?", address),
 			body = "Its changes to your settings are put back without asking now. From here on you're asked each time.",
 			closable = true,
 			buttons = {

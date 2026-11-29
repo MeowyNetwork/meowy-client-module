@@ -385,15 +385,18 @@ function M.binds(lookup, keyName, last)
 			command = string.sub(string.gsub(command, "%c", ""), 1, 120)
 			local lower = string.lower(command)
 			local slot = string.match(lower, "^slot(%d+)$")
-			out[#out + 1] = { key = key, command = command, what = M.BIND_NAMES[lower] or (slot and ("Weapon slot " .. slot)) or nil }
+			out[#out + 1] = { key = key, command = command, what = M.BIND_NAMES[lower] or (slot and ("Weapon slot " .. slot)) or nil, slot = slot }
 			if #out >= M.BINDS_MAX then break end
 		end
 	end
 	return out
 end
 -- A bind as a row: { key, text }, the words first when there are any.
-function M.bindRow(b)
-	return { b.key, b.what and (b.what .. "  (" .. b.command .. ")") or b.command }
+-- T (optional): the menu's text lookup, for what the command does in words.
+function M.bindRow(b, T)
+	local what = b.what
+	if T and what then what = b.slot and T("Weapon slot {0}", b.slot) or T(what) end
+	return { b.key, what and (what .. "  (" .. b.command .. ")") or b.command }
 end
 
 -- Meowy settings' search: every word of the query is somewhere in a setting's
