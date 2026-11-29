@@ -41,7 +41,8 @@ local function sample(want)
 end
 
 local SETTLE = 5      -- seconds after spawning before frames count
-local MAX_GAP = 2     -- a longer gap isn't a frame
+local MAX_GAP = 30    -- a longer gap isn't a frame (the PC slept, a debugger held the game). It was 2 s,
+                      -- which threw away the freezes of a few seconds this is here to find
 
 local rec            -- the session under way: { s = Logic state, started, server, last, opens }
 local sessions = Logic.decodeSessions(meowy.MenuFileRead and meowy.MenuFileRead("frames") or "")
@@ -57,8 +58,11 @@ end
 -- What the game asked Windows about files since the last frame (file_probes.h).
 local function probesNow()
 	if not meowy.FileProbesCount then return nil end
-	local calls, missed, answered, ms = meowy.FileProbesCount()
-	return { calls = calls or 0, missed = missed or 0, answered = answered or 0, ms = ms or 0 }
+	local calls, missed, answered, ms, io = meowy.FileProbesCount()
+	io = istable(io) and io or {}
+	return { calls = calls or 0, missed = missed or 0, answered = answered or 0, ms = ms or 0,
+		reads = io.reads or 0, bytes = io.bytes or 0, readMs = io.readMs or 0, seeks = io.seeks or 0, seekMs = io.seekMs or 0,
+		sizeAsks = io.sizeAsks or 0, sizeAskMs = io.sizeAskMs or 0, allCalls = io.allCalls or 0 }
 end
 -- For measuring by script, with the game left in the background: frames count
 -- there too (they're slower: Windows and fps_max_nofocus hold the game back).
@@ -117,8 +121,11 @@ hook.Add("Think", "MeowyClientPack.Frames", function()
 	rec.last = focused() and now or nil
 	local probes, probesBefore = probesNow(), rec.probes
 	rec.probes = probes
-	local inFrame = probes and probesBefore and { calls = probes.calls - probesBefore.calls, missed = probes.missed - probesBefore.missed,
-		answered = probes.answered - probesBefore.answered, ms = probes.ms - probesBefore.ms } or nil
+	local inFrame
+	if probes and probesBefore then
+		inFrame = {}
+		for k, v in pairs(probes) do inFrame[k] = v - (probesBefore[k] or 0) end
+	end
 	local opens = meowy.FileOpenCount and meowy.FileOpenCount() or nil
 	local opensBefore = rec.opens
 	rec.opens = opens

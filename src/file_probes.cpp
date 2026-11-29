@@ -51,10 +51,12 @@ namespace file_probes
 			return i > 0;
 		}
 
-		bool AnswerAbsent(const char* path, unsigned long access, unsigned long disposition, bool* writes)
+		bool AnswerAbsent(const char* path, unsigned long access, unsigned long disposition, bool* writes, bool* noFolder)
 		{
 			if (writes)
 				*writes = false;
+			if (noFolder)
+				*noFolder = false;
 			if (!path)
 				return false;
 			if (!ReadsExisting(access, disposition))
@@ -64,7 +66,7 @@ namespace file_probes
 					*writes = true;
 				return false;
 			}
-			return fs_cache::detail::LookupPath(path) == fs_cache::detail::Answer::Absent;
+			return fs_cache::detail::LookupPath(path, noFolder) == fs_cache::detail::Answer::Absent;
 		}
 
 		void SetAnsweringForTest(bool on)
@@ -80,6 +82,10 @@ namespace file_probes
 		using CreateAFn = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 		using AttrWFn = BOOL(WINAPI*)(LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
 		using AttrAFn = BOOL(WINAPI*)(LPCSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
+		using ReadFn = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+		using SeekFn = DWORD(WINAPI*)(HANDLE, LONG, PLONG, DWORD);
+		using SeekExFn = BOOL(WINAPI*)(HANDLE, LARGE_INTEGER, PLARGE_INTEGER, DWORD);
+		using DiskFn = BOOL(WINAPI*)(LPCSTR, LPDWORD, LPDWORD, LPDWORD, LPDWORD);
 
 		struct Slot
 		{
@@ -92,6 +98,11 @@ namespace file_probes
 		CreateAFn g_createA = nullptr;
 		AttrWFn g_attrW = nullptr;
 		AttrAFn g_attrA = nullptr;
+		// Counted only (never answered). Optional: a build that doesn't import one goes without.
+		ReadFn g_read = nullptr;
+		SeekFn g_seek = nullptr;
+		SeekExFn g_seekEx = nullptr;
+		DiskFn g_disk = nullptr;
 		bool g_installed = false;
 
 		// The watch: one thread's, read from that thread.
@@ -99,6 +110,28 @@ namespace file_probes
 		std::atomic<DWORD> g_watchThread{ 0 };
 		Totals g_totals;
 		long long g_qpcFrequency = 0;
+
+		constexpr size_t kRecent = 96;
+		Recent g_recent[kRecent];
+		size_t g_recentNext = 0, g_recentCount = 0;
+
+		// The watched thread only (it is the one that reads them back).
+		void Note(char how, const char* path)
+		{
+			if (!path)
+				return;
+			Recent& r = g_recent[g_recentNext];
+			g_recentNext = (g_recentNext + 1) % kRecent;
+			if (g_recentCount < kRecent)
+				++g_recentCount;
+			r.how = how;
+			const size_t n = std::strlen(path);
+			const char* from = n >= sizeof(r.path) ? path + (n - (sizeof(r.path) - 1)) : path;
+			size_t k = 0;
+			for (; from[k] && k + 1 < sizeof(r.path); ++k)
+				r.path[k] = from[k];
+			r.path[k] = '\0';
+		}
 
 		long long Qpc()
 		{
@@ -114,14 +147,20 @@ namespace file_probes
 
 		// Before Windows is asked: true when the listing says the name isn't
 		// there. Nothing may leave a hook into the game's code.
-		bool Skip(const char* path, DWORD access, DWORD disposition, bool* writes)
+		// *error: what Windows would have said (2 for a missing file, 3 for a missing folder).
+		bool Skip(const char* path, DWORD access, DWORD disposition, bool* writes, DWORD* error)
 		{
 			*writes = false;
+			*error = ERROR_FILE_NOT_FOUND;
 			if (!g_answering.load(std::memory_order_relaxed) || !path)
 				return false;
 			try
 			{
-				return detail::AnswerAbsent(path, access, disposition, writes);
+				bool noFolder = false;
+				const bool absent = detail::AnswerAbsent(path, access, disposition, writes, &noFolder);
+				if (absent && noFolder)
+					*error = ERROR_PATH_NOT_FOUND;
+				return absent;
 			}
 			catch (...)
 			{
@@ -174,15 +213,20 @@ namespace file_probes
 		{
 			const bool watched = Watched();
 			bool writes = false;
-			if (Skip(path, access, disposition, &writes))
+			DWORD says = ERROR_FILE_NOT_FOUND;
+			if (Skip(path, access, disposition, &writes, &says))
 			{
 				CountAnswered(watched);
-				SetLastError(ERROR_FILE_NOT_FOUND);
+				if (watched)
+					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', path);
+				SetLastError(says);
 				return INVALID_HANDLE_VALUE;
 			}
 			const long long began = watched ? Qpc() : 0;
 			const HANDLE h = g_createA(path, access, share, sa, disposition, flags, tmpl);
 			const DWORD error = GetLastError();
+			if (watched)
+				Note(h == INVALID_HANDLE_VALUE ? 'M' : 'O', path);
 			After(path, writes);
 			CountAsked(watched, began, h == INVALID_HANDLE_VALUE && NotFound(error));
 			SetLastError(error);
@@ -195,15 +239,20 @@ namespace file_probes
 			char narrow[600];
 			const char* p = detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr;
 			bool writes = false;
-			if (Skip(p, access, disposition, &writes))
+			DWORD says = ERROR_FILE_NOT_FOUND;
+			if (Skip(p, access, disposition, &writes, &says))
 			{
 				CountAnswered(watched);
-				SetLastError(ERROR_FILE_NOT_FOUND);
+				if (watched)
+					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', p);
+				SetLastError(says);
 				return INVALID_HANDLE_VALUE;
 			}
 			const long long began = watched ? Qpc() : 0;
 			const HANDLE h = g_createW(path, access, share, sa, disposition, flags, tmpl);
 			const DWORD error = GetLastError();
+			if (watched)
+				Note(h == INVALID_HANDLE_VALUE ? 'M' : 'O', p);
 			After(p, writes);
 			CountAsked(watched, began, h == INVALID_HANDLE_VALUE && NotFound(error));
 			SetLastError(error);
@@ -214,15 +263,20 @@ namespace file_probes
 		{
 			const bool watched = Watched();
 			bool writes = false;
-			if (Skip(path, 0, OPEN_EXISTING, &writes))
+			DWORD says = ERROR_FILE_NOT_FOUND;
+			if (Skip(path, 0, OPEN_EXISTING, &writes, &says))
 			{
 				CountAnswered(watched);
-				SetLastError(ERROR_FILE_NOT_FOUND);
+				if (watched)
+					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', path);
+				SetLastError(says);
 				return FALSE;
 			}
 			const long long began = watched ? Qpc() : 0;
 			const BOOL ok = g_attrA(path, level, out);
 			const DWORD error = GetLastError();
+			if (watched)
+				Note(ok ? 'O' : 'M', path);
 			CountAsked(watched, began, !ok && NotFound(error));
 			SetLastError(error);
 			return ok;
@@ -234,19 +288,90 @@ namespace file_probes
 			char narrow[600];
 			const char* p = detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr;
 			bool writes = false;
-			if (Skip(p, 0, OPEN_EXISTING, &writes))
+			DWORD says = ERROR_FILE_NOT_FOUND;
+			if (Skip(p, 0, OPEN_EXISTING, &writes, &says))
 			{
 				CountAnswered(watched);
-				SetLastError(ERROR_FILE_NOT_FOUND);
+				if (watched)
+					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', p);
+				SetLastError(says);
 				return FALSE;
 			}
 			const long long began = watched ? Qpc() : 0;
 			const BOOL ok = g_attrW(path, level, out);
 			const DWORD error = GetLastError();
+			if (watched)
+				Note(ok ? 'O' : 'M', p);
 			CountAsked(watched, began, !ok && NotFound(error));
 			SetLastError(error);
 			return ok;
 		}
+
+		double Since(long long began)
+		{
+			return g_qpcFrequency > 0 ? static_cast<double>(Qpc() - began) * 1000.0 / static_cast<double>(g_qpcFrequency) : 0;
+		}
+
+		BOOL WINAPI HookRead(HANDLE h, LPVOID buffer, DWORD length, LPDWORD read, LPOVERLAPPED ov)
+		{
+			if (!Watched())
+				return g_read(h, buffer, length, read, ov);
+			const long long began = Qpc();
+			const BOOL ok = g_read(h, buffer, length, read, ov);
+			const DWORD error = GetLastError();
+			++g_totals.reads;
+			g_totals.readBytes += length;
+			g_totals.readMs += Since(began);
+			SetLastError(error);
+			return ok;
+		}
+
+		DWORD WINAPI HookSeek(HANDLE h, LONG distance, PLONG high, DWORD method)
+		{
+			if (!Watched())
+				return g_seek(h, distance, high, method);
+			const long long began = Qpc();
+			const DWORD at = g_seek(h, distance, high, method);
+			const DWORD error = GetLastError();
+			++g_totals.seeks;
+			g_totals.seekMs += Since(began);
+			SetLastError(error);
+			return at;
+		}
+
+		BOOL WINAPI HookSeekEx(HANDLE h, LARGE_INTEGER distance, PLARGE_INTEGER out, DWORD method)
+		{
+			if (!Watched())
+				return g_seekEx(h, distance, out, method);
+			const long long began = Qpc();
+			const BOOL ok = g_seekEx(h, distance, out, method);
+			const DWORD error = GetLastError();
+			++g_totals.seeks;
+			g_totals.seekMs += Since(began);
+			SetLastError(error);
+			return ok;
+		}
+
+		BOOL WINAPI HookDisk(LPCSTR root, LPDWORD a, LPDWORD b, LPDWORD c, LPDWORD d)
+		{
+			if (!Watched())
+				return g_disk(root, a, b, c, d);
+			const long long began = Qpc();
+			const BOOL ok = g_disk(root, a, b, c, d);
+			const DWORD error = GetLastError();
+			++g_totals.sizeAsks;
+			g_totals.sizeAskMs += Since(began);
+			SetLastError(error);
+			return ok;
+		}
+
+		// Counting hooks: each is put in on its own, and a slot that isn't there is skipped.
+		Slot g_counted[] = {
+			{ "ReadFile", reinterpret_cast<void*>(&HookRead) },
+			{ "SetFilePointer", reinterpret_cast<void*>(&HookSeek) },
+			{ "SetFilePointerEx", reinterpret_cast<void*>(&HookSeekEx) },
+			{ "GetDiskFreeSpaceA", reinterpret_cast<void*>(&HookDisk) },
+		};
 
 		Slot g_slots[] = {
 			{ "CreateFileW", reinterpret_cast<void*>(&HookCreateFileW) },
@@ -338,6 +463,28 @@ namespace file_probes
 				return false;
 			}
 		}
+		// The counting ones: best effort. The pointer each calls on is set before
+		// the slot is written, so a call can never find it empty.
+		for (Slot& s : g_counted)
+		{
+			s.at = ImportSlot(fs, s.name);
+			if (!s.at || !*s.at)
+			{
+				s.at = nullptr;
+				continue;
+			}
+			s.original = *s.at;
+			if (std::strcmp(s.name, "ReadFile") == 0)
+				g_read = reinterpret_cast<ReadFn>(s.original);
+			else if (std::strcmp(s.name, "SetFilePointer") == 0)
+				g_seek = reinterpret_cast<SeekFn>(s.original);
+			else if (std::strcmp(s.name, "SetFilePointerEx") == 0)
+				g_seekEx = reinterpret_cast<SeekExFn>(s.original);
+			else
+				g_disk = reinterpret_cast<DiskFn>(s.original);
+			if (!WriteSlot(s.at, s.hook))
+				s.at = nullptr;
+		}
 		g_installed = true;
 		return true;
 	}
@@ -355,6 +502,15 @@ namespace file_probes
 				all = WriteSlot(s.at, s.original) && all;
 			else
 				all = false;
+		}
+		for (Slot& s : g_counted)
+		{
+			if (!s.at)
+				continue;
+			if (*s.at == s.hook)
+				all = WriteSlot(s.at, s.original) && all;
+			else
+				all = false;   // something hooked after us (join pre-warm's ReadFile): ours stays under it
 		}
 		// The originals stay set: a call already inside a hook finishes through them.
 		g_installed = !all;
@@ -384,6 +540,14 @@ namespace file_probes
 		return g_totals;
 	}
 
+	size_t ReadRecent(Recent* out, size_t max)
+	{
+		const size_t n = g_recentCount < max ? g_recentCount : max;
+		for (size_t i = 0; i < n; ++i)
+			out[i] = g_recent[(g_recentNext + kRecent - n + i) % kRecent];
+		return n;
+	}
+
 	std::string Describe()
 	{
 		if (!g_installed)
@@ -399,11 +563,17 @@ namespace file_probes
 	bool Installed() { return false; }
 	void Watch(bool) {}
 	Totals Read() { return Totals(); }
+	size_t ReadRecent(Recent*, size_t) { return 0; }
 	std::string Describe() { return "unsupported"; }
 #endif
 
 	void SetAnswering(bool on)
 	{
 		g_answering = on;
+	}
+
+	uint64_t AllCalls()
+	{
+		return g_allCalls.load();
 	}
 }

@@ -114,7 +114,9 @@ namespace fs_cache
 		// The same two for a full path as the game passes it (file_probes.h): no
 		// allocation for a folder already known. Unknown, or nothing dropped, for
 		// anything but a plain "X:\..." path.
-		Answer LookupPath(const char* path);
+		// noFolder (optional): set with Absent when it is the folder that isn't there
+		// (Windows says "path not found" for those, "file not found" otherwise).
+		Answer LookupPath(const char* path, bool* noFolder = nullptr);
 		void InvalidatePath(const char* path);
 		void Clear();
 		void NewJoin();   // what SetActive(true) does to the listings

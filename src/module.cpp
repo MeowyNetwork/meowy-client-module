@@ -861,7 +861,46 @@ namespace
 		LUA->PushNumber(static_cast<double>(t.missed));
 		LUA->PushNumber(static_cast<double>(t.answered));
 		LUA->PushNumber(t.ms);
-		return 4;
+		// ... and the reads: { reads, bytes, readMs, seeks, seekMs, sizeAsks, sizeAskMs }.
+		LUA->CreateTable();
+		LUA->PushNumber(static_cast<double>(t.reads));
+		LUA->SetField(-2, "reads");
+		LUA->PushNumber(static_cast<double>(t.readBytes));
+		LUA->SetField(-2, "bytes");
+		LUA->PushNumber(t.readMs);
+		LUA->SetField(-2, "readMs");
+		LUA->PushNumber(static_cast<double>(t.seeks));
+		LUA->SetField(-2, "seeks");
+		LUA->PushNumber(t.seekMs);
+		LUA->SetField(-2, "seekMs");
+		LUA->PushNumber(static_cast<double>(t.sizeAsks));
+		LUA->SetField(-2, "sizeAsks");
+		LUA->PushNumber(t.sizeAskMs);
+		LUA->SetField(-2, "sizeAskMs");
+		LUA->PushNumber(static_cast<double>(file_probes::AllCalls()));
+		LUA->SetField(-2, "allCalls");
+		return 5;
+	}
+
+	// meowy.FileProbesRecent() -> { { how, path }, ... }: this thread's most recent checks.
+	int FileProbesRecent(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		static file_probes::Recent recent[96];
+		const size_t n = file_probes::ReadRecent(recent, 96);
+		LUA->CreateTable();
+		for (size_t i = 0; i < n; ++i)
+		{
+			LUA->PushNumber(static_cast<double>(i + 1));
+			LUA->CreateTable();
+			const char how[2] = { recent[i].how, 0 };
+			LUA->PushString(how);
+			LUA->SetField(-2, "how");
+			LUA->PushString(recent[i].path);
+			LUA->SetField(-2, "path");
+			LUA->SetTable(-3);
+		}
+		return 1;
 	}
 
 	int FileProbesState(lua_State* L)
@@ -4849,6 +4888,13 @@ hook.Add("Think", "MeowyClientPack.FileProbes", function()
 		meowy.FileProbesAnswer(answering)
 	end
 end)
+-- meowy_fast_file_probes_recent: the last checks the game made, and how each ended
+-- (A: answered "file not found", P: answered "path not found", M: Windows said
+-- not found, O: found). For finding out what a burst of them is.
+concommand.Add("meowy_fast_file_probes_recent", function()
+	if not meowy.FileProbesRecent then return end
+	for _, r in ipairs(meowy.FileProbesRecent()) do print("[Meowy Client Pack] probe " .. tostring(r.how) .. " " .. tostring(r.path)) end
+end)
 concommand.Add("meowy_fast_file_probes_status", function()
 	if not meowy.FileProbesState then return end
 	print("[Meowy Client Pack] fast file probes: " .. (fastProbes:GetBool() and "on" or "off (meowy_fast_file_probes 0)") .. ", " .. meowy.FileProbesState())
@@ -5349,6 +5395,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FileProbesWatch", Guarded<FileProbesWatch>);
 	SetFunction(LUA, "FileProbesCount", Guarded<FileProbesCount>);
 	SetFunction(LUA, "FileProbesState", Guarded<FileProbesState>);
+	SetFunction(LUA, "FileProbesRecent", Guarded<FileProbesRecent>);
 	SetFunction(LUA, "FastFileChecksState", Guarded<FastFileChecksState>);
 	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
 	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);

@@ -47,8 +47,24 @@ namespace file_probes
 		uint64_t missed = 0;     // Windows said "not found"
 		uint64_t answered = 0;   // the listing said so, and Windows wasn't asked
 		double ms = 0;           // spent in Windows for the ones that were asked
+		// The watched thread's reads and seeks through filesystem_stdio (counted
+		// only, never changed): how many, how many bytes, how long in Windows.
+		uint64_t reads = 0, readBytes = 0, seeks = 0, sizeAsks = 0;
+		double readMs = 0, seekMs = 0, sizeAskMs = 0;
 	};
 	Totals Read();
+	// Every thread's checks since Install (the watched thread's included).
+	uint64_t AllCalls();
+
+	// The watched thread's most recent checks, oldest first (at most 96 are kept):
+	// what was asked and how it ended. For finding out what a burst of them is.
+	struct Recent
+	{
+		char how = 0;          // 'A' answered "file not found", 'P' answered "path not found",
+		                       // 'M' Windows said not found, 'O' Windows found it
+		char path[200] = {};   // the end of the path
+	};
+	size_t ReadRecent(Recent* out, size_t max);
 
 	// Every thread's, since Install: for the status line.
 	std::string Describe();
@@ -62,7 +78,10 @@ namespace file_probes
 		// What a call for `path` does before Windows is asked: true to answer
 		// "not found" at once. For anything that may write, the folder's
 		// listings are dropped and *writes is set (drop them again afterwards).
-		bool AnswerAbsent(const char* path, unsigned long access, unsigned long disposition, bool* writes);
+		// noFolder (optional): set when it is the folder that isn't there. Windows
+		// answers "path not found" then, and the game stops asking about that
+		// folder; answered as "file not found" it asks about every file in it.
+		bool AnswerAbsent(const char* path, unsigned long access, unsigned long disposition, bool* writes, bool* noFolder = nullptr);
 		void SetAnsweringForTest(bool on);
 	}
 }

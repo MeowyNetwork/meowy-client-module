@@ -497,8 +497,11 @@ namespace
 		return Keep(std::move(fresh), p.dirHash, epoch, join);
 	}
 
-	Answer LookupParts(const Parts& p)
+	// noFolder (optional): set when the answer is Absent because the folder itself isn't there.
+	Answer LookupParts(const Parts& p, bool* noFolder = nullptr)
 	{
+		if (noFolder)
+			*noFolder = false;
 		const unsigned join = g_join.load();
 		std::shared_ptr<Listing> listing;
 		AcquireSRWLockShared(&g_lock);
@@ -532,7 +535,11 @@ namespace
 		if (listing->excluded || listing->unknown)
 			return Answer::Unknown;
 		if (!listing->exists)
+		{
+			if (noFolder)
+				*noFolder = true;
 			return Answer::Absent;
+		}
 		return std::binary_search(listing->names.begin(), listing->names.end(), p.nameHash) ? Answer::Present : Answer::Absent;
 	}
 
@@ -740,13 +747,15 @@ namespace fs_cache
 #endif
 		}
 
-		Answer LookupPath(const char* path)
+		Answer LookupPath(const char* path, bool* noFolder)
 		{
+			if (noFolder)
+				*noFolder = false;
 #ifdef _WIN32
 			Parts p;
 			if (!path || !SplitFast(path, p))
 				return Answer::Unknown;
-			return LookupParts(p);
+			return LookupParts(p, noFolder);
 #else
 			(void)path;
 			return Answer::Unknown;

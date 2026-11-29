@@ -126,9 +126,20 @@ function M.add(s, ms, at, files, work, probes)
 			end
 		end
 		if work then h.work = M.work(work()) end
+		-- Checks other threads made while this frame ran (the main thread may be waiting for them).
+		if type(probes) == "table" then
+			local others = math.floor((tonumber(probes.allCalls) or 0) - (tonumber(probes.calls) or 0))
+			if others > 0 then h.otherChecks = others end
+		end
 		if type(probes) == "table" and (tonumber(probes.calls) or 0) > 0 then
 			h.probes = { calls = math.floor(tonumber(probes.calls) or 0), missed = math.floor(tonumber(probes.missed) or 0),
 				answered = math.floor(tonumber(probes.answered) or 0), ms = tonumber(probes.ms) or 0 }
+		end
+		-- What it read: how many reads and seeks, how much, and the time in Windows.
+		if type(probes) == "table" and (tonumber(probes.reads) or 0) > 0 then
+			h.io = { reads = math.floor(tonumber(probes.reads) or 0), bytes = math.floor(tonumber(probes.bytes) or 0),
+				readMs = tonumber(probes.readMs) or 0, seeks = math.floor(tonumber(probes.seeks) or 0), seekMs = tonumber(probes.seekMs) or 0,
+				sizeAsks = math.floor(tonumber(probes.sizeAsks) or 0), sizeAskMs = tonumber(probes.sizeAskMs) or 0 }
 		end
 		s.hitches[#s.hitches + 1] = h
 		if #s.hitches > M.KEEP_HITCHES then table.remove(s.hitches, 1) end
@@ -221,6 +232,12 @@ function M.hitchLine(h)
 	if p then
 		text = text .. string.format("  %d file check%s (%d not there, %d answered by the pack), %.0f ms in Windows",
 			p.calls, p.calls == 1 and "" or "s", p.missed, p.answered, p.ms)
+	end
+	if h.otherChecks then text = text .. string.format("  %d file checks on other threads", h.otherChecks) end
+	local io = h.io
+	if io then
+		text = text .. string.format("  %d reads (%.1f MB, %.0f ms), %d seeks (%.0f ms)", io.reads, io.bytes / 1048576, io.readMs, io.seeks, io.seekMs)
+		if io.sizeAsks > 0 then text = text .. string.format(", %d disk-size asks (%.0f ms)", io.sizeAsks, io.sizeAskMs) end
 	end
 	if h.opened == nil then return text end
 	if h.opened == 0 then return text .. "  no file opened" end

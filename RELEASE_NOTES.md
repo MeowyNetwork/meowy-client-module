@@ -17,6 +17,7 @@
 - **What a hitch was doing.** A new switch under Performance (off by default) has the pack look at what the game was busy with during each long frame: scripts, files, models, materials, the graphics driver or waiting. meowy_frames_status shows it.
 - **Less stutter when new things appear (to try).** A new switch under Performance, off by default: while you play, the pack answers the game's checks for files that aren't there from each folder's list of files instead of asking Windows thousands of times.
 - **Fixed:** holding Shift in another program while Garry's Mod started in the background could start the pack in safe mode.
+- **Fixed:** the frame recorder ignored freezes longer than 2 seconds, so the worst ones were never counted.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 
