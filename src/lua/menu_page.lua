@@ -770,6 +770,7 @@ local handlers = {
 			queueStop("the server was forgotten")
 			gone[#gone + 1] = "waiting for a slot on it"
 		end
+		for k = 1, #gone do gone[k] = Home.T(gone[k]) end   -- the log has them in English
 		browse.prepSent, browse.histSentFor = nil, nil
 		pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.forgot) window.MeowyBrowse.forgot(" .. i .. ", " .. Home.encode(gone) .. ");")
 	end,
@@ -861,6 +862,15 @@ local function menuLanguage()
 	if not isstring(l) or not l:match("^[%a%-]+$") or #l > 12 then return "en" end
 	return l:lower()
 end
+-- The same table for the text the Lua writes for the page (the Home card's
+-- sections and rows, a content line, why a server is marked): in the language
+-- the page was last told, so the two never differ.
+local function pageText(s, ...)
+	local t = STRINGS[browse.langSent or "en"]
+	local to = istable(t) and t[s] or nil
+	return Home.fill(isstring(to) and to ~= "" and to or s, ...)
+end
+Home.T, Content.T, BrowseLogic.T = pageText, pageText, pageText
 local function stringsJs(lang)
 	local t = STRINGS[lang]
 	return "if (window.MeowyStrings) window.MeowyStrings(" .. Home.encode(lang) .. ", " .. (istable(t) and next(t) ~= nil and Home.encode(t) or "{}") .. ");\n"

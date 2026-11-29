@@ -11,6 +11,16 @@ local Logic = ...
 
 local M = {}
 
+-- Text for the page: the English is the key, {0} {1} are filled in from what
+-- follows. menu_page.lua puts the language's lookup in M.T (its STRINGS);
+-- until then, and in tests, it's the English as written.
+function M.fill(s, ...)
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
+M.T = M.fill
+local function T(...) return M.T(...) end
+
 M.FRIENDS = 3      -- rows each section shows before a search
 M.FAVORITES = 5
 M.RECENT = 5
@@ -115,9 +125,9 @@ end
 -- "with Dee", "with Dee and Al", "with Dee +2": the Steam friends on a server.
 function M.withFriends(names)
 	if type(names) ~= "table" or type(names[1]) ~= "string" then return nil end
-	if #names == 1 then return "with " .. names[1] end
-	if #names == 2 and type(names[2]) == "string" then return "with " .. names[1] .. " and " .. names[2] end
-	return "with " .. names[1] .. " +" .. (#names - 1)
+	if #names == 1 then return T("with {0}", names[1]) end
+	if #names == 2 and type(names[2]) == "string" then return T("with {0} and {1}", names[1], names[2]) end
+	return T("with {0} +{1}", names[1], #names - 1)
 end
 
 -- The row a server shows as. id: its number on the page. friends: the names of
@@ -126,12 +136,12 @@ local function row(id, s, now, withAgo, friends)
 	local name = s.name ~= "" and s.name or s.address
 	local detail = {}
 	if s.failed then
-		detail[#detail + 1] = "no answer"
+		detail[#detail + 1] = T("no answer")
 	elseif s.map ~= "" then
 		detail[#detail + 1] = s.map
 	end
 	if withAgo and s.lastplayed and now then
-		local ago = Logic.ago(now - s.lastplayed)
+		local ago = Logic.ago(now - s.lastplayed, T)
 		if ago then detail[#detail + 1] = ago end
 	end
 	local with = M.withFriends(friends)
@@ -184,7 +194,7 @@ function M.model(st, now)
 			sec.rows[1] = r
 		else
 			seen[st.oursAddress] = true
-			sec.note = "Checking..."
+			sec.note = T("Checking...")
 		end
 		sections[#sections + 1] = sec
 	end
@@ -195,7 +205,7 @@ function M.model(st, now)
 	-- the first section that has it.
 	local function list(title, servers, limit, sort, withAgo, countSilent, checking)
 		if not servers then
-			if checking then sections[#sections + 1] = { title = title, rows = {}, show = 0, note = "Checking..." } end
+			if checking then sections[#sections + 1] = { title = title, rows = {}, show = 0, note = T("Checking...") } end
 			return
 		end
 		local pick, silent = {}, 0
@@ -209,16 +219,17 @@ function M.model(st, now)
 		local sec = { title = title, rows = {}, show = limit }
 		for i = 1, #pick do sec.rows[i] = add(pick[i], withAgo) end
 		if countSilent and silent > 0 then
-			local more = #sec.rows > 0 and " more" or ""
-			sec.note = silent .. more .. (silent == 1 and " isn't answering" or " aren't answering")
+			local more = #sec.rows > 0
+			sec.note = T(silent == 1 and (more and "{0} more isn't answering" or "{0} isn't answering")
+				or (more and "{0} more aren't answering" or "{0} aren't answering"), silent)
 		end
 		if #sec.rows > 0 or sec.note then sections[#sections + 1] = sec end
 	end
 	-- Servers Steam friends are on: the game's own "friends" list. Who is on
 	-- which (st.friendNames, from Steam's friends list) is added to any row.
-	list("Friends are playing on", st.friends, M.FRIENDS, byPlayers, false, false, false)
-	list("Favourites", st.favorite, M.FAVORITES, byPlayers, false, true, true)
-	list("Recent", st.history, M.RECENT, byLastPlayed, true, false, true)
+	list(T("Friends are playing on"), st.friends, M.FRIENDS, byPlayers, false, false, false)
+	list(T("Favourites"), st.favorite, M.FAVORITES, byPlayers, false, true, true)
+	list(T("Recent"), st.history, M.RECENT, byLastPlayed, true, false, true)
 
 	return { sections = sections, addresses = addresses }
 end

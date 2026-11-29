@@ -10,6 +10,16 @@
 -- the pack do is download Workshop items, which the join then checks itself.
 local M = {}
 
+-- Text for the page: the English is the key, {0} {1} are filled in from what
+-- follows. menu_page.lua puts the language's lookup in M.T (its STRINGS);
+-- until then, and in tests, it's the English as written.
+function M.fill(s, ...)
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
+M.T = M.fill
+local function T(...) return M.T(...) end
+
 M.MAX_ITEMS = 200                       -- items taken from one advert
 M.MAX_VALUE = 4096                      -- bytes of an advert (content_advert.h)
 M.CAP = 4 * 1024 * 1024 * 1024          -- bytes a server may need before "Get ready" is always asked
@@ -113,18 +123,18 @@ function M.label(plan)
 	if type(plan) ~= "table" then return nil end
 	local items = tonumber(plan.items) or 0
 	if plan.state == "ask" and items > 0 then
-		return "Get ready \194\183 " .. M.size(plan.bytes), true
+		return T("Get ready \194\183 {0}", M.size(plan.bytes)), true
 	elseif plan.state == "going" then
 		local bytes = tonumber(plan.bytes) or 0
 		local done = math.min(tonumber(plan.done) or 0, bytes)
-		return "Getting ready \194\183 " .. M.size(done) .. " of " .. M.size(bytes), false
+		return T("Getting ready \194\183 {0} of {1}", M.size(done), M.size(bytes)), false
 	elseif plan.state == "ready" and items > 0 then
 		local failed = math.min(tonumber(plan.failed) or 0, items)
 		if failed > 0 then
-			return (failed == items and "Not ready \194\183 " or "Partly ready \194\183 ")
-				.. (failed == 1 and "1 item" or failed .. " items") .. " didn't download \194\183 Try again", true
+			return T(failed == items and "Not ready \194\183 {0} didn't download \194\183 Try again" or "Partly ready \194\183 {0} didn't download \194\183 Try again",
+				failed == 1 and T("1 item") or T("{0} items", failed)), true
 		end
-		return "Ready \194\183 content downloaded", false
+		return T("Ready \194\183 content downloaded"), false
 	end
 	return nil
 end
@@ -137,16 +147,16 @@ function M.summary(plan)
 	if type(plan) ~= "table" or plan.state == "checking" then return nil end
 	local total = math.floor(tonumber(plan.total) or 0)
 	if total <= 0 then return nil end
-	local out = total == 1 and "1 item" or total .. " items"
+	local out = total == 1 and T("1 item") or T("{0} items", total)
 	local all, sized = tonumber(plan.sizeAll) or 0, tonumber(plan.sized) or 0
-	if all > 0 then out = out .. " \194\183 " .. (sized < total and "at least " or "") .. M.size(all) end
+	if all > 0 then out = out .. " \194\183 " .. (sized < total and T("at least {0}", M.size(all)) or M.size(all)) end
 	local items = tonumber(plan.items)
 	if not items then return out end   -- stopped before it was known what's needed
 	local left = items
 	if plan.state == "ready" then left = math.min(tonumber(plan.failed) or 0, items) end
-	if left <= 0 then return out .. " \194\183 you have all of it" end
+	if left <= 0 then return out .. " \194\183 " .. T("you have all of it") end
 	local bytes = tonumber(plan.bytes) or 0
-	return out .. " \194\183 " .. left .. " to download" .. (plan.state ~= "ready" and bytes > 0 and (" (" .. M.size(bytes) .. ")") or "")
+	return out .. " \194\183 " .. T("{0} to download", left) .. (plan.state ~= "ready" and bytes > 0 and (" (" .. M.size(bytes) .. ")") or "")
 end
 
 -- Whether "Get ready" on a plan starts it over: none yet, it was stopped, or

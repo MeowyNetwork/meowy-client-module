@@ -236,5 +236,32 @@ check("escape: party stay", e.party.stay, true)
 e = H.escapeModel({ address = "1.2.3.4:27015", values = {}, party = { text = 5 } })
 check("escape: a party line that isn't text", e.party, nil)
 
+-- The card's text goes through M.T (menu_page.lua puts the language's lookup there).
+do
+	check("text: places filled in order", H.fill("{1} then {0}", "a", "b"), "b then a")
+	check("text: a place with nothing for it stays", H.fill("{0} and {1}", "a"), "a and {1}")
+	check("text: a percent sign in what's filled in is only text", H.fill("{0}", "50%1"), "50%1")
+local function lookup(table_)
+		return function(s, ...) return H.fill(table_[s] or s, ...) end
+	end
+	local english = H.T
+	H.T = lookup({ ["Recent"] = "Zuletzt", ["Favourites"] = "Favoriten", ["Checking..."] = "Wird gepr\195\188ft...", ["{0} min ago"] = "vor {0} Min.",
+		["with {0}"] = "mit {0}", ["{0} more isn't answering"] = "{0} weiterer antwortet nicht", ["no answer"] = 5 })
+	local t = H.model({ oursAddress = OURS }, now)
+	check("text: a note in the language", t.sections[1].note, "Wird gepr\195\188ft...")
+	check("text: a section's title", t.sections[2].title, "Favoriten")
+	check("text: Meowy Network is a name", t.sections[1].title, "Meowy Network")
+	t = H.model({ history = { srv("1.1.1.1:27015", "A", 3, 32, 30, now - 600) }, friendNames = { ["1.1.1.1:27015"] = { "Dee" } },
+		favorite = { srv("2.2.2.2:27015", "B", 1), H.failed("3.3.3.3:27015") } }, now)
+	local recent
+	for _, sec in ipairs(t.sections) do if sec.title == "Zuletzt" then recent = sec end end
+	check("text: how long ago, in the language", recent ~= nil and recent.rows[1].detail:find("vor 10 Min.", 1, true) ~= nil, true)
+	check("text: who is there", recent ~= nil and recent.rows[1].detail:find("mit Dee", 1, true) ~= nil, true)
+	check("text: a counted note", t.sections[1].note, "1 weiterer antwortet nicht")
+	H.T = english
+	t = H.model({ oursAddress = OURS }, now)
+	check("text: English again", t.sections[2].title .. "|" .. t.sections[1].note, "Favourites|Checking...")
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)
