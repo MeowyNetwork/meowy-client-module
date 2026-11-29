@@ -86,13 +86,60 @@ int main(int argc, char** argv)
 		config_backup::Backup(cfg, dir, stamp, r);
 	}
 	list = config_backup::List(dir);
-	Check("10 kept", list.size() == config_backup::kKeep);
+	// Twelve copies on the 8th after two on the 7th: the ten newest, and the 7th's newest.
+	Check("the newest 10, and one of the day before", list.size() == config_backup::kKeep + 1);
 	Check("the newest kept", !list.empty() && list[0].name == "config-20261108-100011.cfg");
-	Check("the oldest gone", list.size() == 10 && list[9].name == "config-20261108-100002.cfg");
+	Check("the tenth newest kept", list.size() == 11 && list[9].name == "config-20261108-100002.cfg");
+	Check("the day before keeps its newest copy, not its older one", list.size() == 11 && list[10].name == "config-20261107-120000.cfg");
 
 	// A file that isn't ours in the folder: left out.
 	file_util::WriteAtomic(dir + L"\\config-notes.cfg", "x");
-	Check("other files left out", config_backup::List(dir).size() == config_backup::kKeep);
+	Check("other files left out", config_backup::List(dir).size() == config_backup::kKeep + 1);
+
+	// Which copies stay (names newest first).
+	{
+		using config_backup::detail::Keep;
+		std::vector<std::string> names;
+		char n[40];
+		// 12 copies today, then 3 a day for 20 earlier days.
+		for (int i = 11; i >= 0; --i)
+		{
+			std::snprintf(n, sizeof n, "config-20261130-%06d.cfg", 100000 + i);
+			names.push_back(n);
+		}
+		for (int day = 29; day >= 10; --day)
+			for (int i = 2; i >= 0; --i)
+			{
+				std::snprintf(n, sizeof n, "config-202611%02d-%06d.cfg", day, 100000 + i);
+				names.push_back(n);
+			}
+		const std::vector<bool> keep = Keep(names);
+		size_t kept = 0, today = 0;
+		for (size_t i = 0; i < keep.size(); ++i)
+			if (keep[i])
+			{
+				++kept;
+				if (names[i].compare(7, 8, "20261130") == 0)
+					++today;
+			}
+		Check("keep: the ten newest and fourteen earlier days", kept == config_backup::kKeep + config_backup::kKeepDays);
+		Check("keep: today has only its ten newest", today == config_backup::kKeep && !keep[10] && !keep[11]);
+		Check("keep: an earlier day keeps its newest copy only", keep[12] && !keep[13] && !keep[14]);
+		Check("keep: the fifteenth earlier day is dropped", !keep[12 + 14 * 3] && keep[12 + 13 * 3]);
+		Check("keep: nothing to drop among ten", Keep(std::vector<std::string>(names.begin(), names.begin() + 10)) == std::vector<bool>(10, true));
+		Check("keep: none", Keep({}).empty());
+		// The newest ten span days: a day one of them is from gets no extra copy.
+		std::vector<std::string> mixed;
+		for (int i = 9; i >= 0; --i)
+		{
+			std::snprintf(n, sizeof n, "config-202611%02d-120000.cfg", 20 + i);
+			mixed.push_back(n);
+		}
+		mixed.push_back("config-20261120-080000.cfg");   // the 20th again, older
+		mixed.push_back("config-20261119-080000.cfg");
+		const std::vector<bool> km = Keep(mixed);
+		Check("keep: a day among the newest ten gets no second copy", km.size() == 12 && !km[10] && km[11]);
+	}
 
 	// Back as meowy_restore.cfg.
 	Check("restore", config_backup::Restore(dir, "config-20261108-100005.cfg", cfgDir, r) && r == "meowy_restore.cfg");

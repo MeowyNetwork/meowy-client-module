@@ -154,10 +154,12 @@ page becomes every switch and choice from General, Privacy and Performance whose
 has all of them, under its tab's name. Picking a tab or emptying the box ends the search.
 
 **Copies of your settings and binds.** Under "Settings guard" on General, the five newest copies of
-`config.cfg` (one is kept per start, when it changed; ten in all) are listed with the time each was
+`config.cfg` (one is kept per start, when it changed) are listed with the time each was
 made and a **Put back** button. It asks first, copies the settings and binds you have now, and then
 puts that copy back, the same as `meowy_settings_restore` in the console. Only at the main menu: on a
-server it says to leave first. `meowy_settings_backups` lists all ten.
+server it says to leave first. `meowy_settings_backups` lists every copy kept: the ten newest, and
+the newest copy of each of up to 14 earlier days, so a day of many starts doesn't push out last
+week's.
 
 **Your settings as text.** At the bottom of General, **Copy all settings** puts every pack setting on
 the clipboard as plain `name=value` lines under a `meowy-settings 1` header, to keep in a file or move
@@ -1002,7 +1004,8 @@ on Meowy Network's servers.
     which other servers you play on (1.7.0's list is moved there once). Remove a server under Meowy
     settings → Settings guard, or with `meowy_settings_guard_forget <address>`, which works only at the
     main menu and after you confirm in a prompt.
-- **`config.cfg` backups.** One copy of your `config.cfg` per start (when it changed), the newest 10, in
+- **`config.cfg` backups.** One copy of your `config.cfg` per start (when it changed), the newest 10 plus one per earlier day
+  (14 days at most), in
   `%LOCALAPPDATA%\MeowyClientPack\config_backups`. `meowy_settings_backups` lists them and
   `meowy_settings_restore <n>` puts one back, but only at the main menu (up at least 2 seconds, no join
   running) and only after you confirm in a prompt there: any server's Lua can run the command, but not
