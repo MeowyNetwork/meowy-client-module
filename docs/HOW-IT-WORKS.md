@@ -878,6 +878,10 @@ on Meowy Network's servers.
 - **PC doctor** (1.6+). A tab in the pack's settings (and `meowy_doctor` in the console) with tips for
   the usual reasons the game runs slowly. It only reads; it changes no Windows or game setting, and
   nothing it finds leaves your PC.
+  - **Which web browser the game has.** The report says whether the game's built-in browser is the one
+    Garry's Mod ships or GModPatchTool's replacement (the other widely used client tool), with its
+    Chromium version. It's told apart the way GModPatchTool's own example does: the page is asked
+    whether it can play H.264 video, which the stock browser can't. Nothing is changed either way.
   - **Storage.** What the game's folders take on disk, at the bottom of the tab and under
     `meowy_storage`: Steam's Workshop items for the game, the game's cache (`garrysmod\cache`), what
     servers sent (`download`, `downloads`), the `addons` folder, addons' saved data, crash dumps and
