@@ -1280,6 +1280,33 @@ namespace
 		timeline_steam::SetMode(loading ? timeline_steam::Mode::LoadingScreen : timeline_steam::Mode::Playing);
 	}
 
+	// Menu only: meowy.TimelineMode("menus" | "loading" | "playing") -> bool.
+	// Which part of the session this is, for Steam's recording timeline, on any
+	// server: the main menu, a join, and playing each get their own colour on
+	// the bar, so a recording's "Playing" parts are the ones in a game. A local
+	// message to the Steam client; false when Steam's Timeline can't be reached
+	// or the name isn't one of the three.
+	int TimelineMode(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const std::string name = LUA->IsType(1, Type::String) ? LUA->GetString(1) : "";
+		timeline_steam::Mode mode;
+		if (name == "menus")
+			mode = timeline_steam::Mode::Menus;
+		else if (name == "loading")
+			mode = timeline_steam::Mode::LoadingScreen;
+		else if (name == "playing")
+			mode = timeline_steam::Mode::Playing;
+		else
+		{
+			LUA->PushBool(false);
+			return 1;
+		}
+		g_timelineLoading = mode == timeline_steam::Mode::LoadingScreen;   // TimelineLoading's record follows
+		LUA->PushBool(timeline_steam::SetMode(mode));
+		return 1;
+	}
+
 	// Menu: is the join that's loading one to our server? Same check as everything else.
 	int LoadingTarget(lua_State* L)
 	{
@@ -4533,6 +4560,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "DiscordAllow", Guarded<DiscordAllow>);
 	SetFunction(LUA, "DiscordAnywhere", Guarded<DiscordAnywhere>);
 	SetFunction(LUA, "DiscordStatus", Guarded<DiscordStatus>);
+	SetFunction(LUA, "TimelineMode", Guarded<TimelineMode>);
 	SetFunction(LUA, "UpdaterStart", Guarded<UpdaterStart>);
 	SetFunction(LUA, "UpdaterState", Guarded<UpdaterState>);
 	SetFunction(LUA, "UpdaterReady", Guarded<UpdaterReady>);

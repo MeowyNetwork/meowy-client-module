@@ -881,6 +881,7 @@ local function tick()
 	shown = visible
 	tickEsc(now)
 	if MeowyClientPackDiscordTick then MeowyClientPackDiscordTick(now) end
+	if MeowyClientPackTimelineTick then MeowyClientPackTimelineTick() end
 end
 
 -- The Escape menu's card ------------------------------------------------------------
@@ -1104,6 +1105,22 @@ function tickEsc(now)
 	local liveText = live.server and live.server.line2 or ""
 	if liveText ~= esc.liveText and (esc.liveText == nil or now - esc.liveAt >= LIVE_EVERY) then sendEscLive(liveText, now) end
 	esc.shown = true
+end
+
+-- Steam's recording timeline: which part of the session this is -------------------
+-- The main menu, a join and playing each get their own colour on the bar of a
+-- Steam game recording, on any server (the pack's own loading screen already
+-- marked its joins). Told to Steam only when it changes; a local message to
+-- the Steam client, and without recording on Steam ignores it.
+do
+	local sent
+	function MeowyClientPackTimelineTick()
+		if not meowy.TimelineMode then return end
+		local mode = IsInLoading() and "loading" or IsInGame() and "playing" or "menus"
+		if mode == sent then return end
+		sent = mode
+		meowy.TimelineMode(mode)
+	end
 end
 
 -- Discord status on other servers (opt-in: meowy_discord_anywhere) -----------------
