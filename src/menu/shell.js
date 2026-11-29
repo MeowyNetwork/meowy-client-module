@@ -479,6 +479,8 @@
 	document.addEventListener('keydown', function (e) {
 		var s = shell(), t = e.target && e.target.tagName;
 		if (!s || t === 'INPUT' || t === 'TEXTAREA') return;
+		// Find servers open: its own keys (arrows, Page Up/Down, Home/End, Enter, Esc) work without a box focused.
+		if (browser() && browser().isOpen() && browser().key && browser().key(e)) { e.preventDefault(); return; }
 		if (e.key === '/' || e.keyCode === 191) {
 			if (browser() && browser().isOpen()) browser().focusSearch(); else s.querySelector('.ms-search').focus();
 			e.preventDefault();
