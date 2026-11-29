@@ -25,6 +25,9 @@ local function partyOn() return meowy.PartyAvailable ~= nil and (setting == nil 
 
 local LOOK = 0.5          -- seconds between looks at the party
 local FRIENDS_LOOK = 10   -- seconds between looks at the friends list
+-- The menu's text lookup (menu_page.lua's, through Home.T): English until a language has a table.
+local function T(...) return Home.T(...) end
+PartyLogic.T = T
 local P = {
 	state = nil, lastSeq = nil, follow = nil, lastFollowAt = -math.huge, notice = nil, noticeUntil = 0,
 	friends = {}, friendsRaw = {}, friendsAt = -math.huge, mine = nil, presence = nil, sentModel = nil,
@@ -69,20 +72,20 @@ end
 
 local function onEvent(e, now)
 	if e == "created" then
-		say("Party started: invite your friends")
+		say(T("Party started: invite your friends"))
 		P.lastSeq, P.mine = nil, nil
 	elseif e == "joined" then
 		-- A new party (native left the one before, if any, only now it passed).
-		say("You joined the party")
+		say(T("You joined the party"))
 		P.lastSeq, P.mine, P.follow, P.presence = nil, nil, nil, nil
 	elseif e:sub(1, 7) == "failed:" then
-		say(e:sub(9))
+		say(T(e:sub(9)))   -- the pack's own words for what failed
 	elseif e:sub(1, 7) == "invite " then
 		-- An invite accepted in Steam (or the game started from one): the player's own click.
 		-- The party they're in stays until the new one is checked and joined
 		-- (party_steam.cpp: a Meowy party led by a Steam friend).
 		if not partyOn() then return log("party: invite ignored, parties are off") end
-		if not meowy.PartyJoin(e:sub(8)) then say("Couldn't join that party") end
+		if not meowy.PartyJoin(e:sub(8)) then say(T("Couldn't join that party")) end
 	end
 end
 
@@ -107,7 +110,7 @@ local function tick()
 	end
 	for _, e in ipairs(meowy.PartyPoll()) do onEvent(e, now) end
 	if not partyOn() then
-		if P.state then leave("Parties are switched off") end
+		if P.state then leave(T("Parties are switched off")) end
 		pushModel(now)
 		return
 	end
@@ -115,7 +118,7 @@ local function tick()
 	local state = meowy.PartyState()
 	if state and #state.members == 0 then
 		-- No longer in it (the lobby closed, or Steam dropped us).
-		leave("The party ended")
+		leave(T("The party ended"))
 		state = nil
 	end
 	P.state = state
@@ -143,7 +146,7 @@ local function tick()
 			now = now, lastFollowAt = P.lastFollowAt, allowed = allowed })
 		P.lastSeq = seq
 		if to then
-			P.follow = PartyLogic.newFollow(to, Home.clean(state.srvname), leaderName ~= "" and leaderName or "the leader", notBefore)
+			P.follow = PartyLogic.newFollow(to, Home.clean(state.srvname), leaderName ~= "" and leaderName or T("the leader"), notBefore)
 			log("party: following %s to %s in %d s unless you stay", P.follow.by, to, PartyLogic.left(P.follow, now))
 		end
 		-- The countdown runs while it's on screen: the card at the menu (any screen,
@@ -184,8 +187,8 @@ end)
 -- In game: the countdown over the game, so a member sees it without the Escape menu.
 local function banner()
 	local f = P.follow
-	local text = "Party: following " .. f.by .. " to " .. (f.name ~= "" and f.name or f.address) .. " in "
-		.. PartyLogic.left(f, SysTime()) .. " s  \194\183  Esc, then Stay, to stay here"
+	local text = T("Party: following {0} to {1} in {2} s", f.by, f.name ~= "" and f.name or f.address, PartyLogic.left(f, SysTime()))
+		.. "  \194\183  " .. T("Esc, then Stay, to stay here")
 	surface.SetFont("DermaDefaultBold")
 	local w, h = surface.GetTextSize(text)
 	local x, y = math.floor((ScrW() - w) / 2), 24
@@ -227,15 +230,15 @@ local function drawCard(now)
 		card.title = UI.Text(card, "", "MeowyPack.Heading", C.text)
 		card.sub = UI.Text(card, "", "MeowyPack.Small", C.body)
 		card.buttons = {
-			UI.Button(card, "Stay", "secondary", function() MeowyClientPackParty.action("stay") end),
-			UI.Button(card, "Go now", "primary", function() MeowyClientPackParty.action("go_now") end),
+			UI.Button(card, T("Stay"), "secondary", function() MeowyClientPackParty.action("stay") end),
+			UI.Button(card, T("Go now"), "primary", function() MeowyClientPackParty.action("go_now") end),
 		}
 		card:MakePopup()
 		card:SetKeyboardInputEnabled(false)
 		UI.fadeIn(card)
 	end
-	local title = "Your party is going to " .. (f.name ~= "" and f.name or f.address)
-	local sub = f.by .. " moved the party. You follow in " .. PartyLogic.left(f, now) .. " s, unless you stay here."
+	local title = T("Your party is going to {0}", f.name ~= "" and f.name or f.address)
+	local sub = T("{0} moved the party. You follow in {1} s, unless you stay here.", f.by, PartyLogic.left(f, now))
 	if card.key ~= title .. "|" .. sub then
 		card.key = title .. "|" .. sub
 		card.title.text, card.sub.text = title, sub
@@ -291,11 +294,11 @@ MeowyClientPackParty = {
 			return
 		elseif what == "create" then
 			if P.state then return end
-			if not meowy.PartyCreate() then say("Steam couldn't start a party right now") end
+			if not meowy.PartyCreate() then say(T("Steam couldn't start a party right now")) end
 		elseif what == "leave" then
-			if P.state then leave("You left the party") end
+			if P.state then leave(T("You left the party")) end
 		elseif what == "invite" then
-			if P.state and not meowy.PartyInviteDialog() then say("Steam's invite window couldn't open: invite from the list") end
+			if P.state and not meowy.PartyInviteDialog() then say(T("Steam's invite window couldn't open: invite from the list")) end
 		end
 		P.nextLook = 0
 	end,
@@ -304,7 +307,7 @@ MeowyClientPackParty = {
 		local f = friendAt(i)
 		if not f or not partyOn() then return end
 		if f.pack and P.state then
-			if meowy.PartyInvite(f.id) then say("Invited " .. Home.clean(f.name)) else say("Couldn't invite " .. Home.clean(f.name)) end
+			if meowy.PartyInvite(f.id) then say(T("Invited {0}", Home.clean(f.name))) else say(T("Couldn't invite {0}", Home.clean(f.name))) end
 			return
 		end
 		local target = P.state and Home.publicAddress(P.state.srv) and P.state.srv or (P.mine ~= "" and P.mine) or nil
@@ -312,7 +315,7 @@ MeowyClientPackParty = {
 			say(Home.clean(f.name) .. " has no Meowy Client Pack: start a party and pick a server first, then they get a Steam invite to it")
 			return
 		end
-		if meowy.PartyInviteToServer(f.id, target) then say("Sent " .. Home.clean(f.name) .. " a Steam invite to the server") end
+		if meowy.PartyInviteToServer(f.id, target) then say(T("Sent {0} a Steam invite to the server", Home.clean(f.name))) end
 	end,
 	-- A member's server: joined on the player's own click.
 	joinMember = function(i)
