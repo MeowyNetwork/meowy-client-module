@@ -190,6 +190,8 @@ int main()
 		Check(has("game"), "tally: a helper alone is the game");
 		Check(has("overlay64.dll"), "tally: an unknown DLL is named");
 		Check(has("waiting in files"), "tally: blocked in a wait, and for whom");
+		Check(r2.leaves.size() == 1 && r2.leaves[0].name == "NtWaitForSingleObject" && r2.leaves[0].samples == 1,
+			"tally: the Windows call it was inside, by name");
 	}
 
 	// The real thing: a thread of ours plays the game's main thread.

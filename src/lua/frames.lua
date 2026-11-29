@@ -128,6 +128,8 @@ concommand.Add("meowy_frames_status", function()
 				.. (meowy.FileOpenRecent and ", files the game opened during it):" or "):"))
 			for _, h in ipairs(rec.s.hitches) do
 				print("    " .. Logic.hitchLine(h))
+				local inside = Logic.leafLine(h.work)
+				if inside then print("        in Windows: " .. inside) end
 				for _, site in ipairs(h.work and h.work.sites or {}) do
 					print(string.format("        %3d%%  %s", math.floor(site.share * 100 + 0.5), site.where))
 				end

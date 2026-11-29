@@ -902,6 +902,19 @@ namespace
 			LUA->SetTable(-3);
 		}
 		LUA->SetField(-2, "sites");
+		LUA->CreateTable();
+		i = 0;
+		for (const hitch_sampler::Kind& k : r.leaves)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(k.name.c_str());
+			LUA->SetField(-2, "name");
+			LUA->PushNumber(k.samples);
+			LUA->SetField(-2, "samples");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "leaves");
 		return 1;
 	}
 

@@ -166,16 +166,17 @@ namespace hitch_sampler
 		r.samples = static_cast<unsigned>(samples.size());
 		struct Count { int module; uintptr_t address; unsigned n; };
 		std::vector<Count> sites;
-		std::vector<Kind> kinds;
-		auto bump = [&kinds](const std::string& name) {
-			for (Kind& k : kinds)
+		std::vector<Kind> kinds, leaves;
+		auto bumpIn = [](std::vector<Kind>& list, const std::string& name) {
+			for (Kind& k : list)
 				if (k.name == name)
 				{
 					++k.samples;
 					return;
 				}
-			kinds.push_back({ name, 1 });
+			list.push_back({ name, 1 });
 		};
+		auto bump = [&](const std::string& name) { bumpIn(kinds, name); };
 		for (const Sample& s : samples)
 		{
 			// The innermost frames that aren't Windows' own: who was working.
@@ -192,6 +193,9 @@ namespace hitch_sampler
 				{
 					const std::string where = label(modules[static_cast<size_t>(m0)], s.frames[0] - modules[static_cast<size_t>(m0)].base);
 					waiting = where.find("Wait") != std::string::npos || where.find("Delay") != std::string::npos;
+					const std::string call = where.substr(0, where.find('+'));
+					if (!call.empty())
+						bumpIn(leaves, call);
 				}
 			}
 			for (size_t i = 0; i < s.count && i < kMaxFrames; ++i)
@@ -240,6 +244,10 @@ namespace hitch_sampler
 		std::stable_sort(kinds.begin(), kinds.end(), [](const Kind& a, const Kind& b) { return a.samples > b.samples; });
 		std::stable_sort(sites.begin(), sites.end(), [](const Count& a, const Count& b) { return a.n > b.n; });
 		r.kinds = kinds;
+		std::stable_sort(leaves.begin(), leaves.end(), [](const Kind& a, const Kind& b) { return a.samples > b.samples; });
+		if (leaves.size() > 6)
+			leaves.resize(6);
+		r.leaves = leaves;
 		for (size_t i = 0; i < sites.size() && r.sites.size() < kTopSites; ++i)
 		{
 			const Module& mod = modules[static_cast<size_t>(sites[i].module)];
