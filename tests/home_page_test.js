@@ -1017,5 +1017,16 @@ check('workshop: the line, as text', wsFact(), 'Workshop45 items <b>2.1 GB</b>')
 S.win.MeowyBrowse.prep(2, '', false, '3 items');
 check('workshop: another server\'s is not shown', wsFact(), '');
 
+// Steam friends on a server: a tag on its row, the names in its details.
+const friendTags = () => shellH().querySelectorAll('.mb-srow').map(r => r.querySelectorAll('.mb-tag').filter(t => t.className.indexOf('friend') >= 0).map(t => t.textContent).join(',')).join('|');
+check('friends: no tags before Steam says', friendTags(), '');
+S.win.MeowyBrowse.friends({ '1.1.1.1:27015': ['Dee', '<b>Al</b>', 'Cy'], '7.7.7.7:27015': ['Elsewhere'], '2.2.2.2:27015': [5, ''] });
+check('friends: the first name and how many more', friendTags(), 'Dee +2');
+check('friends: every name on hover', shellH().querySelectorAll('.mb-tag').find(t => t.className.indexOf('friend') >= 0).title, 'Steam friends playing here: Dee, <b>Al</b>, Cy');
+check('friends: the names in the details', detH().querySelectorAll('.mb-fact').map(f => f.textContent).find(t => t.indexOf('Friends') === 0), 'FriendsDee, <b>Al</b>, Cy');
+check('friends: never markup', shellH().all().some(e => e.tagName === 'B'), false);
+S.win.MeowyBrowse.friends({});
+check('friends: gone when they leave', friendTags() + (detH().querySelectorAll('.mb-fact').some(f => f.textContent.indexOf('Friends') === 0) ? ' still' : ''), '');
+
 console.log(`${count} checks, ${failures} failed`);
 process.exit(failures ? 1 : 0);

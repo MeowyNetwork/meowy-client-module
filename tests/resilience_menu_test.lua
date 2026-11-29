@@ -2510,6 +2510,33 @@ do
 	for k = n + 1, #asked do if asked[k][1] == "1.2.3.4:27015" then later = later + 1 end end
 	check("queue: a join of the player's own ends it", later, 0)
 end
+-- Steam friends by server: names to the page, only when the picture changes.
+do
+	w = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })
+	local playing = {
+		{ name = "Dee", at = "1.2.3.4:27015" }, { name = "</script>Al", at = "1.2.3.4:27015" }, { name = "", at = "5.6.7.8:27015" },
+		{ name = "Nowhere" }, { name = "Odd", at = "not an address" },
+	}
+	w.env.MeowyClientPackFriendsPlaying = function() return playing end
+	w.run(1)
+	w.post("browse")
+	w.run(1)
+	local sent, count = nil, 0
+	for _, js in ipairs(w.browseCalls or {}) do if js:find("MeowyBrowse.friends(", 1, true) then sent = js count = count + 1 end end
+	check("friends: sent by server", sent ~= nil and sent:find('"1.2.3.4:27015":[', 1, true) ~= nil and sent:find('"Dee"', 1, true) ~= nil, true)
+	check("friends: a friend with no name still counts", sent ~= nil and sent:find('"5.6.7.8:27015":["A friend"]', 1, true) ~= nil, true)
+	check("friends: a name can't end the script", sent ~= nil and sent:find("</script>", 1, true) == nil, true)
+	check("friends: no server, no entry", sent ~= nil and sent:find("Nowhere", 1, true) == nil and sent:find("Odd", 1, true) == nil, true)
+	w.run(3)
+	local again = 0
+	for _, js in ipairs(w.browseCalls or {}) do if js:find("MeowyBrowse.friends(", 1, true) then again = again + 1 end end
+	check("friends: not sent again unchanged", again, count)
+	playing = {}
+	w.run(1)
+	sent = nil
+	for _, js in ipairs(w.browseCalls or {}) do if js:find("MeowyBrowse.friends(", 1, true) then sent = js end end
+	check("friends: gone, the page is told", sent ~= nil and sent:find("MeowyBrowse.friends({});", 1, true) ~= nil, true)
+end
 -- A picked server's settings: asked once, sent to the page as strings.
 do
 	w = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })

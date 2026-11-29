@@ -2882,8 +2882,9 @@ namespace
 		return 1;
 	}
 
-	// PartyFriends() -> { { id, name, ingmod, pack }, ... }: Steam friends
-	// playing Garry's Mod (and whether their pack says so), at most 200.
+	// PartyFriends() -> { { id, name, ingmod, pack, at }, ... }: Steam friends
+	// playing Garry's Mod (and whether their pack says so), at most 200. `at` is
+	// the server Steam says they're on ("a.b.c.d:port"), absent when it doesn't.
 	int PartyFriends(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
@@ -2902,6 +2903,11 @@ namespace
 			LUA->SetField(-2, "ingmod");
 			LUA->PushBool(f.hasPack);
 			LUA->SetField(-2, "pack");
+			if (!f.address.empty())
+			{
+				LUA->PushString(f.address.c_str());
+				LUA->SetField(-2, "at");
+			}
 			LUA->SetTable(-3);
 		}
 		return 1;

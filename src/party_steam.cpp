@@ -631,12 +631,16 @@ namespace party_steam
 			uint64_t id = 0;
 			const char* name = nullptr;
 			bool inGmod = false, hasPack = false;
+			uint32_t ip = 0;
+			uint16_t port = 0;
 			auto g = [&] {
 				id = g_api.friendByIndex(i.fr, n, kFriendFlagImmediate);
 				FriendGameInfo game{};
 				inGmod = g_api.friendGame(i.fr, id, &game) && (game.gameId & 0xFFFFFF) == 4000;
 				if (!inGmod)
 					return;
+				ip = game.ip;
+				port = game.port;
 				name = g_api.friendName(i.fr, id);
 				const char* pack = g_api.friendPresence(i.fr, id, "meowy_pack");
 				hasPack = pack && *pack;
@@ -656,9 +660,21 @@ namespace party_steam
 			fr.name = Copy(name, 64);
 			fr.inGmod = true;
 			fr.hasPack = hasPack;
+			fr.address = detail::GameAddress(ip, port);
 			playing.push_back(std::move(fr));
 		}
 		return playing;
+	}
+
+	namespace detail
+	{
+		std::string GameAddress(uint32_t ip, uint16_t port)
+		{
+			if (ip == 0 || port == 0)
+				return "";
+			return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xFF) + "." + std::to_string((ip >> 8) & 0xFF)
+				+ "." + std::to_string(ip & 0xFF) + ":" + std::to_string(port);
+		}
 	}
 
 	std::string Describe()

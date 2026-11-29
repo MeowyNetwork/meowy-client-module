@@ -84,6 +84,7 @@ namespace party_steam
 		std::string name;
 		bool inGmod = false;    // playing Garry's Mod right now
 		bool hasPack = false;   // their Rich Presence has meowy_pack
+		std::string address;    // the server they're on ("a.b.c.d:port"), "" when Steam doesn't say
 	};
 	// Steam friends playing Garry's Mod right now (inGmod is always true), at
 	// most `max`. Friends doing anything else aren't listed.
@@ -98,6 +99,9 @@ namespace party_steam
 		uint64_t LobbyFromCommandLine(const std::wstring& line);
 		// A SteamID64 of a lobby (chat-room type, 0x0186...), else 0.
 		uint64_t ParseLobbyId(const std::string& text);
+		// A friend's server as Steam gives it (FriendGameInfo_t: the IP in host
+		// byte order, the game port): "a.b.c.d:port", or "" for none.
+		std::string GameAddress(uint32_t ip, uint16_t port);
 		// EFriendRelationship's "friend".
 		constexpr int kFriend = 3;
 		// Why a lobby just entered isn't a party to stay in ("" if it is): only

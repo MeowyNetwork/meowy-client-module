@@ -303,6 +303,7 @@
 		+ '#meowy-browser .mb-flagchip { display: inline-block; font-size: 12px; padding: 3px 7px; margin: 2px 4px 2px 0; border-radius: 10px; background: rgba(255,255,255,0.12); cursor: pointer; text-transform: uppercase; }'
 		+ '#meowy-browser .mb-flagchip img { width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px; }'
 		+ '#meowy-browser .mb-srow.hid { opacity: 0.45; }'
+		+ '#meowy-browser .mb-tag.friend { font-size: 11px; background: rgba(120,200,255,0.4); text-transform: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: -3px; }'
 		+ '#meowy-browser .mb-rules { font-size: 13px; }'
 		+ '#meowy-browser .mb-rrow { position: relative; font-size: 12px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }'
 		+ '#meowy-browser .mb-rrow .mb-rn { position: absolute; left: 0; right: 42%; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }'
@@ -368,6 +369,8 @@
 		hidden: dict(), hiddenList: [], showHidden: false, presets: [], presetAsk: false,
 		// Servers' settings by address (MeowyBrowse.rules: [[name, value], ...], sorted), and whether the whole list shows.
 		rules: dict(), rulesN: 0, rulesOpen: false,
+		// Steam friends by the server they're on (MeowyBrowse.friends: { address: [names] }).
+		friends: dict(),
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
 	};
 	var ui = {};
@@ -424,6 +427,13 @@
 			stop(e);
 		};
 		return b;
+	}
+	// The Steam friends on a server: "Dee" or "Dee +2" on its row, every name on hover and in its details.
+	function friendsOn(s) { return st.friends[s.address] || null; }
+	function friendsTag(names) {
+		var t = node('span', 'mb-tag friend', names[0] + (names.length > 1 ? ' +' + (names.length - 1) : ''));
+		t.title = (names.length === 1 ? 'A Steam friend is playing here: ' : 'Steam friends playing here: ') + names.join(', ');
+		return t;
 	}
 	function honestTag(s) {
 		var h = s.honest, cls = h.indexOf('VERIFIED') === 0 ? 'good' : h.indexOf('FAKE') === 0 ? 'bad' : '';
@@ -967,6 +977,7 @@
 			name.appendChild(lock);
 		}
 		name.appendChild(document.createTextNode(s.name));
+		if (friendsOn(s)) name.appendChild(friendsTag(friendsOn(s)));
 		if (s.honest) name.appendChild(honestTag(s));
 		if (s.verC) name.appendChild(versionTag(s));
 		el.appendChild(name);
@@ -1161,6 +1172,7 @@
 		if (s.ver) fact(ui.dFacts, 'Version', formatVersion(s.ver) + (s.verC < 0 ? " (older than yours: you can't join)" : s.verC > 0 ? ' (newer than yours)' : ''));
 		if (s.flag) fact(ui.dFacts, 'Region', s.flag === 'europeanunion' ? 'EU' : s.flag.toUpperCase());
 		if (s.lastText) fact(ui.dFacts, 'Last visit', s.lastText);
+		if (friendsOn(s)) fact(ui.dFacts, 'Friends', friendsOn(s).join(', '));
 		// Its Workshop content, when the server says what it uses or you've joined it before (home.lua).
 		if (st.prep && st.prep.i === s.i && st.prep.ws) fact(ui.dFacts, 'Workshop', st.prep.ws);
 		// Why the server carries its mark: what it means, who says so and what
@@ -1464,6 +1476,22 @@
 		}, INDEX_REFRESH_MS);
 	}
 	window.MeowyBrowse = {
+		// Which Steam friends are on which server ({ "a.b.c.d:port": [names] }); the whole picture each time.
+		friends: function (by) {
+			var out = dict(), n = 0;
+			if (by && typeof by === 'object') {
+				for (var a in by) {
+					var list = by[a], names = [];
+					if (n >= 100 || !list || typeof list.length !== 'number') continue;
+					for (var i = 0; i < list.length && names.length < 8; i++) if (typeof list[i] === 'string' && list[i]) names.push(list[i].substr(0, 48));
+					if (names.length) { out[a] = names; n++; }
+				}
+			}
+			st.friends = out;
+			if (!st.open) return;
+			drawRows(true);
+			if (st.sel !== null) updateDetail();
+		},
 		// A server's settings arrived: kept by address (a few dozen at most), sorted by name.
 		rules: function (address, list) {
 			if (typeof address !== 'string' || !list || typeof list.length !== 'number') return;
