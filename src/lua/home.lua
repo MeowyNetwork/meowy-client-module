@@ -850,6 +850,20 @@ local function tick()
 			ask("favorite", now)
 			ask("history", now)
 		end
+		-- Steam friends by the server they're on (party.lua's look): names on the rows.
+		st.friendNames = nil
+		if MeowyClientPackFriendsPlaying then
+			local by = {}
+			for _, f in ipairs(MeowyClientPackFriendsPlaying() or {}) do
+				if istable(f) and Home.validAddress(f.at) then
+					local name = Home.clean(isstring(f.name) and f.name or "")
+					by[f.at] = by[f.at] or {}
+					if #by[f.at] < 8 then by[f.at][#by[f.at] + 1] = name ~= "" and name or "a friend" end
+				end
+			end
+			for _, names in pairs(by) do table.sort(names) end
+			st.friendNames = by
+		end
 		local model = Home.model(st, os.time())
 		addresses, lastModel = model.addresses, model
 		-- Each row's content line (Content.label): "Get ready · 1.3 GB" (a button) or progress.

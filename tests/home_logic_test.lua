@@ -132,6 +132,18 @@ check("model: no name: the address", m.sections[1].rows[1].name, "8.8.8.8:27015"
 local friends = { srv("2.2.2.2:27015", "Big", 50, 64, 60), srv("9.9.9.9:27015", "Pals", 3, 10, 30) }
 m = H.model({ oursAddress = OURS, ours = srv(OURS, "Meowy", 1, 2, 3), friends = friends, favorite = fav, history = {} }, now)
 check("friends: a section after ours", m.sections[2].title, "Friends are playing on")
+-- Who is on which server, on its row.
+check("friends: one name", H.withFriends({ "Dee" }), "with Dee")
+check("friends: two names", H.withFriends({ "Dee", "Al" }), "with Dee and Al")
+check("friends: more", H.withFriends({ "Dee", "Al", "Cy", "Bo" }), "with Dee +3")
+check("friends: none", H.withFriends({}), nil)
+check("friends: not a list", H.withFriends("Dee"), nil)
+do
+	local fm = H.model({ favorite = { srv("7.7.7.7:27015", "Fav", 5, 10, 20, 0, "gm_x") }, history = {}, friendNames = { ["7.7.7.7:27015"] = { "Dee", "Al" } } }, now)
+	check("friends: names on a server's row, after its map", fm.sections[1].rows[1].detail, "gm_x" .. DOT .. "with Dee and Al")
+	fm = H.model({ favorite = { srv("7.7.7.7:27015", "Fav", 5, 10, 20, 0, "gm_x") }, history = {}, friendNames = { ["8.8.8.8:27015"] = { "Dee" } } }, now)
+	check("friends: another server's friends aren't shown", fm.sections[1].rows[1].detail, "gm_x")
+end
 check("friends: shows a few", m.sections[2].show, H.FRIENDS)
 check("friends: busiest first", m.sections[2].rows[1].name, "Big")
 local inFav = false
