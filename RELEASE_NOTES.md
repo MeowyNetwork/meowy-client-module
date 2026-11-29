@@ -3,7 +3,7 @@
 - **Hide servers, and save your filters.** In Find servers, **Hide this server** keeps a server out of the Internet list for good (Favourites and History still show it, and "Hidden servers" in the side column brings them back to unhide one). **Save these filters** keeps your filters and regions under a name, so "Evening RP" or "Low ping only" is one click.
 - **See a server's settings before you join.** A server's details in Find servers now say whether your own scripts, cheats, noclip and god mode are allowed, whether players can hurt each other and the prop limit, with the full list of settings the server shows one click away.
 - **How much Workshop content a server uses.** For a server you've joined before (or one that publishes its list), the details show the number of Workshop items, their size, and how much of it you still have to download.
-- **See which friends are where.** In Find servers, a server one of your Steam friends is playing on shows their name on its row ("Dee", or "Dee +2" for more), and its details list them. Read from Steam on your PC; nothing is sent anywhere.
+- **See which friends are where.** In Find servers, a server one of your Steam friends is playing on shows their name on its row ("Dee", or "Dee +2" for more), and its details list them. The home screen's "Friends are playing on" rows name them too, so joining a friend is one click. Read from Steam on your PC; nothing is sent anywhere.
 
 **New in 1.9.1:** crashes explained, and a join that never looks frozen.
 

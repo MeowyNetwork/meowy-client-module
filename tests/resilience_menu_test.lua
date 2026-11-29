@@ -1428,6 +1428,16 @@ check("home: friends' servers, after ours", (data:find('"Friends are playing on"
 	and data:find('"Pals TTT"', 1, true) ~= nil, true)
 check("home: each section says how many to show", data:find('"show":5', 1, true) ~= nil and data:find('"show":3', 1, true) ~= nil, true)
 check("home: never through the honest-count wrapper", w.env.serverlist.Query == nil, true)
+-- Steam friends by server (party.lua's list): their names on that server's row.
+check("home: no names without Steam's word", data:find("with ", 1, true), nil)
+w.env.MeowyClientPackFriendsPlaying = function()
+	return { { name = "Dee", at = "8.8.4.4:27015" }, { name = "</script>Al", at = "8.8.4.4:27015" }, { name = "Nowhere" }, { name = "Odd", at = "nonsense" } }
+end
+w.run(2)
+data = homeData(w) or ""
+check("home: friends' names on their server's row", data:find("with </script>Al and Dee", 1, true) == nil and data:find("Al and Dee", 1, true) ~= nil, true)
+check("home: a name can't end the script", data:find("</script>", 1, true), nil)
+check("home: a friend with no server adds nothing", data:find("Nowhere", 1, true) == nil and data:find("Odd", 1, true) == nil, true)
 check("home: nothing joined on its own", w.connects(), 0)
 w.run(30)
 check("home: not asked again within a minute", w.queried.favorite, 1)

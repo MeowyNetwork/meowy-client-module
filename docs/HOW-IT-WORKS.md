@@ -611,7 +611,9 @@ on Meowy Network's servers.
     carries a tag with their name ("Dee", or "Dee +2"), and its details list them. It's read from
     Steam's own friends list in the game (who is playing Garry's Mod, and on which server, as Steam
     shows it to you), every few seconds while the home screen shows. Nothing of it leaves this PC. A
-    friend whose server Steam doesn't give (a private profile, a listen server) gets no tag.
+    friend whose server Steam doesn't give (a private profile, a listen server) gets no tag. The home
+    screen's own rows say it too ("rp_downtown · with Dee and Al"), so the server under "Friends are
+    playing on" names the friend, with **Join** beside it.
   - **A hide list and filter presets** in the home screen's Find servers. **Hide this server** in a
     server's details keeps it out of the Internet list from then on (Favourites and History still show
     it); "Hidden servers" in the side column shows them again, dimmed, to unhide one. Up to 300, by

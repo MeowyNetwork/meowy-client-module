@@ -92,8 +92,17 @@ function M.failed(address)
 	return { address = address, name = "", map = "", failed = true }
 end
 
--- The row a server shows as. id: its number on the page.
-local function row(id, s, now, withAgo)
+-- "with Dee", "with Dee and Al", "with Dee +2": the Steam friends on a server.
+function M.withFriends(names)
+	if type(names) ~= "table" or type(names[1]) ~= "string" then return nil end
+	if #names == 1 then return "with " .. names[1] end
+	if #names == 2 and type(names[2]) == "string" then return "with " .. names[1] .. " and " .. names[2] end
+	return "with " .. names[1] .. " +" .. (#names - 1)
+end
+
+-- The row a server shows as. id: its number on the page. friends: the names of
+-- the Steam friends on it, if any.
+local function row(id, s, now, withAgo, friends)
 	local name = s.name ~= "" and s.name or s.address
 	local detail = {}
 	if s.failed then
@@ -105,6 +114,8 @@ local function row(id, s, now, withAgo)
 		local ago = Logic.ago(now - s.lastplayed)
 		if ago then detail[#detail + 1] = ago end
 	end
+	local with = M.withFriends(friends)
+	if with then detail[#detail + 1] = with end
 	local stats = ""
 	if not s.failed and s.max then
 		stats = (s.locked and "password \194\183 " or "") .. s.players .. "/" .. s.max .. " \194\183 " .. s.ping .. " ms"
@@ -131,7 +142,8 @@ local function byLastPlayed(a, b)
 end
 
 -- What the card shows. st = { oursAddress, ours (a server, failed, or nil while
--- asking), favorite = {servers} or nil, history = {servers} or nil }.
+-- asking), favorite = {servers} or nil, history = {servers} or nil,
+-- friendNames = { [address] = { names } } or nil (Steam friends by server) }.
 -- Returns { sections = { { title, rows = {...}, note } }, addresses = { [id] = address } }.
 function M.model(st, now)
 	local sections, addresses, seen = {}, {}, {}
@@ -139,7 +151,7 @@ function M.model(st, now)
 		local id = #addresses + 1
 		addresses[id] = s.address
 		seen[s.address] = true
-		return row(id, s, now, withAgo)
+		return row(id, s, now, withAgo, type(st.friendNames) == "table" and st.friendNames[s.address] or nil)
 	end
 
 	if M.validAddress(st.oursAddress) then
@@ -182,8 +194,8 @@ function M.model(st, now)
 		end
 		if #sec.rows > 0 or sec.note then sections[#sections + 1] = sec end
 	end
-	-- Servers Steam friends are on: the game's own "friends" list (servers
-	-- only; no friend's name is read).
+	-- Servers Steam friends are on: the game's own "friends" list. Who is on
+	-- which (st.friendNames, from Steam's friends list) is added to any row.
 	list("Friends are playing on", st.friends, M.FRIENDS, byPlayers, false, false, false)
 	list("Favourites", st.favorite, M.FAVORITES, byPlayers, false, true, true)
 	list("Recent", st.history, M.RECENT, byLastPlayed, true, false, true)
