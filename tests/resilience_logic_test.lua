@@ -278,6 +278,22 @@ check("entry: no time: nothing for it", e and e.ago, "")
 check("entry: no server", M.continueEntry(nil, "x", 1, 2), nil)
 check("entry: empty address", M.continueEntry("", "x", 1, 2), nil)
 
+-- Binds.
+do
+	local bound = { [33] = "+forward", [11] = "+VoiceRecord", [107] = "+attack", [40] = "say hi\n", [50] = "", [60] = 5 }
+	local names = { [33] = "w", [11] = "k", [107] = "MOUSE1", [40] = "" }
+	local list = M.binds(function(c) if c == 70 then error("boom") end return bound[c] end, function(c) return names[c] end, 113)
+	local text = {}
+	for _, b in ipairs(list) do text[#text + 1] = b.key .. "=" .. b.command .. (b.what and ("/" .. b.what) or "") end
+	check("binds: what's bound, in key order; words for the usual ones, any case", table.concat(text, " | "),
+		"K=+VoiceRecord/Voice chat (hold) | W=+forward/Move forward | #40=say hi | MOUSE1=+attack/Primary fire")
+	check("binds: a row with words", table.concat(M.bindRow(list[1]), ": "), "K: Voice chat (hold)  (+VoiceRecord)")
+	check("binds: a row without", table.concat(M.bindRow(list[3]), ": "), "#40: say hi")
+	check("binds: only the codes asked for", #M.binds(function(c) return bound[c] end, function(c) return names[c] end, 20), 1)
+	check("binds: no functions, no list", #M.binds(nil, nil, 113), 0)
+	check("binds: weapon slots in words", M.binds(function(c) return c == 2 and "slot1" or nil end, function() return "1" end, 5)[1].what, "Weapon slot 1")
+	check("binds: found by what it does", M.settingMatches(list[1].key .. " " .. list[1].command .. " " .. list[1].what, "voice"), true)
+end
 -- Video presets.
 do
 	local have = { mat_antialias = "8", mat_forceaniso = "16", mat_picmip = "-1", r_rootlod = "0", r_shadowrendertotexture = "1",

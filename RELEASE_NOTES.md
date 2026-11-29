@@ -8,6 +8,7 @@
 - **Put your settings and binds back with a click.** The copies the pack keeps of your game settings are now listed in Meowy settings, each with a Put back button. Until now that needed a console command.
 - **Older settings copies last longer.** Besides the ten newest copies of your game settings, the pack now keeps one from each of the last 14 days it has, so a busy day can't push out last week's copy.
 - **Video presets.** A new Video tab in Meowy settings: Performance, Balanced and Quality. It shows exactly what a preset would change on your PC before you apply it, and keeps a copy of your settings so one click puts them back.
+- **See what every key does.** A new Binds tab lists your key and mouse binds in plain words, and the settings search finds them too: type "voice" to see which keys talk.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 
