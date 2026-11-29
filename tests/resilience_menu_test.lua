@@ -1804,6 +1804,33 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- The page's language: the game's own, sent with the script and again when it changes.
+do
+	local saved = w
+	w = world({ settings = ON, menu = true, convars = PAGE_ON })
+	local calls = {}
+	local real = w.env.pnlMainMenu.Call
+	w.env.pnlMainMenu.Call = function(self, js)
+		local lang = js:match('window%.MeowyStrings%("([^"]*)", {}%)')
+		if lang then calls[#calls + 1] = lang end
+		return real(self, js)
+	end
+	w.cvars.gmod_language = "de"
+	w.run(3)
+	check("language: the game's own, with the script", calls[1], "de")
+	check("language: said once", #calls, 1)
+	w.convars.meowy_menu_english = "1"
+	w.run(2)
+	check("language: English when the setting says so", calls[#calls], "en")
+	w.convars.meowy_menu_english = "0"
+	w.cvars.gmod_language = "</script>"
+	w.run(2)
+	check("language: a nonsense code is English", calls[#calls], "en")
+	w.cvars.gmod_language = "pt-BR"
+	w.run(2)
+	check("language: a code with a region, lower case", calls[#calls], "pt-br")
+	w = saved
+end
 -- The console's text size: its font is made at the size chosen.
 do
 	local saved = w

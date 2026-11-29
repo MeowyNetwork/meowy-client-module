@@ -848,6 +848,24 @@ local function browseHistory(now)
 		.. string.format("%d", browse.hist.from) .. ", " .. (series and Home.encode(series) or "null") .. ");")
 end
 
+-- The page's language (shell.js's T): the game's own (gmod_language), or
+-- English when meowy_menu_english is set. STRINGS holds a table per language
+-- code, { ["English text"] = "translation" }; none ships yet, so every
+-- language reads as English. Sent with the script and again when it changes.
+local STRINGS = {}
+local englishSetting = meowy.Setting and meowy.Setting("meowy_menu_english", "0",
+	"Meowy Client Pack: the Meowy home screen in English whatever the game's language is (1 = on)")
+local function menuLanguage()
+	if englishSetting and englishSetting:GetBool() then return "en" end
+	local l = GetConVarString("gmod_language")
+	if not isstring(l) or not l:match("^[%a%-]+$") or #l > 12 then return "en" end
+	return l:lower()
+end
+local function stringsJs(lang)
+	local t = STRINGS[lang]
+	return "if (window.MeowyStrings) window.MeowyStrings(" .. Home.encode(lang) .. ", " .. (istable(t) and next(t) ~= nil and Home.encode(t) or "{}") .. ");\n"
+end
+
 -- The game's web browser: Chromium's major version (0: unknown) and whether it
 -- plays H.264, or nil while the page hasn't said.
 function MeowyClientPackCef()
@@ -919,6 +937,7 @@ local function tick()
 			browse.prepSent = nil
 			browse.colourSent = nil
 			browse.cefAsked = nil
+			browse.langSent = nil
 			browse.histSentFor = nil
 			queueSent = nil   -- the new page is told again
 			rulesAsked = {}   -- and has no server's settings yet
@@ -1019,6 +1038,11 @@ local function tick()
 		end
 		browse.colourSent = safe
 	end
+	-- The language changed (the setting; the game's own language reloads the page): told again.
+	if loaded and browse.langSent ~= nil and menuLanguage() ~= browse.langSent and not away and menuVisible() then
+		browse.langSent = menuLanguage()
+		pnlMainMenu:Call(stringsJs(browse.langSent))
+	end
 	if want ~= sent or (want and now - sentAt >= REFRESH) or (not loaded and shellJs() ~= "") then
 		-- Sent to every page once, the home off too: the script also adds Find
 		-- servers' Friends tab. After that, while off, there's nothing to send.
@@ -1029,7 +1053,9 @@ local function tick()
 				pnlMainMenu:Call("if (!window.MeowyShell && window.meowy && window.meowy.post) window.meowy.post('need_shell');\n"
 					.. "window.MeowyShell && window.MeowyShell(" .. tostring(want) .. ");\n")
 			else
-				pnlMainMenu:Call(shellJs() .. "\nwindow.MeowyShell(" .. tostring(want) .. ");\n")
+				-- The language first, so the home is built in it.
+				browse.langSent = menuLanguage()
+				pnlMainMenu:Call(shellJs() .. "\n" .. stringsJs(browse.langSent) .. "window.MeowyShell(" .. tostring(want) .. ");\n")
 				loaded = shellJs() ~= ""
 			end
 		end
