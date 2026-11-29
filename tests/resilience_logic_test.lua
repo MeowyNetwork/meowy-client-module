@@ -359,5 +359,11 @@ do
 	check("import: far too long", tostring(none) .. " " .. tostring(why), "nil That's too long to be a copy of Meowy settings.")
 	check("import: not text", (M.importSettings(nil, list)), nil)
 end
+-- A server's answers in a line for Meowy settings.
+check("grant line: none", M.grantLine({ address = "1.2.3.4:27015", discord = "none", notify = "none", timeline = "none" }), nil)
+check("grant line: allowed and never", M.grantLine({ discord = "granted", notify = "denied", timeline = "none" }), "Discord status allowed, notifications never")
+check("grant line: all three", M.grantLine({ discord = "granted", notify = "granted", timeline = "granted" }), "Discord status allowed, notifications allowed, Steam Timeline allowed")
+check("grant line: junk", M.grantLine("x"), nil)
+check("grant line: an unknown state says nothing", M.grantLine({ discord = "maybe" }), nil)
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

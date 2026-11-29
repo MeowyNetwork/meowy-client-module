@@ -78,7 +78,9 @@ where it's run from or asks the player first.
 -- meowy.ServerGrants() -> { { address, discord = s, notify = s, timeline = s, used = unix, asked = { ... } }, ... }
 --   (after 1.10.0) what the player allowed other servers, and what is waiting for an answer;
 --   meowy.ServerGrantSet(address, capability, "granted" | "denied" | "none") -> ok;
---   meowy.ServerGrantDismiss(address) puts a request off until the next start. Kept in
+--   meowy.ServerGrantDismiss(address) puts a request off until the next start;
+--   meowy.ServerRequestsAllow(on) is the player's "servers may ask" switch (meowy_server_requests,
+--   home.lua), which the client realm can't read itself. Kept in
 --   server_grants.txt in the pack's folder, not in a convar
 -- meowy.MulticoreStatus() -> "managed" | "setting_off" | "guard_off" | nil   (Lua, multicore.lua; the
 --   PC doctor's multicore tip)

@@ -120,8 +120,13 @@ if caps and caps.notify == "none" then meowy.Request({ "notify" }) end
 - `meowy.Capabilities()` says what this build offers and what this player allowed **your** server:
   `"granted"`, `"denied"` (they said no: don't ask again), `"asked"` (waiting for them) or `"none"`.
   It never says anything about other servers.
-- `meowy.Request({ ... })` asks. Nothing is allowed by calling it; the player answers in the pack's own
-  menu, never in a popup while playing, and the pack counts one request per server per game start.
+- `meowy.Request({ ... })` asks. Nothing is allowed by calling it. The next time the player opens the
+  Escape menu, the pack's server card says what your server asks for in the pack's own words, with
+  **Allow**, **Not now** and **Never**. There is no popup while playing, your server can't word the
+  question, and the pack counts one request per server per game start.
+- A player can turn asking off altogether (Meowy settings, Privacy, *Servers may ask to use the pack*).
+  `meowy.Request` then answers `false, "the player turned requests off"`. The same page lists what they
+  allowed each server, with Forget.
 - A grant belongs to your server's address and port. It lapses when it hasn't been used for 90 days.
 - Both answer `false, "only works on a public server"` in singleplayer and on LAN.
 

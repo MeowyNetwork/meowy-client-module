@@ -164,6 +164,18 @@ reflections, reflections on surfaces, colour correction and, for Performance onl
 pack's own multicore setting, the frame limit and the resolution are never touched. The game may
 pause for a few seconds while it reloads its materials.
 
+**What other servers may do (after 1.10.0).** A server that isn't Meowy Network's can ask the pack
+for three things: showing what you do there in your Discord status, Windows notifications while the
+game is in the background, and markers in your Steam recordings. Asking allows nothing. When a server
+has asked, the Escape menu's server card says so in the pack's own words, with Allow, Not now (asked
+again after the next game start) and Never; there is no popup while you play, and a server gets one
+request per game start. Your answer is kept per server address in `server_grants.txt` in the pack's
+folder, where no server's Lua can read it, and lapses when it hasn't been used for 90 days. Meowy
+settings, Privacy, lists each server you answered with Forget, and *Servers may ask to use the pack*
+(`meowy_server_requests`) stops the asking altogether. So far only the asking exists: the three
+functions themselves still work on Meowy Network alone. One thing needs no answer: a server may say
+it's about to restart, and you're brought back when it's up again, if Stay connected is on.
+
 **Languages (groundwork; English only so far).** The home screen's own text (its menu entries, the
 search box, News, Maps, Addons, the party card, the slot banner) and all of Find servers (`browser.js`:
 tabs, filters, columns, the details, status lines) go through one function, `T`, in `src/menu/shell.js`
