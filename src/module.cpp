@@ -2364,6 +2364,57 @@ namespace
 		return 1;
 	}
 
+	// RulesAsk(address) -> true | false: every rule of a public server's
+	// A2S_RULES answer, for Find servers' details (content_advert.h).
+	int RulesAsk(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		LUA->PushBool(LUA->IsType(1, Type::String) && content_advert::AskRules(LUA->GetString(1)));
+		return 1;
+	}
+
+	// RulesTake() -> { { address =, answered = bool, rules = { { name, value }, ... } }, ... }
+	// | nil: the answers since the last call. Names and values are the server's
+	// own text (printable ASCII, 64 and 256 bytes at most, 256 rules at most).
+	int RulesTake(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const std::vector<content_advert::RulesAnswer> answers = content_advert::TakeRules();
+		if (answers.empty())
+		{
+			LUA->PushNil();
+			return 1;
+		}
+		LUA->CreateTable();
+		int i = 0;
+		for (const content_advert::RulesAnswer& a : answers)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(a.address.c_str());
+			LUA->SetField(-2, "address");
+			LUA->PushBool(a.answered);
+			LUA->SetField(-2, "answered");
+			LUA->CreateTable();
+			int r = 0;
+			for (const auto& rule : a.rules)
+			{
+				LUA->PushNumber(++r);
+				LUA->CreateTable();
+				LUA->PushNumber(1);
+				LUA->PushString(rule.first.c_str(), static_cast<unsigned int>(rule.first.size()));
+				LUA->SetTable(-3);
+				LUA->PushNumber(2);
+				LUA->PushString(rule.second.c_str(), static_cast<unsigned int>(rule.second.size()));
+				LUA->SetTable(-3);
+				LUA->SetTable(-3);
+			}
+			LUA->SetField(-2, "rules");
+			LUA->SetTable(-3);
+		}
+		return 1;
+	}
+
 	int ContentState(lua_State* L)
 	{
 		L->luabase->PushString(content_advert::Describe().c_str());
@@ -4463,6 +4514,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "ContentAsk", Guarded<ContentAsk>);
 	SetFunction(LUA, "ContentTake", Guarded<ContentTake>);
 	SetFunction(LUA, "ContentState", Guarded<ContentState>);
+	SetFunction(LUA, "RulesAsk", Guarded<RulesAsk>);
+	SetFunction(LUA, "RulesTake", Guarded<RulesTake>);
 	SetFunction(LUA, "PrewarmCancel", Guarded<PrewarmCancel>);
 	SetFunction(LUA, "ConsoleCaptureStart", Guarded<ConsoleCaptureStart>);
 	SetFunction(LUA, "ConsoleRead", Guarded<ConsoleRead>);

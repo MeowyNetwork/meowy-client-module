@@ -556,6 +556,36 @@ int main(int argc, char** argv)
 	Check("LAN address not asked", !content_advert::Ask("192.168.1.5:27015"));
 	Check("a name not asked", !content_advert::Ask("example.com:27015"));
 
+	// Every rule, for Find servers' details.
+	using content_advert::detail::Rules;
+	{
+		const auto all = Rules(Reply({ { "sv_gravity", "600" }, { "sbox_noclip", "" }, { "", "no name" },
+			{ std::string(content_advert::kMaxRuleName + 1, 'n'), "1" }, { "long", std::string(content_advert::kMaxRuleValue + 1, 'v') },
+			{ "bad\x01name", "1" }, { "high", "caf\xC3\xA9" }, { "sv_allowcslua", "0" } }));
+		Check("rules: the usable pairs, in order", all.size() == 3 && all[0].first == "sv_gravity" && all[0].second == "600"
+			&& all[1].first == "sbox_noclip" && all[1].second.empty() && all[2].first == "sv_allowcslua" && all[2].second == "0");
+	}
+	Check("rules: not a rules reply", Rules(std::string("\xFF\xFF\xFF\xFF" "D\x01\x00", 7)).empty());
+	Check("rules: too short", Rules(std::string("\xFF\xFF\xFF\xFF" "E\x01", 6)).empty());
+	Check("rules: a count larger than the pairs gives the pairs", Rules(Reply({ { "a", "1" } }, 50)).size() == 1);
+	Check("rules: a count smaller: the rest isn't read", Rules(Reply({ { "a", "1" }, { "b", "2" } }, 1)).size() == 1);
+	{
+		std::string cutRules = Reply({ { "a", "1" }, { "b", "2" } });
+		cutRules.resize(cutRules.size() - 1);
+		Check("rules: cut short, the pairs before the cut", Rules(cutRules).size() == 1);
+		std::string many("\xFF\xFF\xFF\xFF" "E\x90\x01", 7);   // 400 rules
+		for (int i = 0; i < 400; ++i)
+		{
+			many += "rule" + std::to_string(i);
+			many += '\0';
+			many += '1';
+			many += '\0';
+		}
+		Check("rules: at most kMaxRules", Rules(many).size() == content_advert::kMaxRules);
+	}
+	Check("rules: LAN address not asked", !content_advert::AskRules("192.168.1.5:27015"));
+	Check("rules: nothing to take", content_advert::TakeRules().empty());
+
 	SplitChecks();
 	PlayerChecks();
 	HttpChecks();

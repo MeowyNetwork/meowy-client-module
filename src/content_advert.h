@@ -9,6 +9,7 @@
 // (content_logic.lua) and decides what to download.
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace content_advert
@@ -34,8 +35,30 @@ namespace content_advert
 	// One line for a status command.
 	std::string Describe();
 
+	// Every rule of a server's A2S_RULES answer (its FCVAR_NOTIFY convars:
+	// sbox_noclip, sv_allowcslua, ...), for Find servers' details. The same
+	// query on its own worker thread and its own queue, so an advert's Take
+	// never takes a rules answer. Public IPv4 servers only, as above.
+	constexpr size_t kMaxRules = 256, kMaxRuleName = 64, kMaxRuleValue = 256;
+	constexpr int kMaxRulesInFlight = 2;
+	using RuleList = std::vector<std::pair<std::string, std::string>>;
+	struct RulesAnswer
+	{
+		std::string address;
+		bool answered = false;
+		RuleList rules;
+	};
+	bool AskRules(const std::string& address);
+	std::vector<RulesAnswer> TakeRules();
+
 	namespace detail
 	{
+		// The name and value pairs of an A2S_RULES reply, in its order: at most
+		// kMaxRules; a rule with an empty or too long name, a too long value, or
+		// anything but printable ASCII in either is left out. A reply cut short
+		// gives the pairs before the cut; anything else malformed gives none.
+		RuleList Rules(const std::string& reply);
+
 		// `rule`'s value in an A2S_RULES reply ("\xFF\xFF\xFF\xFF" 'E', a 16-bit
 		// count, then name\0value\0 pairs). Only printable ASCII of at most
 		// kMaxValue bytes counts. False when absent, malformed or unusable.

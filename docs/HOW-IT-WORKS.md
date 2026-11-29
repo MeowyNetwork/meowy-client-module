@@ -613,6 +613,12 @@ on Meowy Network's servers.
     address. **Save these filters** keeps the filters and regions as they are under a name (up to 8); a
     click on a preset puts them back. Both are kept on this PC only (the game's cookies,
     `meowy_browser_hidden` and `meowy_browser_presets`).
+  - **A server's settings in its details.** Picking a public server asks it for its rules (A2S_RULES,
+    the same query that reads a content advert: one UDP question to the server, nothing to Meowy). The
+    details show the few a player asks about in words (own scripts, cheats, noclip, god mode, PvP
+    damage, prop limit) and, on request, every setting the server shows. Names and values are the
+    server's text, shown as text only: printable ASCII, 256 rules of 64 + 256 bytes at most. Asked at
+    most every 2 minutes per server.
 - **Find servers from Meowy's index** (MR3, `docs/server-index-and-parties.md`). On the home screen,
   the Internet list fills in about a second from Meowy's own index of every Garry's Mod server. Then
   Steam's own list updates those rows in place (pings, counts) and adds any the index missed. Nothing is

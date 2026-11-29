@@ -994,5 +994,20 @@ check('presets: a name is never markup', sideH().querySelectorAll('.mb-preset')[
 sideH().querySelectorAll('.mb-preset')[0].children[1].onclick();
 check('presets: deleted', sideH().querySelectorAll('.mb-preset').map(r => r.children[0].textContent).join('|'), '<i>Mine</i>');
 
+// A server's settings in its details (menu_page.lua sends its A2S_RULES answer).
+shellH().querySelectorAll('.mb-srow').find(r => r.textContent.indexOf('Keep') >= 0).onclick();
+check('rules: nothing until they arrive', detH().querySelectorAll('.mb-rules').length, 0);
+S.win.MeowyBrowse.rules('8.8.8.8:27015', [['sv_cheats', '1']]);
+check('rules: another server\'s are not shown', detH().querySelectorAll('.mb-rules').length, 0);
+S.win.MeowyBrowse.rules('1.1.1.1:27015', [['sv_cheats', '0'], ['sbox_noclip', '1'], ['sv_allowcslua', '0'], ['sbox_maxprops', '<b>9</b>'], ['<i>evil</i>', '<b>v</b>'], ['', 'no name'], [3, 4]]);
+const factsH = () => detH().querySelectorAll('.mb-fact').map(f => f.textContent).filter(t => /scripts|Cheats|Noclip|Prop/.test(t)).join('|');
+check('rules: the ones worth words', factsH(), 'Own scriptsnot allowed|Cheatsoff|Noclipallowed');
+const rulesLink = () => detH().querySelector('.mb-rules');
+check('rules: the rest on request', rulesLink().textContent + ' ' + detH().querySelectorAll('.mb-rrow').length, 'All 5 settings it shows 0');
+rulesLink().onclick();
+check('rules: all of them, sorted, as text', detH().querySelectorAll('.mb-rrow').map(r => r.children[0].textContent + '=' + r.children[1].textContent).join('|'),
+	'<i>evil</i>=<b>v</b>|sbox_maxprops=<b>9</b>|sbox_noclip=1|sv_allowcslua=0|sv_cheats=0');
+check('rules: never markup', detH().all().some(e => e.tagName === 'I' || e.tagName === 'B'), false);
+
 console.log(`${count} checks, ${failures} failed`);
 process.exit(failures ? 1 : 0);
