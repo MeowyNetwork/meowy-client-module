@@ -209,6 +209,18 @@ function M.summary(tips)
 	return n == 1 and "1 tip" or (n .. " tips")
 end
 
+-- The game's web browser, for the report: stock, or GModPatchTool's (the only
+-- widely used tool that replaces it; it's known by playing H.264 video, which
+-- the game's own browser can't). chrome: Chromium's major version (0 unknown).
+function M.browserLine(chrome, h264)
+	if chrome == nil then return nil end
+	local version = (tonumber(chrome) or 0) > 0 and ("Chromium " .. math.floor(chrome)) or "Chromium"
+	if h264 then
+		return "Web browser: " .. version .. ", replaced by GModPatchTool (it plays H.264 video)"
+	end
+	return "Web browser: " .. version .. ", as Garry's Mod ships it"
+end
+
 -- Storage (storage.h): what the game's folders take, as rows for the doctor
 -- tab and meowy_storage. "4.9 GB", "412 MB", "0 MB" (1024-based).
 function M.bytes(n)
