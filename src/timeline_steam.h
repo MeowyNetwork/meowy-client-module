@@ -35,6 +35,8 @@ namespace timeline_steam
 	// Adds a marker at "now" for kind `index` (timeline::Kinds()), with the
 	// pack's own title, description and icon. False if Steam can't be reached.
 	bool Add(int index);
+	// The same for kind `index` of timeline::OpenKinds() (a server the player granted).
+	bool AddOpen(int index);
 
 	// Colours the timeline's bar: the join's loading as LoadingScreen, the rest
 	// as Playing. False if Steam can't be reached.

@@ -238,7 +238,9 @@ namespace
 		return url.rfind("https://", 0) == 0;
 	}
 
-	std::string BuildActivity(ILuaBase* L)
+	// textOnly: the two lines, the start time and the party size, nothing else
+	// (no images, buttons or links): what a server other than ours may set.
+	std::string BuildActivity(ILuaBase* L, bool textOnly = false)
 	{
 		std::string json = "{";
 		bool first = true;
@@ -264,7 +266,7 @@ namespace
 		std::string image, imageText;
 		bool hasImage = FieldString(L, 1, "large_image", MAX_URL, image);
 		bool hasImageText = FieldString(L, 1, "large_text", MAX_TEXT, imageText) && imageText.size() >= 2;
-		if (hasImage || hasImageText)
+		if (!textOnly && (hasImage || hasImageText))
 		{
 			comma(); json += "\"assets\":{";
 			if (hasImage) { json += "\"large_image\":"; AppendJsonString(json, image); }
@@ -281,7 +283,7 @@ namespace
 		}
 
 		L->GetField(1, "buttons");
-		if (L->IsType(-1, Type::Table))
+		if (!textOnly && L->IsType(-1, Type::Table))
 		{
 			std::string buttons;
 			int count = 0;
@@ -363,15 +365,42 @@ namespace
 		return 1;
 	}
 
+	// What the server this game is on may do with `cap` (defined with the grants,
+	// below): 2 ours, 1 another public server the player granted it, 0 another
+	// public server without the grant, -1 neither. `address`: the engine's.
+	int GrantState(server_grants::Cap cap, std::string* address);
+
+	// A server other than ours set the Discord status this session (its own
+	// application, by the player's grant): the menu's own status for other
+	// servers (DiscordAnywhere) stands back. Cleared when the client state closes.
+	std::atomic<bool> g_discordByServer{ false };
+
+	// Pushes `false, reason` and returns true unless this is our server or one
+	// the player granted "discord" (`other`).
+	bool DiscordRefuse(ILuaBase* LUA, int& results, bool& other)
+	{
+		const int g = GrantState(server_grants::Cap::Discord, nullptr);
+		other = g == 1;
+		if (g >= 1)
+			return false;
+		LUA->PushBool(false);
+		LUA->PushString(g == 0 ? "the player hasn't allowed this server" : server_gate::Describe(server_gate::Check()));
+		results = 2;
+		return true;
+	}
+
 	int DiscordStart(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
 		int results = 0;
-		if (Refuse(LUA, results))
+		bool other = false;
+		if (DiscordRefuse(LUA, results, other))
 			return results;
 		const char* id = LUA->CheckString(1);
 		if (!IsSnowflake(id))
 			LUA->ArgError(1, "not a Discord application id");
+		if (other)
+			g_discordByServer = true;
 		discord::Start(id);
 		return 0;
 	}
@@ -380,10 +409,11 @@ namespace
 	{
 		ILuaBase* LUA = L->luabase;
 		int results = 0;
-		if (Refuse(LUA, results))
+		bool other = false;
+		if (DiscordRefuse(LUA, results, other))
 			return results;
 		LUA->CheckType(1, Type::Table);
-		discord::SetActivity(BuildActivity(LUA));
+		discord::SetActivity(BuildActivity(LUA, other));
 		return 0;
 	}
 
@@ -437,6 +467,14 @@ namespace
 		return 0;
 	}
 
+	// Menu only: meowy.DiscordByServer() -> bool: a server the player granted
+	// "discord" is showing its own status, so the menu leaves Discord alone.
+	int DiscordByServer(lua_State* L)
+	{
+		L->luabase->PushBool(g_discordByServer.load());
+		return 1;
+	}
+
 	// Menu only: meowy.DiscordStatus() -> state ("unsupported" | "stopped" |
 	// "connecting" | "ready"), Discord's last error reply (raw JSON) or nil.
 	// For meowy_discord_status.
@@ -456,7 +494,8 @@ namespace
 	{
 		ILuaBase* LUA = L->luabase;
 		int results = 0;
-		if (Refuse(LUA, results))
+		bool other = false;
+		if (DiscordRefuse(LUA, results, other))
 			return results;
 		std::string err = discord::LastError();
 		if (err.empty())
@@ -990,6 +1029,7 @@ namespace
 	// --- Notifications (notify.h, notify_toast.h) -------------------------------
 
 	notify::RateLimiter g_notifyLimiter;
+	notify::RateLimiter g_notifyOpenLimiter;   // servers the player granted "notify": their own count
 	int g_notifyEnabled = -1;   // -1: not read from notify.txt yet
 
 #ifdef _WIN32
@@ -1145,7 +1185,11 @@ namespace
 		try
 		{
 			notify::Inputs in;
-			in.ourServer = server_gate::Check() == server_gate::Result::Allowed;
+			std::string address;
+			const int grant = GrantState(server_grants::Cap::Notify, &address);
+			in.ourServer = grant == 2;
+			in.otherServer = grant == 0 || grant == 1;
+			in.granted = grant == 1;
 			// The rest only matters (and is only worked out) for our server.
 			if (in.ourServer)
 			{
@@ -1156,11 +1200,21 @@ namespace
 				in.nowMs = GetTickCount64();
 #endif
 			}
+			else if (in.granted)
+			{
+				// The grant is the switch there; the rest as on ours.
+				in.focused = notify_toast::GameFocused();
+#ifdef _WIN32
+				in.nowMs = GetTickCount64();
+#endif
+			}
 			int index = -1;
-			notify::Refusal r = notify::Decide(kind, len, in, g_notifyLimiter, &index);
+			notify::Refusal r = notify::Decide(kind, len, in, in.ourServer ? g_notifyLimiter : g_notifyOpenLimiter, &index);
 			if (r != notify::Refusal::None)
 				reason = notify::Describe(r);
-			else if (!notify_toast::Post(index))
+			// Another server's: titled with its address, which it can't choose.
+			else if (!(in.ourServer ? notify_toast::Post(index)
+				: notify_toast::PostOpen(index, L"Garry's Mod server " + std::wstring(address.begin(), address.end()))))
 				reason = "couldn't start the notification thread";
 		}
 		catch (...)
@@ -1244,9 +1298,12 @@ namespace
 		try
 		{
 			timeline::Inputs in;
-			in.ourServer = server_gate::Check() == server_gate::Result::Allowed;
+			const int grant = GrantState(server_grants::Cap::Timeline, nullptr);
+			in.ourServer = grant == 2;
+			in.otherServer = grant == 0 || grant == 1;
+			in.granted = grant == 1;
 			// Steam is only asked once the gate and the kind have passed.
-			if (in.ourServer && timeline::FindKind(kind, len) >= 0)
+			if ((in.ourServer && timeline::FindKind(kind, len) >= 0) || (in.granted && timeline::FindOpenKind(kind, len) >= 0))
 			{
 				in.available = timeline_steam::Available();
 #ifdef _WIN32
@@ -1257,7 +1314,7 @@ namespace
 			timeline::Refusal r = timeline::Decide(kind, len, in, g_timelineLimiter, &index);
 			if (r != timeline::Refusal::None)
 				reason = timeline::Describe(r);
-			else if (!timeline_steam::Add(index))
+			else if (!(in.ourServer ? timeline_steam::Add(index) : timeline_steam::AddOpen(index)))
 				reason = timeline::Describe(timeline::Refusal::Unavailable);
 		}
 		catch (...)
@@ -2107,6 +2164,20 @@ namespace
 		if (server_grants::Touch(g_grants, address, now))
 			SaveGrantsLocked();
 		return true;
+	}
+
+	int GrantState(server_grants::Cap cap, std::string* address)
+	{
+		std::string where;
+		const char* why = nullptr;
+		const GrantWhere w = WhereForGrants(where, why);
+		if (address)
+			*address = where;
+		if (w == GrantWhere::Ours)
+			return 2;
+		if (w != GrantWhere::Other)
+			return -1;
+		return GrantedHere(cap) ? 1 : 0;
 	}
 
 	// Pushes { version, restart = true, discord, notify, timeline } for `address`
@@ -4906,6 +4977,7 @@ int ClientClose(ILuaBase* LUA)
 	// reference too.
 	engine_patches::RestoreMaterialReload();
 	discord::Shutdown();
+	g_discordByServer = false;
 	// No more notifications; the badge and the toasts' click handlers go.
 	notify_toast::Shutdown();
 	return 0;
@@ -4949,6 +5021,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "PolicyState", Guarded<PolicyState>);
 	SetFunction(LUA, "DiscordAllow", Guarded<DiscordAllow>);
 	SetFunction(LUA, "DiscordAnywhere", Guarded<DiscordAnywhere>);
+	SetFunction(LUA, "DiscordByServer", Guarded<DiscordByServer>);
 	SetFunction(LUA, "DiscordStatus", Guarded<DiscordStatus>);
 	SetFunction(LUA, "TimelineMode", Guarded<TimelineMode>);
 	SetFunction(LUA, "UpdaterStart", Guarded<UpdaterStart>);

@@ -1229,6 +1229,12 @@ do
 			local a, _, _, c = meowy.ServerNow()
 			address, connected = a, c
 		end
+		-- A server the player granted "discord" shows its own status: hands off,
+		-- neither setting ours nor clearing theirs.
+		if playing and meowy.DiscordByServer and meowy.DiscordByServer() then
+			d.sent, d.askedFor = nil, nil
+			return
+		end
 		local on = playing and discordAnywhereOn() and Home.publicAddress(address)
 			and not (meowy.IsOurServer and meowy.IsOurServer(address) == true)
 		if not on then

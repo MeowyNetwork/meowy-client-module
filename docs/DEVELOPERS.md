@@ -34,6 +34,11 @@ end
 --   pcall(meowy.TimelineEvent, "arrested"). Kinds: arrested, released, printer_destroyed, hit_completed,
 --   wanted_on_you. Reasons: "only works on Meowy Network servers", "unknown kind", "timeline unavailable",
 --   "rate limited")
+-- After 1.10.0, on another public server the player granted (SERVERS.md): DiscordStart, DiscordSetActivity
+--   (text, start and party only) and DiscordLastError with "discord"; Notify with "notify" (the 12 open
+--   kinds of notify.cpp, titled with the server's address); TimelineEvent with "timeline" (the 8 open
+--   kinds of timeline.cpp). Without the grant: false, "the player hasn't allowed this server".
+--   Menu: meowy.DiscordByServer() -> bool, such a server is showing its own status.
 -- meowy.Capabilities() -> { version, restart = true, discord = s, notify = s, timeline = s } | false, reason
 --   (after 1.10.0; any public server. What the player allowed this server: s is "granted", "denied",
 --   "asked" or "none"; all "granted" on ours. Reasons: "only works on a public server", not connected)

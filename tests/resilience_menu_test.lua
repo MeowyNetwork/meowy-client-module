@@ -92,6 +92,8 @@ local function world(opts)
 		DiscordAllow = function(on) w.discordCalls = w.discordCalls or {} w.discordCalls[#w.discordCalls + 1] = on w.discord = on end,
 		-- The pack's own status on other servers: each call kept (false for a clear).
 		DiscordAnywhere = function(a) w.anywhere = w.anywhere or {} w.anywhere[#w.anywhere + 1] = a or false end,
+		-- A server the player granted "discord" is showing its own status (w.discordByServer).
+		DiscordByServer = function() return w.discordByServer == true end,
 		-- Steam's timeline mode: each change kept.
 		TimelineMode = function(m) w.timeline = w.timeline or {} w.timeline[#w.timeline + 1] = m return true end,
 		ResilienceSession = function(on, name) w.session = on w.sessionName = name w.marks = (w.marks or 0) + 1 end,
@@ -2385,6 +2387,16 @@ do
 	n = #ww.anywhere
 	ww.run(1)
 	check("discord anywhere: a LAN server ends it", ww.anywhere[#ww.anywhere], false)
+	-- A server the player granted "discord" shows its own status: ours stands back, and doesn't clear theirs.
+	ww = other({ meowy_discord_anywhere = "1" })
+	n = #ww.anywhere
+	ww.discordByServer = true
+	ww.dPing[2](40, "Big RP", "DarkRP", "rp_y", 30, 64, 0)
+	ww.run(120)
+	check("discord anywhere: hands off while the server shows its own", #ww.anywhere, n)
+	ww.discordByServer = false
+	ww.run(2)
+	check("discord anywhere: ours again once it stops", #ww.anywhere > n and type(ww.anywhere[#ww.anywhere]), "table")
 end
 -- The menu's text size (meowy_menu_scale): a zoom on the page, on or off.
 local function zoomJS(w)

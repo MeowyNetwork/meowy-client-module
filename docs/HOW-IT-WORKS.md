@@ -172,8 +172,13 @@ again after the next game start) and Never; there is no popup while you play, an
 request per game start. Your answer is kept per server address in `server_grants.txt` in the pack's
 folder, where no server's Lua can read it, and lapses when it hasn't been used for 90 days. Meowy
 settings, Privacy, lists each server you answered with Forget, and *Servers may ask to use the pack*
-(`meowy_server_requests`) stops the asking altogether. So far only the asking exists: the three
-functions themselves still work on Meowy Network alone. One thing needs no answer: a server may say
+(`meowy_server_requests`) stops the asking altogether. What an allowed server can then do is narrow.
+A notification is one of twelve lines the pack wrote ("You are under attack.", "It's your turn."),
+titled with the server's address and never its name, and only while the game isn't in front. A
+timeline marker is one of eight the pack wrote. A Discord status is two lines of text, the time and
+the party size under that server's own Discord application, with no images, buttons or links; while
+it shows, *Discord status on other servers* stands back. Each keeps the rate limits Meowy Network's
+own server has. One thing needs no answer: a server may say
 it's about to restart, and you're brought back when it's up again, if Stay connected is on.
 
 **Languages (groundwork; English only so far).** The home screen's own text (its menu entries, the

@@ -6,6 +6,7 @@ namespace notify_toast
 {
 	void Configure(const std::wstring&) {}
 	bool Post(int) { return false; }
+	bool PostOpen(int, const std::wstring&) { return false; }
 	bool GameFocused() { return true; }
 	void Shutdown() {}
 	void SetTargetWindowForTest(void*) {}
@@ -65,6 +66,15 @@ namespace
 	constexpr size_t kKeepToasts = 16;          // shown toasts whose click handler stays registered
 	constexpr long long kToastLifetime = 30LL * 60 * 10000000; // 30 minutes, in 100 ns units
 
+	// One queued notification. The Kind is taken on the game thread when queued
+	// (its strings are never freed); `title` empty: ours (notify::kTitle).
+	struct Item
+	{
+		int index;
+		const notify::Kind* kind;
+		std::wstring title;
+	};
+
 	// One worker's state that others can reach: the game thread (its queue, its
 	// stop flag) and the toasts' click handlers (its window). Reference-counted,
 	// so whoever lets go last frees it: a worker that outlives Shutdown, or a
@@ -77,7 +87,7 @@ namespace
 		std::atomic<HWND> window{ nullptr };   // the worker's hidden window, while it exists
 		// Guarded by g_mutex. The Kind is taken on the game thread when queued
 		// (notify::Kinds() is game-thread only); its strings are never freed.
-		std::deque<std::pair<int, const notify::Kind*>> queue;
+		std::deque<Item> queue;
 
 		Shared() = default;
 		Shared(const Shared&) = delete;
@@ -394,7 +404,7 @@ namespace
 
 	// The fallback: a balloon from a tray icon of our own, removed when the
 	// balloon goes, is clicked, or after kTrayTimeoutMs.
-	bool ShowBalloon(Worker& w, const notify::Kind& kind)
+	bool ShowBalloon(Worker& w, const notify::Kind& kind, const wchar_t* title)
 	{
 		NOTIFYICONDATAW nid = {};
 		nid.cbSize = sizeof(nid);
@@ -403,8 +413,8 @@ namespace
 		nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_INFO | NIF_SHOWTIP;
 		nid.uCallbackMessage = WM_TRAY;
 		nid.hIcon = w.smallIcon;
-		wcsncpy_s(nid.szTip, notify::kTitle, _TRUNCATE);
-		wcsncpy_s(nid.szInfoTitle, notify::kTitle, _TRUNCATE);
+		wcsncpy_s(nid.szTip, title, _TRUNCATE);
+		wcsncpy_s(nid.szInfoTitle, title, _TRUNCATE);
 		wcsncpy_s(nid.szInfo, kind.text, _TRUNCATE);
 		nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
 		nid.hBalloonIcon = w.largeIcon;
@@ -428,7 +438,7 @@ namespace
 
 	// The toast. S_FALSE: Windows has notifications from us turned off (the
 	// player's choice, so no balloon either).
-	HRESULT ShowToast(Worker& w, int index, const notify::Kind& kind)
+	HRESULT ShowToast(Worker& w, int index, const notify::Kind& kind, const wchar_t* title)
 	{
 		HRESULT hr;
 		if (!w.notifier)
@@ -447,7 +457,7 @@ namespace
 			return S_FALSE;
 
 		std::wstring xml = L"<toast activationType=\"foreground\" launch=\"meowy\"><visual><binding template=\"ToastGeneric\"><text hint-maxLines=\"1\">";
-		AppendXmlEscaped(xml, notify::kTitle);
+		AppendXmlEscaped(xml, title);
 		xml += L"</text><text>";
 		AppendXmlEscaped(xml, kind.text);
 		xml += L"</text>";
@@ -546,10 +556,11 @@ namespace
 		return S_OK;
 	}
 
-	void Show(Worker& w, int index, const notify::Kind* kindPtr)
+	void Show(Worker& w, int index, const notify::Kind* kindPtr, const std::wstring& titleText)
 	{
 		if (!kindPtr || !kindPtr->id || !kindPtr->text)
 			return;
+		const wchar_t* title = titleText.empty() ? notify::kTitle : titleText.c_str();
 		const notify::Kind& kind = *kindPtr;
 		// Checked again here: the player may be back in the game by now.
 		if (TargetInFront())
@@ -564,7 +575,7 @@ namespace
 		bool shown = false;
 		if (w.shortcut == 1)
 		{
-			HRESULT hr = ShowToast(w, index, kind);
+			HRESULT hr = ShowToast(w, index, kind, title);
 			if (hr == S_OK)
 			{
 				result = "toast";
@@ -581,7 +592,7 @@ namespace
 		else
 			result = "no Start-menu shortcut with our AppUserModelID, ";
 		if (!shown)
-			result += ShowBalloon(w, kind) ? "balloon" : "balloon failed";
+			result += ShowBalloon(w, kind, title) ? "balloon" : "balloon failed";
 
 		if (HWND target = Target())
 			Badge(w, target);
@@ -693,7 +704,7 @@ namespace
 			if (shared.stop.load())
 				break;
 
-			std::deque<std::pair<int, const notify::Kind*>> todo;
+			std::deque<Item> todo;
 			{
 				std::lock_guard<std::mutex> lock(g_mutex);
 				todo.swap(shared.queue);
@@ -704,7 +715,7 @@ namespace
 					break;
 				try
 				{
-					Show(w, item.first, item.second);
+					Show(w, item.index, item.kind, item.title);
 				}
 				catch (...)   // out of memory: drop this one, never take the game down
 				{
@@ -772,12 +783,8 @@ namespace notify_toast
 		g_dataDir = dataDir;
 	}
 
-	bool Post(int index)
+	static bool PostItem(int index, const notify::Kind* kind, const std::wstring& title)
 	{
-		size_t count = 0;
-		const notify::Kind* kinds = notify::Kinds(&count);
-		if (index < 0 || static_cast<size_t>(index) >= count)
-			return false;
 		if (!g_thread)
 		{
 			std::unique_ptr<StartParams> params(new StartParams());
@@ -803,10 +810,29 @@ namespace notify_toast
 		{
 			std::lock_guard<std::mutex> lock(g_mutex);
 			if (g_shared->queue.size() < kMaxQueued)
-				g_shared->queue.push_back({ index, &kinds[index] });
+				g_shared->queue.push_back({ index, kind, title });
 		}
 		SetEvent(g_shared->wake);
 		return true;
+	}
+
+	bool Post(int index)
+	{
+		size_t count = 0;
+		const notify::Kind* kinds = notify::Kinds(&count);
+		if (index < 0 || static_cast<size_t>(index) >= count)
+			return false;
+		return PostItem(index, &kinds[index], std::wstring());
+	}
+
+	bool PostOpen(int index, const std::wstring& title)
+	{
+		size_t count = 0;
+		const notify::Kind* kinds = notify::OpenKinds(&count);
+		if (index < 0 || static_cast<size_t>(index) >= count || title.empty())
+			return false;
+		// Its own tags in the notification centre, apart from our kinds'.
+		return PostItem(1000 + index, &kinds[index], title);
 	}
 
 	bool GameFocused()
