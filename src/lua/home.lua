@@ -1152,6 +1152,16 @@ do
 			meowy.DiscordAnywhere(a)
 		end
 	end
+	-- meowy_discord_status: whether Discord is reached, and what the pack shows on other servers.
+	if concommand then
+		concommand.Add("meowy_discord_status", function()
+			local state, err = "unavailable", nil
+			if meowy.DiscordStatus then state, err = meowy.DiscordStatus() end
+			MsgN("[Meowy Client Pack] discord: " .. tostring(state) .. (err and (", Discord's last reply: " .. tostring(err):sub(1, 300)) or ""))
+			MsgN("[Meowy Client Pack] discord on other servers: " .. (discordAnywhereOn() and "on" or "off (Meowy settings, Discord)")
+				.. (d.sent and (", showing: " .. d.sent) or ", nothing shown now"))
+		end)
+	end
 end
 
 if concommand then

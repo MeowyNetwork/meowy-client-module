@@ -1771,6 +1771,8 @@ do
 	local n = #ww.anywhere
 	ww.run(5)
 	check("discord anywhere: not sent again unchanged", #ww.anywhere, n)
+	check("discord anywhere: a status command", type(ww.concommands.meowy_discord_status), "function")
+	check("discord anywhere: ... that runs", pcall(ww.concommands.meowy_discord_status), true)
 	ww.state, ww.inGame = "none", false
 	ww.run(1)
 	check("discord anywhere: cleared on leaving", ww.anywhere[#ww.anywhere], false)
