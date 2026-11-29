@@ -1803,6 +1803,51 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Binds: a list of what every key does, and found by the search.
+do
+	local saved = w
+	w = world({ settings = ON, menu = true })
+	local bound = { [33] = "+forward", [11] = "+voicerecord", [107] = "+attack", [25] = "say hello" }
+	local names = { [33] = "w", [11] = "k", [107] = "MOUSE1", [25] = "o" }
+	w.env.input.LookupKeyBinding = function(c) return bound[c] end
+	w.env.input.GetKeyName = function(c) return names[c] end
+	w.env.MOUSE_LAST = 113
+	local function lastWhere(pred)
+		local found
+		for _, p in ipairs(w.panels) do if pred(p) then found = p end end
+		return found
+	end
+	w.run(1)
+	w.consoleRuns = {}
+	w.concommands.meowy_settings()
+	check("binds: a tab", w.click("Binds"), true)
+	local rows = lastWhere(function(p) return p.meowyBinds == "rows" end)
+	local text = {}
+	for _, r in ipairs(rows and rows.rows or {}) do text[#text + 1] = r[1] .. ": " .. r[2] end
+	check("binds: every bound key, with words where there are any", table.concat(text, " | "),
+		"K: Voice chat (hold)  (+voicerecord) | O: say hello | W: Move forward  (+forward) | MOUSE1: Primary fire  (+attack)")
+	check("binds: how many", lastWhere(function(p) return p.meowyBinds == "intro" end).text:sub(1, 23), "4 keys and buttons have")
+	check("binds: looking changes nothing", #w.consoleRuns, 0)
+	local box = find(function(p) return p.meowySearch end)
+	local typed = "voice"
+	box.GetValue = function() return typed end
+	box.SetText = function(_, v) typed = v end
+	box.OnChange(box)
+	local found = lastWhere(function(p) return p.meowyBinds == "found" end)
+	check("binds: the search finds one by what it does", found ~= nil and #found.rows .. " " .. found.rows[1][1], "1 K")
+	typed = "mouse1"
+	box.OnChange(box)
+	found = lastWhere(function(p) return p.meowyBinds == "found" end)
+	check("binds: or by its key", found.rows[1][2], "Primary fire  (+attack)")
+	-- A game whose menu can't read binds: the tab says so.
+	w = world({ settings = ON, menu = true })
+	w.run(1)
+	w.concommands.meowy_settings()
+	w.click("Binds")
+	check("binds: without the game's functions, it says so", find(function(p)
+		return type(p.text) == "string" and p.text:find("doesn't let the menu read binds", 1, true) ~= nil end) ~= nil, true)
+	w = saved
+end
 -- Video presets: what one would change is shown first; Apply copies the settings, then sets them.
 do
 	local saved = w

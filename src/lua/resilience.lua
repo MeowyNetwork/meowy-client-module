@@ -657,6 +657,35 @@ local function openSettings(startTab)
 		return blocks
 	end
 
+	-- Binds: what every key does now, as the game has it. Read-only.
+	local function allBinds()
+		if not (input and input.LookupKeyBinding and input.GetKeyName) then return nil end
+		return Logic.binds(input.LookupKeyBinding, input.GetKeyName, MOUSE_LAST or 113)
+	end
+	pages.binds = function()
+		local blocks = {}
+		heading(blocks, "Binds", true)
+		local binds = allBinds()
+		if not binds then
+			blocks[#blocks + 1] = UI.Text(nil, "This build of the game doesn't let the menu read binds.", "MeowyPack.Body", C.body)
+			return blocks
+		end
+		local intro = UI.Text(nil, (#binds == 1 and "1 key or button has" or #binds .. " keys and buttons have") .. " something bound. This is a list to look things up in: "
+			.. "change a bind in Options, Keyboard, or with bind in the console. The search box above finds binds too.", "MeowyPack.Small", C.dim)
+		intro.gapBefore = S(10)
+		intro.meowyBinds = "intro"
+		blocks[#blocks + 1] = intro
+		local rows = {}
+		for _, b in ipairs(binds) do rows[#rows + 1] = Logic.bindRow(b) end
+		if #rows > 0 then
+			local details = UI.Details(nil, rows)
+			details.gapBefore = S(14)
+			details.meowyBinds = "rows"
+			blocks[#blocks + 1] = details
+		end
+		return blocks
+	end
+
 	-- Privacy: what leaves this PC, what a server gets to see, and who can move
 	-- you. Every one of these had only a console name before 1.8.1.
 	pages.privacy = function()
@@ -824,8 +853,22 @@ local function openSettings(startTab)
 				end
 			end
 		end
+		-- Binds that say it: the key, the command, or what it does in words.
+		local rows = {}
+		for _, b in ipairs(allBinds() or {}) do
+			if Logic.settingMatches(b.key .. " " .. b.command .. " " .. (b.what or ""), query) then rows[#rows + 1] = Logic.bindRow(b) end
+		end
+		if #rows > 0 then
+			local l = UI.Label(nil, "Binds")
+			if #out > 0 then l.gapBefore = S(22) end
+			out[#out + 1] = l
+			local details = UI.Details(nil, rows)
+			details.gapBefore = S(10)
+			details.meowyBinds = "found"
+			out[#out + 1] = details
+		end
 		if #out == 0 then
-			out[1] = UI.Text(nil, "No setting matches \"" .. query .. "\".", "MeowyPack.Body", C.body)
+			out[1] = UI.Text(nil, "No setting or bind matches \"" .. query .. "\".", "MeowyPack.Body", C.body)
 			out[1].meowySearchEmpty = true
 		end
 		return out
@@ -907,6 +950,7 @@ local function openSettings(startTab)
 		tab("performance", "Performance")
 	end
 	tab("video", "Video")
+	tab("binds", "Binds")
 	video.onTab = function() return current == "video" and IsValid(back) end
 	if DoctorUI then
 		local n = tips and #tips or 0

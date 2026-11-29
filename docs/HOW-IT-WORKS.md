@@ -151,7 +151,8 @@ Its other tab is the PC doctor.
 
 **Finding a setting.** The settings window has a search box in its header. Type a word or two and the
 page becomes every switch and choice from General, Privacy and Performance whose title or description
-has all of them, under its tab's name. Picking a tab or emptying the box ends the search.
+has all of them, under its tab's name, and the binds that match. Picking a tab or emptying the box
+ends the search.
 
 **Video presets.** The Video tab has three presets of the game's own graphics settings: Performance,
 Balanced and Quality. Picking one only shows what it would change on this PC, in words ("Anti-aliasing:
@@ -162,6 +163,12 @@ The settings are anti-aliasing, texture filtering, texture detail, model detail,
 reflections, reflections on surfaces, colour correction and, for Performance only, motion blur. The
 pack's own multicore setting, the frame limit and the resolution are never touched. The game may
 pause for a few seconds while it reloads its materials.
+
+**Binds.** The Binds tab lists every key and mouse button with something bound to it, as the game
+has it now, with what the usual commands do in words ("Voice chat (hold)  (+voicerecord)"). It's a
+list to look things up in: the game's own Options, Keyboard still changes them. The search box in the
+header finds binds as well, by key, by command or by those words, so "voice" shows which keys talk.
+Nothing is changed and nothing is sent.
 
 **Copies of your settings and binds.** Under "Settings guard" on General, the five newest copies of
 `config.cfg` (one is kept per start, when it changed) are listed with the time each was

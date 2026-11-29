@@ -345,6 +345,48 @@ function M.videoPresetNow(read)
 	return nil
 end
 
+-- Binds (Meowy settings, Binds): every key or mouse button with something bound
+-- to it, as the game has it now. Read-only: the game's own Options changes them.
+-- What a common command does, in words (the rest show as they are).
+M.BIND_NAMES = {
+	["+forward"] = "Move forward", ["+back"] = "Move back", ["+moveleft"] = "Move left", ["+moveright"] = "Move right",
+	["+jump"] = "Jump", ["+duck"] = "Crouch", ["+speed"] = "Sprint", ["+walk"] = "Walk", ["+use"] = "Use",
+	["+attack"] = "Primary fire", ["+attack2"] = "Secondary fire", ["+reload"] = "Reload", ["+zoom"] = "Suit zoom",
+	["+voicerecord"] = "Voice chat (hold)", ["messagemode"] = "Chat", ["messagemode2"] = "Team chat",
+	["+showscores"] = "Scoreboard", ["+menu"] = "Spawn menu", ["+menu_context"] = "Context menu",
+	["impulse 100"] = "Flashlight", ["impulse 201"] = "Spray", ["noclip"] = "Noclip", ["kill"] = "Kill yourself",
+	["toggleconsole"] = "Console", ["cancelselect"] = "Menu (Escape)", ["invprev"] = "Previous weapon", ["invnext"] = "Next weapon",
+	["lastinv"] = "Last weapon", ["undo"] = "Undo", ["gmod_undo"] = "Undo", ["gm_showhelp"] = "Gamemode help (F1)",
+	["gm_showteam"] = "Gamemode team menu (F2)", ["gm_showspare1"] = "Gamemode menu (F3)", ["gm_showspare2"] = "Gamemode menu (F4)",
+	["jpeg"] = "Screenshot", ["screenshot"] = "Screenshot", ["pause"] = "Pause", ["quit"] = "Quit the game",
+	["phys_swap"] = "Swap physics gun and last weapon", ["save quick"] = "Quick save", ["load quick"] = "Quick load",
+}
+M.BINDS_MAX = 256
+-- lookup(code) -> the command bound to that button, or nil; keyName(code) -> its
+-- name; codes 1..last are asked. Returns { { key = "MOUSE1", command, what }, ... }
+-- in the game's own order (keyboard, then mouse). `what` is BIND_NAMES' words or nil.
+function M.binds(lookup, keyName, last)
+	local out = {}
+	if type(lookup) ~= "function" or type(keyName) ~= "function" then return out end
+	for code = 1, math.min(math.floor(tonumber(last) or 0), 2048) do
+		local ok, command = pcall(lookup, code)
+		if ok and type(command) == "string" and command ~= "" then
+			local okName, key = pcall(keyName, code)
+			key = okName and type(key) == "string" and key ~= "" and string.upper(key) or ("#" .. code)
+			command = string.sub(string.gsub(command, "%c", ""), 1, 120)
+			local lower = string.lower(command)
+			local slot = string.match(lower, "^slot(%d+)$")
+			out[#out + 1] = { key = key, command = command, what = M.BIND_NAMES[lower] or (slot and ("Weapon slot " .. slot)) or nil }
+			if #out >= M.BINDS_MAX then break end
+		end
+	end
+	return out
+end
+-- A bind as a row: { key, text }, the words first when there are any.
+function M.bindRow(b)
+	return { b.key, b.what and (b.what .. "  (" .. b.command .. ")") or b.command }
+end
+
 -- Meowy settings' search: every word of the query is somewhere in a setting's
 -- title or description, any case. An empty query matches nothing.
 function M.settingMatches(text, query)
