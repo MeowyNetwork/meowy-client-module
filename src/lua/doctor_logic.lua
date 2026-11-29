@@ -209,6 +209,54 @@ function M.summary(tips)
 	return n == 1 and "1 tip" or (n .. " tips")
 end
 
+-- Storage (storage.h): what the game's folders take, as rows for the doctor
+-- tab and meowy_storage. "4.9 GB", "412 MB", "0 MB" (1024-based).
+function M.bytes(n)
+	n = tonumber(n) or 0
+	if n ~= n or n <= 0 then return "0 MB" end
+	local mb = n / 1048576
+	if mb < 1000 then return math.max(1, math.floor(mb + 0.5)) .. " MB" end
+	return string.format("%.1f GB", mb / 1024)
+end
+local function thousands(n)
+	local s = tostring(math.floor(tonumber(n) or 0))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (out:gsub("^,", ""))
+end
+M.STORAGE = {
+	{ "workshop", "Workshop content", "downloaded again by Steam when a server or you need it" },
+	{ "cache", "Game cache", "rebuilt when needed" },
+	{ "downloads", "Server downloads", "sent again by a server that needs them" },
+	{ "addons", "Addons folder", "addons you put there yourself" },
+	{ "data", "Addon data", "saves and settings: not rebuilt" },
+	{ "crashes", "Crash dumps", "only useful for a crash report" },
+	{ "pack", "Meowy Client Pack", "its caches and settings" },
+}
+-- state: meowy.StorageState()'s table. Returns rows ({ label, text }) and a
+-- note: nil when measured, else why there's nothing yet.
+function M.storageRows(state)
+	if type(state) ~= "table" or not state.done then
+		return {}, (type(state) == "table" and state.scanning) and "Measuring your folders\226\128\166 open this tab again in a moment."
+			or "Not measured yet."
+	end
+	local by = {}
+	for _, item in ipairs(type(state.items) == "table" and state.items or {}) do
+		if type(item) == "table" and type(item.id) == "string" then by[item.id] = item end
+	end
+	local rows = {}
+	for _, def in ipairs(M.STORAGE) do
+		local item = by[def[1]]
+		if item and item.present and (tonumber(item.files) or 0) > 0 then
+			local files = tonumber(item.files) or 0
+			rows[#rows + 1] = { def[2], (item.capped and "at least " or "") .. M.bytes(item.bytes) .. " \194\183 "
+				.. thousands(files) .. (files == 1 and " file" or " files") .. " \194\183 " .. def[3] }
+		end
+	end
+	local free, total = tonumber(state.free) or 0, tonumber(state.total) or 0
+	if total > 0 then rows[#rows + 1] = { "Free on this drive", M.bytes(free) .. " of " .. M.bytes(total) } end
+	return rows, nil
+end
+
 -- What meowy_doctor prints.
 function M.consoleText(tips, report)
 	local out = { "[Meowy Client Pack] PC doctor: " .. M.summary(tips) }

@@ -543,7 +543,7 @@ local function openSettings(startTab)
 		if not DoctorUI or not tips then
 			return { UI.Text(nil, "The PC doctor couldn't run.", "MeowyPack.Body", C.body) }
 		end
-		return DoctorUI.build(tips, report)
+		return DoctorUI.build(tips, report, DoctorUI.storage())
 	end
 
 	-- The page area: a quiet scrollbar, used only when a page is taller than

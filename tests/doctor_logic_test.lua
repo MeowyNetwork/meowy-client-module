@@ -180,5 +180,34 @@ end
 check("nil facts", ids((M.diagnose(nil, nil))), "")
 check("junk adapters", ids((M.diagnose({ gpu_time_known = true, adapters = { 1, "x", { share = "1" } } }, nil))), "")
 
+-- Storage rows.
+local DOT = " \194\183 "
+local GB = 1024 * 1024 * 1024
+check("bytes: GB", M.bytes(4.97 * GB), "5.0 GB")
+check("bytes: MB", M.bytes(412 * 1048576), "412 MB")
+check("bytes: a little is 1 MB", M.bytes(10), "1 MB")
+check("bytes: nothing", M.bytes(0), "0 MB")
+check("bytes: nonsense", M.bytes("x"), "0 MB")
+do
+	local rows, note = M.storageRows(nil)
+	check("storage: nothing yet", #rows .. "|" .. tostring(note), "0|Not measured yet.")
+	rows, note = M.storageRows({ scanning = true, done = false })
+	check("storage: measuring", #rows == 0 and note:find("Measuring", 1, true) ~= nil, true)
+	rows, note = M.storageRows({ done = true, free = 120 * GB, total = 931 * GB, items = {
+		{ id = "cache", bytes = 4.97 * GB, files = 12340, present = true },
+		{ id = "workshop", bytes = 29 * GB, files = 1204, present = true, capped = true },
+		{ id = "data", bytes = 5, files = 1, present = true },
+		{ id = "addons", bytes = 0, files = 0, present = true },
+		{ id = "crashes", bytes = 99, files = 3, present = false },
+		{ id = "unknown", bytes = 99, files = 3, present = true }, "junk",
+	} })
+	check("storage: measured, no note", note, nil)
+	check("storage: Workshop first, at least when capped", rows[1][1] .. "=" .. rows[1][2],
+		"Workshop content=at least 29.0 GB" .. DOT .. "1,204 files" .. DOT .. "downloaded again by Steam when a server or you need it")
+	check("storage: the cache", rows[2][1] .. "=" .. rows[2][2], "Game cache=5.0 GB" .. DOT .. "12,340 files" .. DOT .. "rebuilt when needed")
+	check("storage: one file", rows[3][2], "1 MB" .. DOT .. "1 file" .. DOT .. "saves and settings: not rebuilt")
+	check("storage: empty, absent and unknown folders left out; the drive last", #rows .. "|" .. rows[4][1] .. "=" .. rows[4][2], "4|Free on this drive=120.0 GB of 931.0 GB")
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

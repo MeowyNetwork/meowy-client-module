@@ -1,0 +1,148 @@
+// storage_smoke: folder sizes (src/storage.h) against real folders in a scratch folder.
+//   storage_smoke <empty scratch folder>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include <cstdio>
+#include <string>
+
+#include "../src/storage.h"
+
+static int g_count = 0, g_failures = 0;
+
+static void Check(const char* name, bool ok)
+{
+	++g_count;
+	if (!ok)
+	{
+		++g_failures;
+		std::printf("FAIL %s\n", name);
+	}
+}
+
+static std::wstring Widen(const char* s)
+{
+	const int n = MultiByteToWideChar(CP_ACP, 0, s, -1, nullptr, 0);
+	std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+	if (n > 1)
+		MultiByteToWideChar(CP_ACP, 0, s, -1, &w[0], n);
+	return w;
+}
+
+static void MakeDirs(const std::wstring& path)
+{
+	for (size_t i = 3; i <= path.size(); ++i)
+		if (i == path.size() || path[i] == L'\\')
+			CreateDirectoryW(path.substr(0, i).c_str(), nullptr);
+}
+
+static void WriteFileOf(const std::wstring& path, size_t bytes)
+{
+	HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	const std::string data(bytes, 'x');
+	DWORD written = 0;
+	WriteFile(h, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
+	CloseHandle(h);
+}
+
+static const storage::Item* Find(const storage::Result& r, const char* id)
+{
+	for (const storage::Item& item : r.items)
+		if (item.id == id)
+			return &item;
+	return nullptr;
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		std::printf("usage: storage_smoke <empty scratch folder>\n       storage_smoke --real <...\\GarrysMod\\garrysmod>\n");
+		return 2;
+	}
+	// By hand: measure a real game folder (read-only) and print what the doctor tab would get.
+	if (argc >= 3 && std::string(argv[1]) == "--real")
+	{
+		const storage::Result real = storage::detail::Scan(Widen(argv[2]), L"");
+		for (const storage::Item& item : real.items)
+			std::printf("%-10s %s %llu bytes, %llu files%s\n", item.id.c_str(), item.present ? "there," : "absent,", item.bytes, item.files,
+				item.capped ? " (capped)" : "");
+		std::printf("drive: %llu free of %llu bytes; %.1f s\n", real.freeBytes, real.totalBytes, real.seconds);
+		return 0;
+	}
+	// A folder of its own per bitness and run: both runs can share one scratch folder.
+	const std::wstring root = Widen(argv[1]) + (sizeof(void*) == 8 ? L"\\storage_smoke64_" : L"\\storage_smoke32_")
+		+ std::to_wstring(GetTickCount64());
+	const std::wstring game = root + L"\\lib\\steamapps\\common\\GarrysMod\\garrysmod";
+	const std::wstring workshop = root + L"\\lib\\steamapps\\workshop\\content\\4000";
+	const std::wstring pack = root + L"\\pack";
+	for (const std::wstring& d : { game + L"\\cache\\workshop", game + L"\\cache\\lua", game + L"\\download\\maps", game + L"\\downloads\\server",
+		game + L"\\addons", game + L"\\data\\some_addon", workshop + L"\\123", workshop + L"\\456", pack })
+		MakeDirs(d);
+	WriteFileOf(game + L"\\cache\\workshop\\1.gma", 1000);
+	WriteFileOf(game + L"\\cache\\lua\\a.lua", 24);
+	WriteFileOf(game + L"\\cache\\top.bin", 1);
+	WriteFileOf(game + L"\\download\\maps\\x.bsp", 500);
+	WriteFileOf(game + L"\\downloads\\server\\y.dat", 70);
+	WriteFileOf(game + L"\\data\\some_addon\\save.txt", 9);
+	WriteFileOf(workshop + L"\\123\\a.gma", 3000);
+	WriteFileOf(workshop + L"\\456\\b.gma", 4000);
+	WriteFileOf(pack + L"\\settings.txt", 11);
+
+	using namespace storage;
+	unsigned long long bytes = 0, files = 0;
+	bool capped = false;
+	Check("measure: a folder's files, through its subfolders", detail::Measure(game + L"\\cache", bytes, files, capped)
+		&& bytes == 1025 && files == 3 && !capped);
+	Check("measure: an empty folder", detail::Measure(game + L"\\addons", bytes, files, capped) && bytes == 0 && files == 0);
+	Check("measure: not a folder", !detail::Measure(game + L"\\nothing_here", bytes, files, capped) && bytes == 0 && files == 0);
+	Check("measure: a file isn't a folder", !detail::Measure(game + L"\\cache\\top.bin", bytes, files, capped));
+	Check("measure: stops at the cap, and says so", detail::Measure(game + L"\\cache", bytes, files, capped, 2) && files == 2 && capped);
+
+	Check("workshop folder: three up from the game folder", detail::WorkshopDirOf(game) == workshop);
+	Check("workshop folder: a trailing slash", detail::WorkshopDirOf(game + L"\\") == workshop);
+	Check("workshop folder: forward slashes", detail::WorkshopDirOf(L"D:/lib/steamapps/common/GarrysMod/garrysmod") == L"D:/lib/steamapps\\workshop\\content\\4000");
+	Check("workshop folder: too short a path", detail::WorkshopDirOf(L"garrysmod").empty() && detail::WorkshopDirOf(L"").empty());
+
+	const Result r = detail::Scan(game, pack);
+	Check("scan: done, seven lines", r.done && r.items.size() == 7);
+	const Item* cache = Find(r, "cache");
+	const Item* downloads = Find(r, "downloads");
+	const Item* ws = Find(r, "workshop");
+	const Item* addons = Find(r, "addons");
+	const Item* crashes = Find(r, "crashes");
+	const Item* data = Find(r, "data");
+	const Item* ours = Find(r, "pack");
+	Check("scan: the cache", cache && cache->present && cache->bytes == 1025 && cache->files == 3);
+	Check("scan: download and downloads together", downloads && downloads->bytes == 570 && downloads->files == 2);
+	Check("scan: Steam's Workshop folder", ws && ws->present && ws->bytes == 7000 && ws->files == 2);
+	Check("scan: an empty folder is there, with nothing", addons && addons->present && addons->files == 0);
+	Check("scan: a missing folder isn't there", crashes && !crashes->present && crashes->bytes == 0);
+	Check("scan: addon data", data && data->bytes == 9 && data->files == 1);
+	Check("scan: the pack's folder", ours && ours->present && ours->bytes == 11);
+	Check("scan: the drive's space", r.totalBytes > 0 && r.freeBytes <= r.totalBytes);
+	const Result none = detail::Scan(game, L"");
+	const Item* noPack = Find(none, "pack");
+	Check("scan: no pack folder given", noPack && !noPack->present);
+
+	Check("state: nothing before a scan", !State().done && !State().scanning);
+	Check("start: no game folder, no scan", !Start(L"", pack));
+	Check("start: a scan starts", Start(game, pack));
+	Check("start: not twice at once or right after", !Start(game, pack));
+	Result got;
+	for (int i = 0; i < 100; ++i)
+	{
+		got = State();
+		if (got.done && !got.scanning)
+			break;
+		Sleep(50);
+	}
+	const Item* scanned = Find(got, "workshop");
+	Check("start: the worker's result", got.done && !got.scanning && scanned && scanned->bytes == 7000);
+	Check("start: a fresh scan isn't repeated", !Start(game, pack));
+
+	std::printf("%d checks, %d failed\n", g_count, g_failures);
+	return g_failures == 0 ? 0 : 1;
+}

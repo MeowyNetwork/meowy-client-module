@@ -298,6 +298,9 @@ local function world(opts)
 		end,
 		DoctorFacts = function() return opts.facts or { arch = "x64", gpu_time_known = false, adapters = {} } end,
 		DoctorOpen = function(id) w.opened = id return true end,
+		-- Storage (storage.h): w.storage is what a scan found (nil: none yet).
+		StorageScan = function() w.storageScans = (w.storageScans or 0) + 1 return true end,
+		StorageState = function() return w.storage or { scanning = true, done = false, items = {} } end,
 		ResilienceProbe = opts.native and function(a) w.pinged = a w.probeAsked = true return true end or nil,
 		ResilienceProbeResult = opts.native and function()
 			if not w.probeAsked then return nil end
@@ -715,6 +718,20 @@ check("opened by id", w.opened, "graphics_settings")
 w.concommands.meowy_doctor()
 check("meowy_doctor prints", (w.printed or ""):match("^[^\n]+"), "[Meowy Client Pack] PC doctor: 1 tip")
 check("settings and doctor cards paint", w.paintAll(), "")
+-- Storage on the doctor tab: measuring starts when the tab is built; rows once it's done.
+check("storage: measuring started", (w.storageScans or 0) >= 1, true)
+check("storage: a note while there's nothing yet", find(function(p) return p.meowyStorage == "note" end) ~= nil
+	and find(function(p) return p.meowyStorage == "rows" end) == nil, true)
+w.storage = { done = true, scanning = false, free = 5 * 1024 ^ 3, total = 10 * 1024 ^ 3, items = {
+	{ id = "cache", bytes = 3 * 1024 ^ 3, files = 1500, present = true } } }
+w.logs = nil
+w.concommands.meowy_storage()
+check("storage: meowy_storage prints the rows", (w.logs or ""):find("Game cache: 3.0 GB \194\183 1,500 files", 1, true) ~= nil
+	and (w.logs or ""):find("Free on this drive: 5.0 GB of 10.0 GB", 1, true) ~= nil, true)
+w.concommands.meowy_settings()
+w.click("PC doctor")
+local storageRows = find(function(p) return p.meowyStorage == "rows" end)
+check("storage: rows on the tab once measured", storageRows ~= nil and storageRows.rows[1][1], "Game cache")
 
 local ON = "asked=1\r\nenabled=1\r\nsaved_cl_timeout=30\r\n"
 

@@ -130,6 +130,7 @@
 #include "server_index.h"
 #include "party_steam.h"
 #include "steam_ugc.h"
+#include "storage.h"
 #include "content_advert.h"
 #include "resilience.h"
 #include "doctor.h"
@@ -1750,6 +1751,54 @@ namespace
 	}
 
 	// Menu: meowy.DoctorOpen(id) -> bool. Only the doctor's fixed pages (doctor::Open).
+	// Menu only (storage.h). StorageScan() -> bool: start measuring the game's
+	// folders (false: one is running, or one finished under a minute ago).
+	int StorageScan(lua_State* L)
+	{
+		L->luabase->PushBool(storage::Start(GarrysModDir(), DataDir()));
+		return 1;
+	}
+
+	// StorageState() -> { scanning, done, seconds, free, total,
+	//   items = { { id, bytes, files, present, capped }, ... } }: the last finished
+	// scan (done = false: none yet). Sizes are bytes, as numbers.
+	int StorageState(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const storage::Result r = storage::State();
+		LUA->CreateTable();
+		LUA->PushBool(r.scanning);
+		LUA->SetField(-2, "scanning");
+		LUA->PushBool(r.done);
+		LUA->SetField(-2, "done");
+		LUA->PushNumber(r.seconds);
+		LUA->SetField(-2, "seconds");
+		LUA->PushNumber(static_cast<double>(r.freeBytes));
+		LUA->SetField(-2, "free");
+		LUA->PushNumber(static_cast<double>(r.totalBytes));
+		LUA->SetField(-2, "total");
+		LUA->CreateTable();
+		int n = 0;
+		for (const storage::Item& item : r.items)
+		{
+			LUA->PushNumber(++n);
+			LUA->CreateTable();
+			LUA->PushString(item.id.c_str());
+			LUA->SetField(-2, "id");
+			LUA->PushNumber(static_cast<double>(item.bytes));
+			LUA->SetField(-2, "bytes");
+			LUA->PushNumber(static_cast<double>(item.files));
+			LUA->SetField(-2, "files");
+			LUA->PushBool(item.present);
+			LUA->SetField(-2, "present");
+			LUA->PushBool(item.capped);
+			LUA->SetField(-2, "capped");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "items");
+		return 1;
+	}
+
 	int DoctorOpen(lua_State* L)
 	{
 		bool ok = L->luabase->IsType(1, Type::String) && doctor::Open(L->luabase->GetString(1));
@@ -4613,6 +4662,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "LastServerForget", Guarded<LastServerForget>);
 	SetFunction(LUA, "DoctorFacts", Guarded<DoctorFacts>);
 	SetFunction(LUA, "DoctorOpen", Guarded<DoctorOpen>);
+	SetFunction(LUA, "StorageScan", Guarded<StorageScan>);
+	SetFunction(LUA, "StorageState", Guarded<StorageState>);
 	SetFunction(LUA, "AudioChanges", Guarded<AudioChanges>);
 	SetFunction(LUA, "AudioState", Guarded<AudioState>);
 	SetFunction(LUA, "FastLuaLookup", Guarded<FastLuaLookup>);
