@@ -1803,6 +1803,63 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Video presets: what one would change is shown first; Apply copies the settings, then sets them.
+do
+	local saved = w
+	w = world({ settings = ON, menu = true })
+	local function lastWhere(pred)
+		local found
+		for _, p in ipairs(w.panels) do if pred(p) then found = p end end
+		return found
+	end
+	-- This PC: quality-like, with motion blur on and one setting the game doesn't have (no value).
+	for k, v in pairs({ mat_antialias = "8", mat_forceaniso = "16", mat_picmip = "-1", r_rootlod = "0", r_shadowrendertotexture = "1",
+		mat_hdr_level = "2", mat_specular = "1", mat_colorcorrection = "1", mat_motion_blur_enabled = "1" }) do w.cvars[k] = v end
+	w.consoleRuns = {}
+	w.run(3)
+	w.concommands.meowy_settings()
+	check("video: a tab", w.click("Video"), true)
+	local choice = lastWhere(function(p) return p.meowyChoice == "video_preset" end)
+	check("video: the settings match Quality (a setting the game lacks doesn't count)", choice ~= nil and choice.value, "quality")
+	check("video: nothing to change, no button", lastWhere(function(p) return p.meowyVideo == "same" end) ~= nil
+		and lastWhere(function(p) return p.meowyButton == "video_apply" end) == nil, true)
+	check("video: looking changes nothing", #w.consoleRuns, 0)
+	-- Look at Performance.
+	choice:SetValue("performance")
+	local changes = lastWhere(function(p) return p.meowyVideo == "changes" end)
+	local text = {}
+	for _, r in ipairs(changes and changes.rows or {}) do text[#text + 1] = r[1] .. ": " .. r[2] end
+	check("video: what Performance would change, in words", table.concat(text, " | "),
+		"Anti-aliasing: 8x  to  off | Texture filtering: 16x anisotropic  to  trilinear | Texture detail: very high  to  medium | "
+		.. "Model detail: high  to  medium | Shadows: detailed  to  simple | HDR: full  to  off | Reflections on surfaces: on  to  off | "
+		.. "Colour correction: on  to  off | Motion blur: on  to  off")
+	check("video: still nothing changed", #w.consoleRuns, 0)
+	local backupsBefore = w.backups or 0
+	check("video: Apply", w.click("Apply Performance"), true)
+	w.run(2)
+	local runs = table.concat(w.consoleRuns, "|")
+	check("video: the settings as they were are saved and copied first", (runs:find("host_writeconfig", 1, true) or 1e9) < (runs:find("mat_antialias 0", 1, true) or 0)
+		and (w.backups or 0) > backupsBefore, true)
+	check("video: every change goes through the console", runs:find("mat_picmip 1", 1, true) ~= nil and runs:find("mat_motion_blur_enabled 0", 1, true) ~= nil
+		and runs:find("r_waterforceexpensive", 1, true) == nil, true)
+	check("video: and the game saves again", select(2, runs:gsub("host_writeconfig", "")), 2)
+	check("video: it says what happened", (lastWhere(function(p) return p.meowyVideo == "note" end) or {}).text,
+		"Performance applied: 9 settings changed. The settings you had are the newest copy under Settings guard on General.")
+
+	-- On a server: shown, never applied.
+	w = world({ settings = ON, menu = true })
+	w.cvars.mat_antialias = "8"
+	w.consoleRuns = {}
+	w.run(3)
+	w.inGame = true
+	w.concommands.meowy_settings()
+	w.click("Video")
+	lastWhere(function(p) return p.meowyChoice == "video_preset" end):SetValue("performance")
+	check("video: on a server it says to leave first, with no Apply", lastWhere(function(p) return p.meowyVideo == "wait" end) ~= nil
+		and lastWhere(function(p) return p.meowyButton == "video_apply" end) == nil, true)
+	check("video: nothing run", #w.consoleRuns, 0)
+	w = saved
+end
 -- Meowy settings: the search box, and the settings as text (copy, paste).
 do
 	local saved = w
