@@ -223,6 +223,7 @@ namespace
 
 	constexpr unsigned kKeepJoins = 3;    // a listing not used in this many joins is dropped
 	constexpr size_t kMaxAncestors = 8;   // how far up a folder's answer may come from
+	constexpr size_t kKnowAbove = 3;      // how many folders above an unknown one may be listed to answer for it
 	constexpr size_t kMaxSeps = 260;      // a path in a 260-byte buffer has fewer separators
 
 	void AtTestPoint(TestPoint at)
@@ -468,6 +469,66 @@ namespace
 		return kept;
 	}
 
+	// After a folder turned out not to be there: makes the folders above it
+	// known, from the nearest known one down (or from kKnowAbove up, never a
+	// bare drive), stopping at the first that isn't there, can't answer, or
+	// doesn't have the next name. InferAbsent then answers for every other
+	// missing folder beside it with no system call. Without this each missing
+	// folder costs a call of its own (the game asks for the same texture in a
+	// dozen search folders, each in a model folder that search folder lacks).
+	// Only folders that are there get listed here, bar the topmost.
+	void KnowAbove(const Parts& p, unsigned join, uint64_t epoch)
+	{
+		uint32_t at[kMaxSeps];
+		uint64_t before[kMaxSeps];
+		const size_t k = Seps(p.buf, p.dirLen, at, before);
+		const size_t stop = k > kKnowAbove ? k - kKnowAbove : 1;   // at[0] is the bare drive
+		if (k <= stop)
+			return;
+		size_t from = stop;
+		std::shared_ptr<Listing> listing;
+		AcquireSRWLockShared(&g_lock);
+		for (size_t i = k; i-- > stop;)
+		{
+			const std::shared_ptr<Listing>* found = FindLocked(before[i], p.buf, at[i]);
+			if (found && (*found)->join.load() == join)
+			{
+				listing = *found;
+				from = i;
+				break;
+			}
+		}
+		ReleaseSRWLockShared(&g_lock);
+		for (size_t i = from; i < k; ++i)
+		{
+			if (!listing)
+			{
+				// One kept from an earlier join is used again if the folder is as it was.
+				AcquireSRWLockShared(&g_lock);
+				if (const std::shared_ptr<Listing>* found = FindLocked(before[i], p.buf, at[i]))
+					listing = *found;
+				ReleaseSRWLockShared(&g_lock);
+				if (listing && !listing->excluded && StillHolds(*listing))
+				{
+					listing->join = join;
+					++g_reused;
+				}
+				else
+				{
+					listing = Keep(List(p.buf, at[i], join), before[i], epoch, join);
+					++g_listed;
+				}
+			}
+			if (!listing || listing->excluded || listing->link || listing->unknown || !listing->exists)
+				return;
+			const size_t nameFrom = at[i] + 1;
+			const size_t nameTo = i + 1 < k ? at[i + 1] : p.dirLen;
+			if (!std::binary_search(listing->names.begin(), listing->names.end(), Fnv(p.buf + nameFrom, nameTo - nameFrom)))
+				return;   // the next folder down isn't there
+			listing = nullptr;
+		}
+	}
+
 	// A folder this join doesn't know yet: excluded, absent from the folder
 	// above, or listed. Null if a write got in the way.
 	std::shared_ptr<Listing> Fill(const Parts& p, unsigned join)
@@ -493,6 +554,10 @@ namespace
 		{
 			fresh = List(p.buf, p.dirLen, join);
 			++g_listed;
+			// Not there: the next one asked for is likely beside it. Know the folders
+			// above, so those are answered without a call each.
+			if (!fresh->exists)
+				KnowAbove(p, join, epoch);
 		}
 		return Keep(std::move(fresh), p.dirHash, epoch, join);
 	}
