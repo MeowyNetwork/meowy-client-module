@@ -257,6 +257,49 @@ function M.storageRows(state)
 	return rows, nil
 end
 
+-- Clearing (storage.h): the three folders that refill by themselves.
+-- { id, what it's called in a sentence, the fewest files worth a button }.
+M.CLEANABLE = {
+	{ "cache", "the game cache", 1 },
+	{ "downloads", "server downloads", 1 },
+	{ "crashes", "old crash dumps", 4 },   -- the three newest always stay
+}
+-- The buttons worth showing for a measured state: { id, what, size = "8.3 GB" }.
+function M.cleanables(state)
+	local out = {}
+	if type(state) ~= "table" or not state.done then return out end
+	local by = {}
+	for _, item in ipairs(type(state.items) == "table" and state.items or {}) do
+		if type(item) == "table" and type(item.id) == "string" then by[item.id] = item end
+	end
+	for _, def in ipairs(M.CLEANABLE) do
+		local item = by[def[1]]
+		if item and item.present and (tonumber(item.files) or 0) >= def[3] then
+			out[#out + 1] = { id = def[1], what = def[2], size = M.bytes(item.bytes) }
+		end
+	end
+	return out
+end
+-- What a finished clean-up did, in a sentence. r: meowy.StorageCleanState()'s table.
+function M.cleanedText(r)
+	if type(r) ~= "table" or not r.done then return nil end
+	local what = "that folder"
+	for _, def in ipairs(M.CLEANABLE) do if def[1] == r.id then what = def[2] end end
+	local files, kept = math.floor(tonumber(r.files) or 0), math.floor(tonumber(r.kept) or 0)
+	local out
+	if files <= 0 then
+		out = "Nothing could be cleared from " .. what .. "."
+	else
+		out = "Cleared " .. M.bytes(r.bytes) .. " (" .. thousands(files) .. (files == 1 and " file" or " files") .. ") from " .. what .. "."
+	end
+	if kept > 0 and r.id ~= "crashes" then
+		out = out .. " " .. thousands(kept) .. (kept == 1 and " file was" or " files were") .. " in use and stayed."
+	elseif r.id == "crashes" and kept > 0 then
+		out = out .. " The " .. (kept == 1 and "newest one" or kept .. " newest") .. " stayed."
+	end
+	return out
+end
+
 -- What meowy_doctor prints.
 function M.consoleText(tips, report)
 	local out = { "[Meowy Client Pack] PC doctor: " .. M.summary(tips) }

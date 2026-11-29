@@ -6,6 +6,7 @@
 #include "thread_util.h"
 #endif
 
+#include <algorithm>
 #include <mutex>
 
 namespace
@@ -14,6 +15,8 @@ namespace
 	storage::Result g_result;
 	bool g_scanning = false;
 	unsigned long long g_finishedTick = 0;   // GetTickCount64 of the last finished scan (0: none)
+	storage::CleanResult g_clean;
+	bool g_cleaning = false;
 }
 
 namespace storage
@@ -126,7 +129,184 @@ namespace storage
 		}
 	}
 
-	bool Start(const std::wstring& gameDir, const std::wstring& packDir)
+	namespace
+	{
+		std::wstring Lower(std::wstring s)
+		{
+			for (wchar_t& c : s)
+			{
+				if (c >= L'A' && c <= L'Z')
+					c = static_cast<wchar_t>(c - L'A' + L'a');
+				else if (c == L'/')
+					c = L'\\';
+			}
+			return s;
+		}
+
+		// Deletes the files under `dir` (not `dir` itself), emptied subfolders
+		// after them. Links and junctions are left alone, whole.
+		void ClearTree(const std::wstring& dir, storage::CleanResult& r)
+		{
+			const DWORD attrs = GetFileAttributesW(dir.c_str());
+			if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+				return;
+			std::vector<std::wstring> subdirs;
+			WIN32_FIND_DATAW f;
+			HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &f, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+			if (h == INVALID_HANDLE_VALUE)
+				return;
+			do
+			{
+				const std::wstring path = dir + L"\\" + f.cFileName;
+				if (f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+				{
+					++r.kept;   // a link: neither followed nor removed
+					continue;
+				}
+				if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				{
+					const bool dots = f.cFileName[0] == L'.' && (f.cFileName[1] == 0 || (f.cFileName[1] == L'.' && f.cFileName[2] == 0));
+					if (!dots)
+						subdirs.push_back(path);
+					continue;
+				}
+				const unsigned long long size = (static_cast<unsigned long long>(f.nFileSizeHigh) << 32) | f.nFileSizeLow;
+				if (f.dwFileAttributes & FILE_ATTRIBUTE_READONLY)
+					SetFileAttributesW(path.c_str(), f.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY);
+				if (DeleteFileW(path.c_str()))
+				{
+					r.bytes += size;
+					++r.files;
+				}
+				else
+				{
+					++r.kept;   // in use (a mounted addon, the game's own cache) or refused
+				}
+			} while (FindNextFileW(h, &f));
+			FindClose(h);
+			for (const std::wstring& sub : subdirs)
+			{
+				ClearTree(sub, r);
+				RemoveDirectoryW(sub.c_str());   // only goes when it's empty
+			}
+		}
+
+		// The files right in `dir`, all but the `keep` newest.
+		void ClearOldFiles(const std::wstring& dir, size_t keep, storage::CleanResult& r)
+		{
+			const DWORD attrs = GetFileAttributesW(dir.c_str());
+			if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+				return;
+			struct Entry { std::wstring path; unsigned long long time, size; };
+			std::vector<Entry> files;
+			WIN32_FIND_DATAW f;
+			HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &f, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+			if (h == INVALID_HANDLE_VALUE)
+				return;
+			do
+			{
+				if (f.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+					continue;
+				files.push_back({ dir + L"\\" + f.cFileName,
+					(static_cast<unsigned long long>(f.ftLastWriteTime.dwHighDateTime) << 32) | f.ftLastWriteTime.dwLowDateTime,
+					(static_cast<unsigned long long>(f.nFileSizeHigh) << 32) | f.nFileSizeLow });
+			} while (FindNextFileW(h, &f));
+			FindClose(h);
+			std::sort(files.begin(), files.end(), [](const Entry& a, const Entry& b) { return a.time != b.time ? a.time > b.time : a.path < b.path; });
+			for (size_t i = 0; i < files.size(); ++i)
+			{
+				if (i < keep)
+				{
+					++r.kept;
+					continue;
+				}
+				if (DeleteFileW(files[i].path.c_str()))
+				{
+					r.bytes += files[i].size;
+					++r.files;
+				}
+				else
+				{
+					++r.kept;
+				}
+			}
+		}
+	}
+
+	namespace detail
+	{
+		bool IsGameDir(const std::wstring& gameDir)
+		{
+			std::wstring s = Lower(gameDir);
+			while (!s.empty() && s.back() == L'\\')
+				s.pop_back();
+			const std::wstring tail = L"\\garrysmod";
+			if (s.size() <= tail.size() || s.compare(s.size() - tail.size(), tail.size(), tail) != 0)
+				return false;
+			s.resize(s.size() - tail.size());
+			const size_t game = s.find_last_of(L'\\');
+			if (game == std::wstring::npos || game + 1 >= s.size())
+				return false;
+			s.resize(game);
+			const std::wstring common = L"\\steamapps\\common";
+			return s.size() > common.size() && s.compare(s.size() - common.size(), common.size(), common) == 0;
+		}
+
+		CleanResult Clean(const std::wstring& gameDir, const std::string& id)
+		{
+			CleanResult r;
+			r.id = id;
+			r.done = true;
+			if (!IsGameDir(gameDir))
+				return r;
+			std::wstring dir = gameDir;
+			while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/'))
+				dir.pop_back();
+			if (id == "cache")
+				ClearTree(dir + L"\\cache", r);
+			else if (id == "downloads")
+			{
+				ClearTree(dir + L"\\download", r);
+				ClearTree(dir + L"\\downloads", r);
+			}
+			else if (id == "crashes")
+				ClearOldFiles(dir + L"\\crashes", kCrashesKept, r);
+			return r;
+		}
+	}
+
+	bool StartClean(const std::wstring& gameDir, const std::string& id)
+	{
+		if (id != "cache" && id != "downloads" && id != "crashes")
+			return false;
+		if (!detail::IsGameDir(gameDir))
+			return false;
+		{
+			std::lock_guard<std::mutex> lock(g_mutex);
+			if (g_cleaning)
+				return false;
+			g_cleaning = true;
+			g_clean = CleanResult();
+			g_clean.id = id;
+		}
+		const bool started = thread_util::Spawn(L"Meowy storage clean-up", [gameDir, id] {
+			thread_util::OnExit done([] {
+				std::lock_guard<std::mutex> lock(g_mutex);
+				g_cleaning = false;
+			});
+			CleanResult r = detail::Clean(gameDir, id);
+			std::lock_guard<std::mutex> lock(g_mutex);
+			g_clean = std::move(r);
+		}, thread_util::Priority::BelowNormal);
+		if (!started)
+		{
+			std::lock_guard<std::mutex> lock(g_mutex);
+			g_cleaning = false;
+		}
+		return started;
+	}
+
+	bool Start(const std::wstring& gameDir, const std::wstring& packDir, bool force)
 	{
 		if (gameDir.empty())
 			return false;
@@ -134,7 +314,7 @@ namespace storage
 			std::lock_guard<std::mutex> lock(g_mutex);
 			if (g_scanning)
 				return false;
-			if (g_finishedTick != 0 && GetTickCount64() - g_finishedTick < static_cast<ULONGLONG>(kFreshSeconds) * 1000)
+			if (!force && g_finishedTick != 0 && GetTickCount64() - g_finishedTick < static_cast<ULONGLONG>(kFreshSeconds) * 1000)
 				return false;
 			g_scanning = true;
 		}
@@ -167,9 +347,20 @@ namespace storage
 		}
 		std::wstring WorkshopDirOf(const std::wstring&) { return L""; }
 		Result Scan(const std::wstring&, const std::wstring&) { return Result(); }
+		bool IsGameDir(const std::wstring&) { return false; }
+		CleanResult Clean(const std::wstring&, const std::string& id) { CleanResult r; r.id = id; r.done = true; return r; }
 	}
-	bool Start(const std::wstring&, const std::wstring&) { return false; }
+	bool Start(const std::wstring&, const std::wstring&, bool) { return false; }
+	bool StartClean(const std::wstring&, const std::string&) { return false; }
 #endif
+
+	CleanResult CleanState()
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		CleanResult r = g_clean;
+		r.running = g_cleaning;
+		return r;
+	}
 
 	Result State()
 	{

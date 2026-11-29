@@ -1,3 +1,7 @@
+**Coming in the next release:**
+
+- **Free up disk space.** The PC doctor's storage list now has buttons to clear the game cache, server downloads and old crash dumps. Two clicks, never while you're on a server, and the game fetches what it needs again.
+
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 
 - **Hide servers, and save your filters.** In Find servers, **Hide this server** keeps a server out of the Internet list for good (Favourites and History still show it, and "Hidden servers" in the side column brings them back to unhide one). **Save these filters** keeps your filters and regions under a name, so "Evening RP" or "Low ping only" is one click.

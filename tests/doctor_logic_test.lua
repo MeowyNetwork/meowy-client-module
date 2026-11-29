@@ -209,5 +209,32 @@ do
 	check("storage: empty, absent and unknown folders left out; the drive last", #rows .. "|" .. rows[4][1] .. "=" .. rows[4][2], "4|Free on this drive=120.0 GB of 931.0 GB")
 end
 
+-- Clean-up: which buttons, and what a finished one says.
+do
+	local state = { done = true, items = {
+		{ id = "cache", bytes = 8.3 * GB, files = 20710, present = true },
+		{ id = "downloads", bytes = 276 * 1048576, files = 262, present = true },
+		{ id = "crashes", bytes = 5 * 1048576, files = 3, present = true },
+		{ id = "workshop", bytes = 35 * GB, files = 694, present = true },
+		{ id = "data", bytes = 9, files = 28, present = true },
+	} }
+	local list = M.cleanables(state)
+	local ids = {}
+	for _, c in ipairs(list) do ids[#ids + 1] = c.id .. "=" .. c.size end
+	check("clean: only the folders that refill, with their sizes; three crash dumps aren't worth a button", table.concat(ids, ","), "cache=8.3 GB,downloads=276 MB")
+	state.items[3].files = 9
+	check("clean: more crash dumps than are kept get one", #M.cleanables(state), 3)
+	check("clean: nothing measured, no buttons", #M.cleanables({ done = false }) + #M.cleanables(nil), 0)
+	check("clean: said afterwards", M.cleanedText({ done = true, id = "cache", bytes = 8.1 * GB, files = 20100, kept = 610 }),
+		"Cleared 8.1 GB (20,100 files) from the game cache. 610 files were in use and stayed.")
+	check("clean: nothing in use", M.cleanedText({ done = true, id = "downloads", bytes = 276 * 1048576, files = 262, kept = 0 }),
+		"Cleared 276 MB (262 files) from server downloads.")
+	check("clean: crash dumps keep the newest", M.cleanedText({ done = true, id = "crashes", bytes = 3 * 1048576, files = 6, kept = 3 }),
+		"Cleared 3 MB (6 files) from old crash dumps. The 3 newest stayed.")
+	check("clean: nothing went", M.cleanedText({ done = true, id = "cache", bytes = 0, files = 0, kept = 2 }),
+		"Nothing could be cleared from the game cache. 2 files were in use and stayed.")
+	check("clean: not finished", M.cleanedText({ done = false, id = "cache" }), nil)
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

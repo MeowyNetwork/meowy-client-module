@@ -1,8 +1,9 @@
 #pragma once
 // Storage: how much disk the game's rebuildable and downloaded content takes,
 // for the settings window's PC doctor tab and meowy_storage (menu state only).
-// Read-only: folders are measured (file sizes summed), nothing is opened,
-// changed or deleted, and nothing leaves the PC.
+// Measuring is read-only (file sizes summed, nothing opened or changed), and
+// nothing leaves the PC. Clearing (below) is the one thing here that deletes,
+// only when the player asks, and only in three folders the game refills.
 //
 // Measured, each on its own line:
 //   cache      garrysmod\cache      (unpacked Workshop items, Lua and other caches; rebuilt when needed)
@@ -45,8 +46,33 @@ namespace storage
 	// Starts measuring. False when one is running, when the last one finished
 	// less than kFreshSeconds ago, or when the worker can't start.
 	// gameDir: ...\GarrysMod\garrysmod; packDir: the pack's own folder ("" for none).
-	bool Start(const std::wstring& gameDir, const std::wstring& packDir);
+	// `force`: also when the last scan is fresh (after a clean-up).
+	bool Start(const std::wstring& gameDir, const std::wstring& packDir, bool force = false);
 	Result State();
+
+	// Clearing, on the player's click only. Three folders, each refilled by the
+	// game or its servers when needed:
+	//   "cache"      every file under garrysmod\cache
+	//   "downloads"  every file under garrysmod\download and garrysmod\downloads
+	//   "crashes"    the files in garrysmod\crashes, except the kCrashesKept newest
+	// Files are deleted one by one (not to the recycle bin); a file in use, or
+	// one that can't be deleted, stays and is counted. Links and junctions are
+	// never followed or removed. Emptied subfolders are removed; the three
+	// folders themselves stay. Nothing outside them is touched: gameDir has to
+	// be a "garrysmod" folder under "steamapps\common", or nothing happens.
+	constexpr size_t kCrashesKept = 3;
+	struct CleanResult
+	{
+		bool running = false;
+		bool done = false;       // a finished clean-up is held
+		std::string id;
+		unsigned long long bytes = 0, files = 0;   // deleted
+		unsigned long long kept = 0;               // files that stayed (in use, refused, or kept on purpose)
+	};
+	// Starts clearing `id` on a worker thread. False for an unknown id, a folder
+	// that isn't the game's, or while another clean-up runs.
+	bool StartClean(const std::wstring& gameDir, const std::string& id);
+	CleanResult CleanState();
 
 	namespace detail
 	{
@@ -58,5 +84,10 @@ namespace storage
 		std::wstring WorkshopDirOf(const std::wstring& gameDir);
 		// The scan itself, on the calling thread (what the worker runs).
 		Result Scan(const std::wstring& gameDir, const std::wstring& packDir);
+		// Whether `gameDir` is a game's "garrysmod" folder: ...\steamapps\common\<game>\garrysmod.
+		bool IsGameDir(const std::wstring& gameDir);
+		// The clean-up itself, on the calling thread. An unknown id or a folder
+		// that isn't the game's deletes nothing (done, zero counts).
+		CleanResult Clean(const std::wstring& gameDir, const std::string& id);
 	}
 }
