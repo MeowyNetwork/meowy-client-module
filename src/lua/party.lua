@@ -261,6 +261,12 @@ hook.Add("Think", "MeowyClientPack.PartyCard", function()
 	end
 end)
 
+-- Steam friends playing Garry's Mod right now ({ name, at = "a.b.c.d:port" | nil }, ...),
+-- for Find servers' rows (menu_page.lua). The same list the invite card uses.
+function MeowyClientPackFriendsPlaying()
+	return P.friendsRaw
+end
+
 local function friendAt(i)
 	i = math.floor(tonumber(i) or 0)
 	return P.friendsRaw[i]

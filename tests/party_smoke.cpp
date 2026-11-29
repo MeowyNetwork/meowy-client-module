@@ -22,7 +22,9 @@ static void Check(bool ok, const char* what)
 
 int main()
 {
-	using namespace party_steam;
+	using namespace party_steam;
+	Check(detail::GameAddress(0x8AC93E34u, 27015) == "138.201.62.52:27015", "friend's server: an address");
+	Check(detail::GameAddress(0, 27015).empty() && detail::GameAddress(0x8AC93E34u, 0).empty(), "friend's server: none");
 	// 0x0186_0000_0123_4567: universe 1, type 8 (chat), lobby instance flags.
 	const unsigned long long lobby = 0x0186000001234567ull;
 	const std::string text = std::to_string(lobby);

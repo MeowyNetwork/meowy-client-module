@@ -600,6 +600,34 @@ local QUEUE_EVERY, QUEUE_MAX = 5, 45 * 60
 -- every RULES_AGAIN seconds; the page keeps what it was sent and shows it in
 -- the server's details, as text.
 local RULES_AGAIN = 120
+-- Steam friends by the server they're on, for the rows and details: names
+-- only, from Steam's own friends list (party.lua's look, every few seconds).
+-- Nothing of it leaves this PC. Sent to the page when it changes.
+local FRIENDS_SERVERS, FRIENDS_NAMES = 100, 8
+local friendsSent
+local function browseFriends()
+	if not MeowyClientPackFriendsPlaying then return end
+	local by, order = {}, {}
+	for _, f in ipairs(MeowyClientPackFriendsPlaying() or {}) do
+		local at = istable(f) and f.at
+		if isstring(at) and (Home.publicAddress(at) or ipv4(at)) then
+			local name = Home.clean and Home.clean(isstring(f.name) and f.name or "") or ""
+			if name == "" then name = "A friend" end
+			if not by[at] and #order < FRIENDS_SERVERS then by[at] = {} order[#order + 1] = at end
+			if by[at] and #by[at] < FRIENDS_NAMES then by[at][#by[at] + 1] = name end
+		end
+	end
+	table.sort(order)
+	local parts = {}
+	for _, at in ipairs(order) do
+		table.sort(by[at])
+		parts[#parts + 1] = Home.encode(at) .. ":" .. Home.encode(by[at])
+	end
+	local text = "{" .. table.concat(parts, ",") .. "}"
+	if text == friendsSent then return end
+	friendsSent = text
+	pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.friends) window.MeowyBrowse.friends(" .. text .. ");\n")
+end
 local rulesAsked = {}
 local queue        -- { address, name, since, next, password }
 local queueSent    -- what the page was last told (an address, or false)
@@ -824,6 +852,7 @@ local function tick()
 			browse.prepSent = nil
 			queueSent = nil   -- the new page is told again
 			rulesAsked = {}   -- and has no server's settings yet
+			friendsSent = nil
 			-- A new document: every script put in once a page (home.lua's, resilience.lua's) goes in again.
 			menuPage.doc = (menuPage.doc or 0) + 1
 			if ready then return ready(self, url, ...) end
@@ -890,7 +919,7 @@ local function tick()
 	if browse.id or browse.stock then
 		if want then browsePump() else browseStop(away) end   -- in game or switched off: stop asking Steam
 	end
-	if want then browsePrep() end
+	if want then browsePrep() browseFriends() end
 	if want or queueSent then queueTell() end
 
 	-- The page's zoom (meowy_menu_scale), on whatever it shows: sent when it

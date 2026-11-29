@@ -607,6 +607,11 @@ on Meowy Network's servers.
     `meowy_fast_serverlist_status` shows the lists open.
   - **A Friends tab**, after Local Network: the servers your Steam friends are on (the game's own friends
     list: servers only, no names), shown like the other tabs. It's there with the home screen on or off.
+  - **Friends' names** in the home screen's Find servers, on every tab: a server a Steam friend is on
+    carries a tag with their name ("Dee", or "Dee +2"), and its details list them. It's read from
+    Steam's own friends list in the game (who is playing Garry's Mod, and on which server, as Steam
+    shows it to you), every few seconds while the home screen shows. Nothing of it leaves this PC. A
+    friend whose server Steam doesn't give (a private profile, a listen server) gets no tag.
   - **A hide list and filter presets** in the home screen's Find servers. **Hide this server** in a
     server's details keeps it out of the Internet list from then on (Favourites and History still show
     it); "Hidden servers" in the side column shows them again, dimmed, to unhide one. Up to 300, by
