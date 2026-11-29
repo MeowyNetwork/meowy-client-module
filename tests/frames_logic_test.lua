@@ -330,6 +330,11 @@ do
 	check("work: a site with no export near", w.sites[2].where, "shaderapidx9.dll+0x1234")
 	check("work: nothing odd in a module's name or label", w.sites[3].where, "engine.dllx+0x10 ab")
 	check("work: the line", M.workLine(w), "lua 62%, materials 30%, windows 8%")
+	raw.leaves = { { name = "NtReadFile", samples = 20 }, { name = "NtQuery<b>AttributesFile", samples = 6 }, { name = 7, samples = 3 } }
+	local wl = M.work(raw)
+	check("work: the Windows calls it sat in", M.leafLine(wl), "NtReadFile 40%, NtQuerybAttributesFile 12%")
+	check("work: no such line without any", M.leafLine(w), nil)
+	raw.leaves = nil
 	check("work: none", M.work(nil) == nil and M.work({ samples = 0 }) == nil and M.work({ samples = "x" }) == nil, true)
 	check("work: no line without kinds", M.workLine({ kinds = {} }), nil)
 	local many = { samples = 10, kinds = {}, sites = {} }

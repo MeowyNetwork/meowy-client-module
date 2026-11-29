@@ -63,7 +63,14 @@ function M.work(report)
 	if type(report) ~= "table" then return nil end
 	local samples = math.floor(tonumber(report.samples) or 0)
 	if samples <= 0 then return nil end
-	local out = { samples = samples, kinds = {}, sites = {} }
+	local out = { samples = samples, kinds = {}, sites = {}, leaves = {} }
+	-- Which of Windows' own calls it was inside (reading, asking about a file, waiting).
+	for _, k in ipairs(type(report.leaves) == "table" and report.leaves or {}) do
+		local n = tonumber(type(k) == "table" and k.samples or nil) or 0
+		if n > 0 and type(k.name) == "string" and #out.leaves < 4 then
+			out.leaves[#out.leaves + 1] = { name = string.sub(string.gsub(k.name, "[^%w_@%?%$]", ""), 1, 48), share = math.min(1, n / samples) }
+		end
+	end
 	for _, k in ipairs(type(report.kinds) == "table" and report.kinds or {}) do
 		local n = tonumber(type(k) == "table" and k.samples or nil) or 0
 		if n > 0 and type(k.name) == "string" and #out.kinds < 6 then
@@ -192,6 +199,14 @@ function M.workLine(w)
 	return table.concat(parts, ", ")
 end
 
+-- Which of Windows' calls a hitch sat in: "NtReadFile 40%, NtQueryAttributesFile 12%".
+function M.leafLine(w)
+	if type(w) ~= "table" or type(w.leaves) ~= "table" or #w.leaves == 0 then return nil end
+	local parts = {}
+	for i, k in ipairs(w.leaves) do parts[i] = string.format("%s %d%%", k.name, math.floor(k.share * 100 + 0.5)) end
+	return table.concat(parts, ", ")
+end
+
 function M.hitchLine(h)
 	local text = string.format("%d:%02d  %d ms", math.floor(h.at / 60), math.floor(h.at % 60), math.floor(h.ms + 0.5))
 	local doing = M.workLine(h.work)
@@ -213,6 +228,8 @@ function M.dump(s, at, server, pack, before)
 	for _, h in ipairs(s.hitches or {}) do
 		if h.work then
 			lines[#lines + 1] = "  " .. M.hitchLine(h) .. string.format("  (%d samples)", h.work.samples)
+			local inside = M.leafLine(h.work)
+			if inside then lines[#lines + 1] = "      in Windows: " .. inside end
 			for _, site in ipairs(h.work.sites) do
 				lines[#lines + 1] = string.format("      %3d%%  %s", math.floor(site.share * 100 + 0.5), site.where)
 			end

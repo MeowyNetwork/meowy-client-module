@@ -99,6 +99,10 @@ namespace hitch_sampler
 		unsigned missed = 0;         // not kept (over kMaxSamples) or not read
 		std::vector<Kind> kinds;     // most samples first
 		std::vector<Site> sites;     // most samples first, at most kTopSites
+		// Which of Windows' own calls it was inside, by export name ("NtReadFile",
+		// "NtQueryAttributesFile", "NtWaitForSingleObject"), most first, at most 6:
+		// reading, asking whether a file exists, and waiting look alike otherwise.
+		std::vector<Kind> leaves;
 	};
 
 	// The tally of a frame's samples. `label`: optional, the export nearest a
