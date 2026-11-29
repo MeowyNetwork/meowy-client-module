@@ -1028,6 +1028,23 @@ check('friends: never markup', shellH().all().some(e => e.tagName === 'B'), fals
 S.win.MeowyBrowse.friends({});
 check('friends: gone when they leave', friendTags() + (detH().querySelectorAll('.mb-fact').some(f => f.textContent.indexOf('Friends') === 0) ? ' still' : ''), '');
 
+// The picked server's player history: a bar an hour, and when it was busiest.
+const histBars = () => detH().querySelectorAll('.mb-hbar');
+check('history: no chart until the counts arrive', histBars().length, 0);
+const counts = [];
+for (let i = 0; i < 48; i++) counts.push(i === 40 ? 64 : i % 5);
+S.win.MeowyBrowse.history('8.8.8.8:27015', 1795000000, counts);
+check('history: another server\'s is not shown', histBars().length, 0);
+S.win.MeowyBrowse.history('1.1.1.1:27015', 1795000000, counts);
+check('history: a bar an hour', histBars().length, 48);
+check('history: the busiest hour is the tallest', histBars()[40].style.height + ' ' + histBars()[0].style.height, '36px 1px');
+check('history: an hour says its count', histBars()[47].title, '2 players at most, this hour');
+check('history: when it was busiest', detH().querySelectorAll('.mb-small').some(e => /^Busiest: 64 players around \d\d:00$/.test(e.textContent)), true);
+S.win.MeowyBrowse.history('1.1.1.1:27015', 1795000000, null);
+check('history: none for this server, no chart', histBars().length, 0);
+S.win.MeowyBrowse.history('1.1.1.1:27015', 'x', [1, 2]);
+check('history: a nonsense start draws nothing', histBars().length, 0);
+
 // The keyboard in Find servers with no box focused (shell.js passes keys to MeowyBrowser.key).
 S = stockPage();
 S.win.MeowyShell(true);

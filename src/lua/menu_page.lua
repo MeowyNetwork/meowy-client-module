@@ -797,6 +797,43 @@ local handlers = {
 -- Values are short, but for these: a password, an address to find, the browser's settings.
 local LONG_VALUES = { browse_pass = 90, browse_find = 64, browse_prefs = 600, browse_hidden = 8000, browse_presets = 2400 }
 
+-- Player-count history (BrowseLogic.parseHistory): fetched with the index's
+-- setting, the whole body at most every HISTORY_EVERY seconds and only once a
+-- server is picked; that server's two days of counts go to the page for
+-- its chart. Which server is picked stays here: only the whole body is asked.
+local HISTORY_EVERY, HISTORY_RETRY = 30 * 60, 5 * 60
+local function browseHistory(now)
+	if not (meowy.ServerHistoryFetch and meowy.ServerHistoryTake and indexWanted()) then return end
+	-- Only once a server is picked: nobody who never opens a server's details downloads it.
+	local i = browse.selI
+	local address = i and browseAddress(i)
+	if address and not browse.histFetching and now - (browse.histGot or -math.huge) >= HISTORY_EVERY and meowy.ServerHistoryFetch() then
+		browse.histFetching = true
+	end
+	if browse.histFetching then
+		local status, body = meowy.ServerHistoryTake()
+		if status then
+			browse.histFetching, browse.histGot = false, now
+			if status == "ok" then
+				local parsed = BrowseLogic.parseHistory(body)
+				if parsed then
+					browse.hist, browse.histSentFor = parsed, nil
+					log("browse: player history for %d servers", parsed.count)
+				else
+					log("browse: the player history wasn't readable")
+				end
+			elseif status ~= "same" then
+				browse.histGot = now - HISTORY_EVERY + HISTORY_RETRY   -- sooner than a whole half hour
+			end
+		end
+	end
+	if not address or not browse.hist or browse.histSentFor == address then return end
+	browse.histSentFor = address
+	local series = BrowseLogic.historySeries(browse.hist, address)
+	pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.history) window.MeowyBrowse.history(" .. Home.encode(address) .. ", "
+		.. string.format("%d", browse.hist.from) .. ", " .. (series and Home.encode(series) or "null") .. ");")
+end
+
 -- The game's web browser: Chromium's major version (0: unknown) and whether it
 -- plays H.264, or nil while the page hasn't said.
 function MeowyClientPackCef()
@@ -868,6 +905,7 @@ local function tick()
 			browse.prepSent = nil
 			browse.colourSent = nil
 			browse.cefAsked = nil
+			browse.histSentFor = nil
 			queueSent = nil   -- the new page is told again
 			rulesAsked = {}   -- and has no server's settings yet
 			friendsSent = nil
@@ -937,7 +975,7 @@ local function tick()
 	if browse.id or browse.stock then
 		if want then browsePump() else browseStop(away) end   -- in game or switched off: stop asking Steam
 	end
-	if want then browsePrep() browseFriends() end
+	if want then browsePrep() browseFriends() browseHistory(now) end
 	if want or queueSent then queueTell() end
 
 	-- The page's zoom (meowy_menu_scale), on whatever it shows: sent when it

@@ -81,6 +81,57 @@ namespace
 		return r;
 	}
 
+	// The history (server_index.h): its own result, ETag and flag, so it never
+	// waits on, or is mistaken for, an index fetch.
+	constexpr size_t kMaxHistory = 2 * 1024 * 1024;
+	const wchar_t* const kHistoryPath = L"/api/pack/history";
+	const char kHistoryHead[] = "meowy-history 1 ";
+	server_index::Result g_history;
+	std::string g_historyEtag;
+	std::atomic<bool> g_historyFetching{ false };
+
+	server_index::Result GetHistory(const std::string& etag, std::string& etagOut)
+	{
+		server_index::Result r;
+		r.ready = true;
+		net_http::Request req;
+		req.host = g_host;
+		req.port = g_port;
+		req.secure = g_secure;
+		req.path = kHistoryPath;
+		req.headers = L"Accept: text/plain\r\n";
+		req.etag = etag;
+		req.maxBody = kMaxHistory;
+		req.t.resolve = 3000;
+		req.t.connect = 3000;
+		req.t.send = 4000;
+		req.t.receive = 6000;
+		req.t.totalMs = 20000;
+		net_http::Response resp = net_http::Session::Shared().Send(req);
+		if (resp.status == 0)
+			r.status = "error: " + resp.error;
+		else if (resp.status == 304 && !etag.empty())
+		{
+			r.status = "same";
+			etagOut = etag;
+		}
+		else if (resp.status != 200)
+			r.status = "error: HTTP " + std::to_string(resp.status);
+		else if (!resp.complete)
+			r.status = "error: " + resp.error;
+		else if (resp.body.compare(0, sizeof(kHistoryHead) - 1, kHistoryHead) != 0)
+			r.status = "error: not a history";
+		else
+		{
+			r.status = "ok";
+			r.body = std::move(resp.body);
+			etagOut = resp.etag;
+			if (etagOut.size() > 64)
+				etagOut.clear();
+		}
+		return r;
+	}
+
 	std::wstring PingsPath(const std::wstring& dataDir)
 	{
 		return dataDir.empty() ? L"" : dataDir + L"\\pings.json";
@@ -131,6 +182,43 @@ namespace server_index
 			return out;
 		out = std::move(g_result);
 		g_result = Result();
+		return out;
+	}
+
+	bool FetchHistory()
+	{
+		bool expected = false;
+		if (!g_historyFetching.compare_exchange_strong(expected, true))
+			return false;
+		std::string etag;
+		{
+			std::lock_guard<std::mutex> lock(g_mutex);
+			etag = g_historyEtag;
+		}
+		const bool started = thread_util::Spawn(L"Meowy index history", [etag] {
+			thread_util::OnExit done([] { g_historyFetching = false; });
+			const ULONGLONG start = GetTickCount64();
+			std::string etagOut;
+			Result r = GetHistory(etag, etagOut);
+			r.seconds = (GetTickCount64() - start) / 1000.0;
+			std::lock_guard<std::mutex> lock(g_mutex);
+			if (r.status == "ok" || r.status == "same")
+				g_historyEtag = etagOut;
+			g_history = std::move(r);
+		}, thread_util::Priority::BelowNormal);
+		if (!started)
+			g_historyFetching = false;
+		return started;
+	}
+
+	Result TakeHistory()
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		Result out;
+		if (!g_history.ready)
+			return out;
+		out = std::move(g_history);
+		g_history = Result();
 		return out;
 	}
 

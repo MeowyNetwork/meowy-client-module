@@ -255,6 +255,37 @@ function M.pingHint(mem, s, day, hereLat, hereLon)
 end
 
 -- Whether an index row says something new about a listed server.
+-- Player-count history (the backend's /api/pack/history): the busiest count
+-- per hour for every server that had anyone on it.
+--   meowy-history 1 <unix time of the first hour> 3600 <hours>
+--   <ip:port> <two hex digits an hour, oldest first>
+-- Returns { from, hours, by = { [address] = hex } }, or nil for anything that
+-- isn't exactly that. Lines that don't fit are skipped; at most HISTORY_MAX.
+M.HISTORY_MAX = 30000
+function M.parseHistory(text)
+	if type(text) ~= "string" then return nil end
+	local from, step, hours, head = text:match("^meowy%-history 1 (%d+) (%d+) (%d+)()\n")
+	from, step, hours = tonumber(from), tonumber(step), tonumber(hours)
+	if not from or step ~= 3600 or not hours or hours < 1 or hours > 168 or from < 1500000000 or from > 9999999999 then return nil end
+	local by, n, want = {}, 0, hours * 2
+	for address, hex in text:sub(head + 1):gmatch("(%d+%.%d+%.%d+%.%d+:%d+) (%x+)\n") do
+		if #hex == want and #address <= 21 and by[address] == nil then
+			by[address] = hex
+			n = n + 1
+			if n >= M.HISTORY_MAX then break end
+		end
+	end
+	return { from = from, hours = hours, by = by, count = n }
+end
+-- One server's counts (oldest hour first), or nil when the history doesn't have it.
+function M.historySeries(h, address)
+	local hex = type(h) == "table" and type(h.by) == "table" and h.by[address]
+	if type(hex) ~= "string" then return nil end
+	local out = {}
+	for i = 1, #hex, 2 do out[#out + 1] = tonumber(hex:sub(i, i + 1), 16) or 0 end
+	return out
+end
+
 function M.changed(old, new)
 	return old.players ~= new.players or old.max ~= new.max or old.bots ~= new.bots or old.map ~= new.map
 		or old.name ~= new.name or old.pass ~= new.pass or (new.desc ~= "" and old.desc ~= new.desc)

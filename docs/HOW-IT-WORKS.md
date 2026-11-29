@@ -643,6 +643,13 @@ on Meowy Network's servers.
     damage, prop limit) and, on request, every setting the server shows. Names and values are the
     server's text, shown as text only: printable ASCII, 256 rules of 64 + 256 bytes at most. Asked at
     most every 2 minutes per server.
+  - **How busy a server has been.** A server's details show its last two days as a small chart: a bar
+    an hour (the most players on it in that hour) and when it was busiest, in your own time. The counts
+    come from Meowy's server index, which notes every listed server's count each minute. The pack
+    downloads the whole list of them (`/api/pack/history`, a few tens of kilobytes, at most every half
+    hour, and only once you've picked a server), never one server's line, so which server you look at
+    isn't sent anywhere. Off with Meowy's index (`meowy_server_index 0`). A server marked fake is
+    charted with its real count. Servers nobody was on in those two days have no chart.
   - **A server's Workshop content in its details**: "45 items · 2.1 GB · you have all of it", or
     "· 2 to download (310 MB)". It's the content plan the "Get ready" button already uses (the server's
     `meowy_content` advert plus what your last join there mounted, sized by the Workshop), so it shows
