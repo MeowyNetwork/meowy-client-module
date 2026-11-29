@@ -939,5 +939,60 @@ S.posts.length = 0;
 takeBtn().onclick();
 check('party: by row number', JSON.stringify(S.posts.pop()), '["party_go",310]');
 
+// The hide list and the filter presets (menu_page.lua keeps both and sends
+// them with the first list).
+S = stockPage();
+S.win.MeowyShell(true);
+S.win.MeowyBrowse.open();
+S.win.MeowyBrowse.reset(1, true, 'internet', '', '["9.9.9.9:27015","<b>bad</b>",7]',
+	'[{"n":"  Evening RP  ","f":[0,1,0,0,0,0,60],"r":{"gb":"prefer","BAD":"avoid"}},{"n":"","f":[0,0,0,0,0,0,0]},{"n":"short","f":[1]}]');
+S.win.MeowyBrowse.add(1, [
+	{ i: 1, a: '1.1.1.1:27015', n: 'Keep', d: 'Sandbox', m: 'gm_a', g: 'sandbox', p: 5, x: 32, ms: 40, f: 'gb' },
+	{ i: 2, a: '2.2.2.2:27015', n: 'Annoying', d: 'Sandbox', m: 'gm_b', g: 'sandbox', p: 9, x: 32, ms: 45 },
+	{ i: 3, a: '9.9.9.9:27015', n: 'Hidden before', d: 'Sandbox', m: 'gm_c', g: 'sandbox', p: 0, x: 32, ms: 90 },
+], false, 1, 1);
+S.win.MeowyBrowse.flush();
+const shellH = () => doc.getElementById('meowy-shell');
+const sideH = () => shellH().querySelector('.mb-side');
+const rowsH = () => shellH().querySelectorAll('.mb-srow').map(r => r.querySelector('.mb-c-name').children.filter(c => c.tagName === '#TEXT')[0].textContent);
+const detH = () => shellH().querySelector('.mb-detail');
+const dbtnH = t => detH().querySelectorAll('.mb-btn').find(b => b.textContent === t);
+const hiddenLinkH = () => sideH().querySelector('.mb-hidden');
+shellH().querySelectorAll('.mb-gm')[0].onclick();
+check('hide list: a server hidden last start stays out', rowsH().join('|'), 'Annoying|Keep');
+check('hide list: only addresses were taken', hiddenLinkH().textContent, '1 hidden \u00b7 show');
+shellH().querySelectorAll('.mb-srow').find(r => r.textContent.indexOf('Annoying') >= 0).onclick();
+S.posts.length = 0;
+dbtnH('Hide this server').onclick();
+check('hide list: hidden, gone from the list', rowsH().join('|'), 'Keep');
+check('hide list: its details closed', detH().style.display, 'none');
+check('hide list: saved, oldest first', JSON.stringify(S.posts.filter(p => p[0] === 'browse_hidden').pop()), '["browse_hidden","[\\"9.9.9.9:27015\\",\\"2.2.2.2:27015\\"]"]');
+hiddenLinkH().onclick();
+check('hide list: shown again on request, dimmed', shellH().querySelectorAll('.mb-srow').filter(r => r.className.indexOf(' hid') >= 0).length + ' of ' + rowsH().length, '2 of 3');
+shellH().querySelectorAll('.mb-srow').find(r => r.textContent.indexOf('Annoying') >= 0).onclick();
+dbtnH('Unhide').onclick();
+check('hide list: unhidden', hiddenLinkH().textContent, 'Showing 1 hidden \u00b7 leave them out');
+hiddenLinkH().onclick();
+check('hide list: back in the list', rowsH().join('|'), 'Annoying|Keep');
+// Presets.
+const presetBtnH = t => sideH().querySelectorAll('.mb-preset').map(r => r.children[0]).find(b => b.textContent === t);
+check('presets: the valid one kept, its name trimmed', sideH().querySelectorAll('.mb-preset').map(r => r.children[0].textContent).join('|'), 'Evening RP');
+presetBtnH('Evening RP').onclick();
+check('presets: a click sets its filters', rowsH().join('|') + ' ' + sideH().querySelectorAll('.mb-num').map(n => n.value).join(','), 'Keep ,,60');
+check('presets: the one in use is marked', presetBtnH('Evening RP').className, 'mb-btn on');
+check('presets: nothing to save while one is in use', sideH().querySelectorAll('.mb-link').some(l => l.textContent === 'Save these filters'), false);
+sideH().querySelectorAll('.mb-btn').find(b => b.textContent === 'Not full').onclick();
+const saveLinkH = () => sideH().querySelectorAll('.mb-link').find(l => l.textContent === 'Save these filters');
+check('presets: changed filters can be saved', !!saveLinkH(), true);
+saveLinkH().onclick();
+const nameBoxH = () => sideH().querySelectorAll('.mb-input').find(e => e.placeholder.indexOf('A name') === 0);
+nameBoxH().value = '<i>Mine</i>';
+S.posts.length = 0;
+nameBoxH().onkeydown(key(nameBoxH(), 13));
+check('presets: saved under its name', JSON.parse(S.posts.filter(p => p[0] === 'browse_presets').pop()[1]).map(p => p.n + ':' + p.f.join('')).join('|'), 'Evening RP:01000060|<i>Mine</i>:11000060');
+check('presets: a name is never markup', sideH().querySelectorAll('.mb-preset')[1].all().some(e => e.tagName === 'I'), false);
+sideH().querySelectorAll('.mb-preset')[0].children[1].onclick();
+check('presets: deleted', sideH().querySelectorAll('.mb-preset').map(r => r.children[0].textContent).join('|'), '<i>Mine</i>');
+
 console.log(`${count} checks, ${failures} failed`);
 process.exit(failures ? 1 : 0);

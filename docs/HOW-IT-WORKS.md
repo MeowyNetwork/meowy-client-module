@@ -607,6 +607,12 @@ on Meowy Network's servers.
     `meowy_fast_serverlist_status` shows the lists open.
   - **A Friends tab**, after Local Network: the servers your Steam friends are on (the game's own friends
     list: servers only, no names), shown like the other tabs. It's there with the home screen on or off.
+  - **A hide list and filter presets** in the home screen's Find servers. **Hide this server** in a
+    server's details keeps it out of the Internet list from then on (Favourites and History still show
+    it); "Hidden servers" in the side column shows them again, dimmed, to unhide one. Up to 300, by
+    address. **Save these filters** keeps the filters and regions as they are under a name (up to 8); a
+    click on a preset puts them back. Both are kept on this PC only (the game's cookies,
+    `meowy_browser_hidden` and `meowy_browser_presets`).
 - **Find servers from Meowy's index** (MR3, `docs/server-index-and-parties.md`). On the home screen,
   the Internet list fills in about a second from Meowy's own index of every Garry's Mod server. Then
   Steam's own list updates those rows in place (pings, counts) and adds any the index missed. Nothing is
