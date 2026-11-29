@@ -862,15 +862,20 @@ local function menuLanguage()
 	if not isstring(l) or not l:match("^[%a%-]+$") or #l > 12 then return "en" end
 	return l:lower()
 end
--- The same table for the text the Lua writes for the page (the Home card's
--- sections and rows, a content line, why a server is marked): in the language
--- the page was last told, so the two never differ.
+-- The same table for the text the Lua writes: for the page (the Home card's
+-- sections and rows, a content line, why a server is marked) and for the
+-- pack's own windows. The language is looked at twice a second at most (a
+-- list of servers asks for hundreds of texts in one go).
+local langNow = { v = "en", at = -math.huge }
 local function pageText(s, ...)
-	local t = STRINGS[browse.langSent or "en"]
+	local now = SysTime()
+	if now - langNow.at > 0.5 or now < langNow.at then langNow.v, langNow.at = menuLanguage(), now end
+	local t = STRINGS[langNow.v]
 	local to = istable(t) and t[s] or nil
 	return Home.fill(isstring(to) and to ~= "" and to or s, ...)
 end
 Home.T, Content.T, BrowseLogic.T = pageText, pageText, pageText
+UI.T = pageText   -- the pack's own windows (Meowy settings, its prompts): their fixed texts
 local function stringsJs(lang)
 	local t = STRINGS[lang]
 	return "if (window.MeowyStrings) window.MeowyStrings(" .. Home.encode(lang) .. ", " .. (istable(t) and next(t) ~= nil and Home.encode(t) or "{}") .. ");\n"

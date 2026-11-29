@@ -906,7 +906,8 @@ local function openSettings(startTab)
 	local navY = S(14)
 	local function tab(id, label, badge, tone)
 		local b = vgui.Create("DButton", navPanel)
-		b:SetText(label)
+		local shown = UI.tr(label)
+		b:SetText(shown)
 		b.text, b.badge, b.tabId = label, badge, id
 		b:SetPos(S(12), navY)
 		b:SetSize(nav - S(24), S(38))
@@ -920,7 +921,7 @@ local function openSettings(startTab)
 			elseif t > 0.01 then
 				draw.RoundedBox(S(8), 0, 0, w, h, Color(255, 255, 255, 8 * t))
 			end
-			draw.SimpleText(label, "MeowyPack.Button", S(14), h / 2, on and C.text or UI.mix(C.body, C.text, t), UI.LEFT, UI.CENTER)
+			draw.SimpleText(shown, "MeowyPack.Button", S(14), h / 2, on and C.text or UI.mix(C.body, C.text, t), UI.LEFT, UI.CENTER)
 			if self.badge then
 				surface.SetFont("MeowyPack.Label")
 				local _, ch = surface.GetTextSize("1")

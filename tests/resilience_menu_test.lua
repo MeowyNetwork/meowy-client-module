@@ -494,8 +494,15 @@ local function world(opts)
 	end
 	env.vgui = { Create = function(class) local p = panel(class) w.panels = w.panels or {} w.panels[#w.panels + 1] = p return p end }
 	w.env = env
-	local fn = assert(loadstring(chunkText, "resilience"))
-	if setfenv then setfenv(fn, env) else fn = assert(load(chunkText, "resilience", "t", env)) end
+	-- opts.strings: a made-up language table in place of menu_page.lua's empty one (Lua source).
+	local text = chunkText
+	if opts.strings then
+		local n
+		text, n = text:gsub("local STRINGS = {}", function() return "local STRINGS = " .. opts.strings end)
+		assert(n == 1, "menu_page.lua: local STRINGS = {} not found")
+	end
+	local fn = assert(loadstring(text, "resilience"))
+	if setfenv then setfenv(fn, env) else fn = assert(load(text, "resilience", "t", env)) end
 	fn()
 
 	function w.run(seconds)
@@ -1829,6 +1836,35 @@ do
 	w.cvars.gmod_language = "pt-BR"
 	w.run(2)
 	check("language: a code with a region, lower case", calls[#calls], "pt-br")
+	w = saved
+end
+-- A language with a table: the page is given it, and the pack's own windows read it too.
+do
+	local saved = w
+	local STR = '{ xx = { ["Stay connected through drops"] = "Verbunden bleiben", ["Connection"] = "Verbindung", ["Start-up"] = 5, ["Find servers"] = "Server finden" } }'
+	w = world({ settings = ON, menu = true, convars = PAGE_ON, strings = STR })
+	local told
+	local real = w.env.pnlMainMenu.Call
+	w.env.pnlMainMenu.Call = function(self, js)
+		if js:find("window.MeowyStrings(", 1, true) then told = js end
+		return real(self, js)
+	end
+	w.cvars.gmod_language = "xx"
+	w.run(3)
+	check("strings: the page gets the language's table", told ~= nil and told:find("Server finden", 1, true) ~= nil, true)
+	w.concommands.meowy_settings()
+	local t = find(function(p) return p.meowyToggle == "stay_connected" end)
+	check("strings: a setting's name in the language", t and t.title and t.title.text, "Verbunden bleiben")
+	check("strings: a section label, upper case", find(function(p) return p.text == "VERBINDUNG" end) ~= nil, true)
+	check("strings: English where the table has nothing", find(function(p) return p.text == "MAIN MENU" or p.text == "START-UP" end) ~= nil, true)
+	check("strings: its description too", t and t.desc and t.desc.text:find("Waits through short drops", 1, true) ~= nil, true)
+	-- English when the setting says so, the next time the window opens.
+	w.convars.meowy_menu_english = "1"
+	w.run(2)
+	w.concommands.meowy_settings()
+	t = nil
+	for _, p in ipairs(w.panels) do if p.meowyToggle == "stay_connected" then t = p end end   -- the window just opened
+	check("strings: English when the setting says so", t and t.title and t.title.text, "Stay connected through drops")
 	w = saved
 end
 -- The console's text size: its font is made at the size chosen.

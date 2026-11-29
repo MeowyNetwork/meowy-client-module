@@ -184,8 +184,14 @@ line and Workshop summary (`content_logic.lua`), why a server is marked (`browse
 told). A server's own text (names, evidence) is never a key and never has places filled. Text made in
 Lua changes at its next refresh after a language change, not at once. Parties use it too
 (`party.lua`, `party_logic.lua`): the card's notices ("You joined the party"), a member with no name,
-the Escape menu's line, and the countdown card and banner shown in game. Not through the table yet:
-Meowy settings, the console, and what the console commands print.
+the Escape menu's line, and the countdown card and banner shown in game. The pack's own
+windows (Meowy settings, its prompts) get their fixed texts from the UI kit: `UI.Text`, `Label`,
+`Button`, `Toggle`, `Choice` and `Details` look up what they're given (`UI.tr`, with `UI.T` put there
+by `menu_page.lua`), so a setting's name and description translate with no change where the setting
+is made. Not through the table yet: texts those windows build from parts ("3 backups", a doctor tip
+with a number in it), which stay English until each is made a template; the settings search, which
+matches the English; the console, and what the console commands print. Tests run the menu with a
+made-up table (`world({ strings = ... })` in `tests/resilience_menu_test.lua`).
 
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
 13, 15, 18 or 21; any whole number from 11 to 24 works in the console). It sizes the Meowy console's
