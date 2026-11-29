@@ -1,3 +1,7 @@
+**Coming in the next release:**
+
+- **Hide servers, and save your filters.** In Find servers, **Hide this server** keeps a server out of the Internet list for good (Favourites and History still show it, and "Hidden servers" in the side column brings them back to unhide one). **Save these filters** keeps your filters and regions under a name, so "Evening RP" or "Low ping only" is one click.
+
 **New in 1.9.1:** crashes explained, and a join that never looks frozen.
 
 - **A live status strip on servers with their own loading page.** Their page freezes for most of a join and Windows calls the game "Not Responding", which looks like a crash. A small strip at the top of the window now keeps moving: the stage, the time so far (and the time left on a server you've joined before), and that "Not Responding" is normal there. The server's page stays as it is and clicks go through the strip. Meowy settings, General, turns it off.

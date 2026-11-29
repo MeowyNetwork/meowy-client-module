@@ -56,6 +56,9 @@ local BROWSE_MAX = 30000
 local BROWSE_TABS = { internet = true, favorite = true, history = true, lan = true, friends = true }
 local BROWSE_CATS = { rp = true, pvp = true, pve = true, other = true, none = true }
 local BROWSE_PREFS = "meowy_browser_prefs"
+-- The browser's hide list (a JSON list of addresses) and filter presets (a
+-- JSON list), kept as the page sent them and sent back with the first list.
+local BROWSE_HIDDEN, BROWSE_PRESETS = "meowy_browser_hidden", "meowy_browser_presets"
 -- Rows by number, across lists: { address, tab }. A new list of a tab drops that tab's old rows.
 -- byAddr: this list's row numbers by address; fromIndex: rows the index gave
 -- that Steam hasn't answered for yet; known: what each index row said last;
@@ -154,8 +157,8 @@ local function browseStockQuery(tab)
 	return true
 end
 
-local function browsePrefs()
-	return cookie and isfunction(cookie.GetString) and cookie.GetString(BROWSE_PREFS, "") or ""
+local function browsePrefs(name)
+	return cookie and isfunction(cookie.GetString) and cookie.GetString(name or BROWSE_PREFS, "") or ""
 end
 
 -- Where this list's rows come from, for the page's status line: the index
@@ -192,7 +195,8 @@ local function browseStart(tab)
 	local ok
 	if tab == "internet" or tab == "friends" then ok = browseQuery(1) else ok = browseStockQuery(tab) end
 	browseSource("if (window.MeowyBrowse) window.MeowyBrowse.reset(" .. browse.gen .. ", " .. tostring(ok or browse.index == "waiting") .. ", "
-		.. Home.encode(tab) .. ", " .. Home.encode(browsePrefs()) .. ");\n")
+		.. Home.encode(tab) .. ", " .. Home.encode(browsePrefs())
+		.. ", " .. Home.encode(browsePrefs(BROWSE_HIDDEN)) .. ", " .. Home.encode(browsePrefs(BROWSE_PRESETS)) .. ");\n")
 	log("browse: %s%s", ok and ("listing " .. tab) or "Steam's server list isn't available",
 		browse.index == "waiting" and (idx.fetching and ", asking Meowy's index" or ", from Meowy's index") or "")
 end
@@ -721,6 +725,13 @@ local handlers = {
 	browse_prefs = function(v)
 		if isstring(v) and v:sub(1, 1) == "{" and not v:find("[%c]") and cookie and isfunction(cookie.Set) then cookie.Set(BROWSE_PREFS, v) end
 	end,
+	-- The hide list and the filter presets, the same way: a JSON list each.
+	browse_hidden = function(v)
+		if isstring(v) and v:sub(1, 1) == "[" and not v:find("[%c]") and cookie and isfunction(cookie.Set) then cookie.Set(BROWSE_HIDDEN, v) end
+	end,
+	browse_presets = function(v)
+		if isstring(v) and v:sub(1, 1) == "[" and not v:find("[%c]") and cookie and isfunction(cookie.Set) then cookie.Set(BROWSE_PRESETS, v) end
+	end,
 	join = function(v) MeowyClientPackHomeJoin(tonumber(v)) end,
 	intent = function(v) MeowyClientPackHomeIntent(tonumber(v)) end,
 	-- A home row's "Get ready" (its content line, shell.js).
@@ -737,7 +748,7 @@ local handlers = {
 }
 
 -- Values are short, but for these: a password, an address to find, the browser's settings.
-local LONG_VALUES = { browse_pass = 90, browse_find = 64, browse_prefs = 600 }
+local LONG_VALUES = { browse_pass = 90, browse_find = 64, browse_prefs = 600, browse_hidden = 8000, browse_presets = 2400 }
 
 local function post(kind, value)
 	if not menuPage.ours then return end   -- only while our home shows

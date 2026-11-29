@@ -164,6 +164,7 @@
 	// the address), players, full, password, ping, version and region flags
 	// (each "prefer", "avoid" or neither: with any preferred, only those).
 	function serverShown(s, f) {
+		if (f.hidden && f.hidden[s.address]) return false;
 		if (f.q) {
 			var q = f.q.toLowerCase();
 			if (s.lname.indexOf(q) < 0 && s.lmap.indexOf(q) < 0 && s.address.indexOf(f.q) < 0) return false;
@@ -231,6 +232,8 @@
 	var TAB_NAMES = dict();
 	for (var tn = 0; tn < TABS.length; tn++) TAB_NAMES[TABS[tn][0]] = TABS[tn][1];
 	var DETAIL_W = 340, REFRESH_MS = 10000, SELECT_MS = 250, PREFS_MS = 800, PREFS_MAX = 600, PLAYERS_MAX = 256;
+	// The hide list (addresses, oldest dropped first) and the saved filter presets.
+	var HIDDEN_MAX = 300, HIDDEN_TEXT = 8000, PRESETS_MAX = 8, PRESET_NAME = 24, PRESETS_TEXT = 2400;
 	var INDEX_REFRESH_MS = 60000;   // a newer index while the Internet list from it stays open
 	var TOGGLES = [['notFull', 'Not full'], ['hasPlayers', 'Has players'], ['noPass', 'No password'], ['hideOutdated', 'Not outdated']];
 
@@ -299,6 +302,10 @@
 		+ '#meowy-browser .mb-empty { padding: 20px; font-size: 15px; opacity: 0.75; }'
 		+ '#meowy-browser .mb-flagchip { display: inline-block; font-size: 12px; padding: 3px 7px; margin: 2px 4px 2px 0; border-radius: 10px; background: rgba(255,255,255,0.12); cursor: pointer; text-transform: uppercase; }'
 		+ '#meowy-browser .mb-flagchip img { width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px; }'
+		+ '#meowy-browser .mb-srow.hid { opacity: 0.45; }'
+		+ '#meowy-browser .mb-preset { white-space: nowrap; }'
+		+ '#meowy-browser .mb-px { display: inline-block; padding: 0 7px; font-size: 16px; opacity: 0.55; cursor: pointer; vertical-align: middle; }'
+		+ '#meowy-browser .mb-px:hover { opacity: 1; }'
 		+ '#meowy-browser .mb-flagchip.on { background: rgba(255,255,140,0.38); }'
 		+ '#meowy-browser .mb-flagchip.off { background: rgba(255,90,90,0.3); text-decoration: line-through; }'
 		+ '#meowy-browser .mb-detail { display: none; position: absolute; right: 0; top: 84px; bottom: 0; width: ' + DETAIL_W + 'px; background: rgba(0,0,0,0.55); border-radius: 6px; padding: 12px 14px; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; }'
@@ -351,6 +358,10 @@
 		q: '', sortKey: 'rank', reverse: false, sel: null, view: [], viewFor: null, timer: null, first: -1, last: -1,
 		players: null, playersFor: null, refresh: null, selTimer: null, prefsTimer: null, prefsLoaded: false,
 		passwords: {}, found: [], foundGen: 0, foundDone: true, foundAsked: '',
+		// Servers the player hid from the Internet list (hiddenList: the same, oldest
+		// first), whether they're shown for now, and the saved filter presets
+		// ({ n: name, f: the seven filter values, r: regions }).
+		hidden: dict(), hiddenList: [], showHidden: false, presets: [], presetAsk: false,
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
 	};
 	var ui = {};
@@ -450,6 +461,142 @@
 			for (var k in p.r) if (/^[a-z]{1,20}$/.test(k) && (p.r[k] === 'prefer' || p.r[k] === 'avoid')) st.f.flags[k] = p.r[k];
 		}
 		syncInputs();
+	}
+	// The hide list: servers the player never wants in the Internet list. Only
+	// that list leaves them out (Favourites and History show what they hold),
+	// and "show" in the side column brings them back, dimmed, to unhide one.
+	function hiddenApplies() { return st.tab === 'internet'; }
+	function isHidden(s) { return st.hidden[s.address] === true; }
+	function rebuildHidden() {
+		st.hidden = dict();
+		for (var i = 0; i < st.hiddenList.length; i++) st.hidden[st.hiddenList[i]] = true;
+		if (!st.hiddenList.length) st.showHidden = false;
+	}
+	function saveHidden() {
+		var text = JSON.stringify(st.hiddenList);
+		while (text.length > HIDDEN_TEXT && st.hiddenList.length) { st.hiddenList.shift(); text = JSON.stringify(st.hiddenList); }
+		post('browse_hidden', text);
+	}
+	function setHidden(s, hide) {
+		var at = st.hiddenList.indexOf(s.address);
+		if (at >= 0) st.hiddenList.splice(at, 1);
+		if (hide) {
+			st.hiddenList.push(s.address);
+			while (st.hiddenList.length > HIDDEN_MAX) st.hiddenList.shift();
+		}
+		saveHidden();
+		rebuildHidden();
+		st.viewFor = null;
+		drawSide();
+		if (hide && !st.showHidden && st.sel === s.i) select(null);
+		else { drawRows(true); buildDetail(); }
+	}
+	function loadHidden(text) {
+		var p = null;
+		try { p = JSON.parse(text); } catch (e) { return; }
+		if (!p || typeof p.length !== 'number') return;
+		st.hiddenList = [];
+		for (var i = 0; i < p.length && st.hiddenList.length < HIDDEN_MAX; i++) {
+			if (typeof p[i] === 'string' && /^[0-9a-fA-F.:[\]]{3,64}$/.test(p[i]) && st.hiddenList.indexOf(p[i]) < 0) st.hiddenList.push(p[i]);
+		}
+		rebuildHidden();
+	}
+	// Filter presets: the filters as they are now, under a name; a click puts them back.
+	function filterState() {
+		var f = st.f, flags = dict(), n = 0, keys = [];
+		for (var k in f.flags) if (f.flags[k]) keys.push(k);
+		keys.sort();
+		for (var i = 0; i < keys.length && n < 24; i++) { flags[keys[i]] = f.flags[keys[i]]; n++; }
+		return { f: [f.notFull ? 1 : 0, f.hasPlayers ? 1 : 0, f.noPass ? 1 : 0, f.hideOutdated ? 1 : 0, f.minPlayers, f.maxPlayers, f.maxPing], r: flags };
+	}
+	function presetIsNow(p) {
+		var now = filterState();
+		return JSON.stringify(now.f) === JSON.stringify(p.f) && JSON.stringify(now.r) === JSON.stringify(p.r);
+	}
+	function cleanPreset(p) {
+		if (!p || typeof p !== 'object' || typeof p.n !== 'string' || !p.f || p.f.length !== 7) return null;
+		var name = p.n.replace(/[\x00-\x1f]/g, '').replace(/^\s+|\s+$/g, '').substr(0, PRESET_NAME);
+		if (!name) return null;
+		var out = { n: name, f: [p.f[0] === 1 ? 1 : 0, p.f[1] === 1 ? 1 : 0, p.f[2] === 1 ? 1 : 0, p.f[3] === 1 ? 1 : 0,
+			clampInt(p.f[4], 0, 1000), clampInt(p.f[5], 0, 1000), clampInt(p.f[6], 0, 5000)], r: dict() };
+		var keys = [];
+		if (p.r && typeof p.r === 'object') for (var k in p.r) if (/^[a-z]{1,20}$/.test(k) && (p.r[k] === 'prefer' || p.r[k] === 'avoid')) keys.push(k);
+		keys.sort();
+		for (var i = 0; i < keys.length && i < 24; i++) out.r[keys[i]] = p.r[keys[i]];
+		return out;
+	}
+	function loadPresets(text) {
+		var p = null;
+		try { p = JSON.parse(text); } catch (e) { return; }
+		if (!p || typeof p.length !== 'number') return;
+		st.presets = [];
+		for (var i = 0; i < p.length && st.presets.length < PRESETS_MAX; i++) {
+			var c = cleanPreset(p[i]);
+			if (c) st.presets.push(c);
+		}
+	}
+	function savePresets() {
+		var text = JSON.stringify(st.presets);
+		while (text.length > PRESETS_TEXT && st.presets.length) { st.presets.pop(); text = JSON.stringify(st.presets); }
+		post('browse_presets', text);
+	}
+	function applyPreset(p) {
+		st.f = freshFilters();
+		st.f.notFull = p.f[0] === 1; st.f.hasPlayers = p.f[1] === 1; st.f.noPass = p.f[2] === 1; st.f.hideOutdated = p.f[3] === 1;
+		st.f.minPlayers = p.f[4]; st.f.maxPlayers = p.f[5]; st.f.maxPing = p.f[6];
+		for (var k in p.r) st.f.flags[k] = p.r[k];
+		syncInputs();
+		filtersChanged(true);
+	}
+	function addPreset() {
+		var now = filterState();
+		var c = cleanPreset({ n: ui.presetName.value, f: now.f, r: now.r });
+		if (!c) return;
+		for (var i = st.presets.length - 1; i >= 0; i--) if (st.presets[i].n === c.n) st.presets.splice(i, 1);
+		if (st.presets.length >= PRESETS_MAX) return;
+		st.presets.push(c);
+		st.presetAsk = false;
+		ui.presetName.value = '';
+		savePresets();
+		drawSide();
+	}
+	function drawPresets(side) {
+		var on = filtersOn(), saved = false;
+		if (!st.presets.length && !on) return;
+		side.appendChild(node('div', 'mb-label', 'Presets'));
+		for (var i = 0; i < st.presets.length; i++) {
+			var p = st.presets[i], is = presetIsNow(p), row = node('div', 'mb-preset');
+			if (is) saved = true;
+			var b = button(p.n, is ? 'on' : '', (function (pr) { return function () { applyPreset(pr); }; })(p));
+			b.title = 'Use these filters';
+			row.appendChild(b);
+			var x = node('span', 'mb-px', '\u00d7');
+			x.title = 'Delete this preset';
+			x.onclick = (function (at) { return function () { st.presets.splice(at, 1); savePresets(); drawSide(); }; })(i);
+			row.appendChild(x);
+			side.appendChild(row);
+		}
+		if (!on || saved || st.presets.length >= PRESETS_MAX) return;
+		if (st.presetAsk) {
+			side.appendChild(ui.presetName);
+			var save = node('div');
+			save.appendChild(button('Save', '', addPreset));
+			save.appendChild(button('Cancel', '', function () { st.presetAsk = false; drawSide(); }));
+			side.appendChild(save);
+		} else {
+			var ask = node('div', 'mb-link', 'Save these filters');
+			ask.onclick = function () { st.presetAsk = true; drawSide(); if (ui.presetName.focus) ui.presetName.focus(); };
+			side.appendChild(ask);
+		}
+	}
+	function drawHidden(side) {
+		if (!hiddenApplies() || !st.hiddenList.length) return;
+		side.appendChild(node('div', 'mb-label', 'Hidden servers'));
+		var n = st.hiddenList.length;
+		var link = node('div', 'mb-link mb-hidden', st.showHidden ? 'Showing ' + n + ' hidden \u00b7 leave them out' : n + ' hidden \u00b7 show');
+		link.title = 'Servers you hid stay out of the Internet list. Show them to unhide one.';
+		link.onclick = function () { st.showHidden = !st.showHidden; st.viewFor = null; drawSide(); drawRows(true); };
+		side.appendChild(link);
 	}
 	function filtersOn() {
 		var f = st.f;
@@ -598,6 +745,8 @@
 			reset.onclick = function () { st.f = freshFilters(); syncInputs(); filtersChanged(true); };
 			side.appendChild(reset);
 		}
+		drawPresets(side);
+		drawHidden(side);
 	}
 	// Favourites: a server by its address (with or without the port, as Garry's
 	// Mod's own find), answered by menu_page.lua's pings.
@@ -754,7 +903,8 @@
 	function filters() {
 		var f = st.f;
 		return { q: st.q, notFull: f.notFull, hasPlayers: f.hasPlayers, noPass: f.noPass, hideOutdated: f.hideOutdated,
-			minPlayers: f.minPlayers, maxPlayers: f.maxPlayers, maxPing: f.maxPing, flags: f.flags };
+			minPlayers: f.minPlayers, maxPlayers: f.maxPlayers, maxPing: f.maxPing, flags: f.flags,
+			hidden: hiddenApplies() && !st.showHidden && st.hiddenList.length ? st.hidden : null };
 	}
 	function updateView() {
 		var g = current();
@@ -794,7 +944,8 @@
 		for (var i = first; i < last; i++) ui.rows.appendChild(serverRow(st.view[i], i));
 	}
 	function serverRow(s, index) {
-		var cls = 'mb-srow' + (index % 2 ? ' odd' : '') + (s.players === 0 ? ' empty' : '') + (s.hasmap ? '' : ' nomap') + (st.sel === s.i ? ' sel' : '');
+		var cls = 'mb-srow' + (index % 2 ? ' odd' : '') + (s.players === 0 ? ' empty' : '') + (s.hasmap ? '' : ' nomap') + (st.sel === s.i ? ' sel' : '')
+			+ (hiddenApplies() && isHidden(s) ? ' hid' : '');
 		var el = node('div', cls);
 		var name = node('span', 'mb-c-name');
 		var fav = node('span', 'mb-fav' + (s.fav ? ' on' : ''), s.fav ? '\u2605' : '\u2606');
@@ -928,6 +1079,12 @@
 		var more = node('div');
 		ui.dFav = more.appendChild(button('', '', function () { toggleFav(s); }));
 		more.appendChild(button('Copy address', '', function () { post('browse_copy', s.i); }));
+		if (hiddenApplies()) {
+			var hid = isHidden(s);
+			var hb = button(hid ? 'Unhide' : 'Hide this server', hid ? 'on' : '', function () { setHidden(s, !hid); });
+			hb.title = hid ? 'Back in the Internet list' : 'Never in the Internet list again (Favourites and History still show it); undo under Hidden servers';
+			more.appendChild(hb);
+		}
 		var g = L().gms[s.key];
 		if (g && g.ws) more.appendChild(button('Workshop page', '', function () { post('browse_workshop', g.ws); }));
 		d.appendChild(more);
@@ -1211,6 +1368,15 @@
 		ui.maxPing.style.width = '100px';
 		syncInputs();
 
+		ui.presetName = node('input', 'mb-input');
+		ui.presetName.type = 'text';
+		ui.presetName.maxLength = PRESET_NAME;
+		ui.presetName.placeholder = 'A name, like Evening RP';
+		ui.presetName.onkeydown = function (e) {
+			if (e.keyCode === 13) { addPreset(); e.preventDefault(); }
+			else if (e.keyCode === 27) { st.presetAsk = false; drawSide(); e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
+		};
+
 		ui.pass = node('input', 'mb-input mb-pass');
 		ui.pass.type = 'password';
 		ui.pass.maxLength = 64;
@@ -1249,8 +1415,13 @@
 		}, INDEX_REFRESH_MS);
 	}
 	window.MeowyBrowse = {
-		reset: function (gen, ok, tab, prefs) {
-			if (!st.prefsLoaded && typeof prefs === 'string' && prefs) { loadPrefs(prefs); ui.sideFor = null; }
+		reset: function (gen, ok, tab, prefs, hidden, presets) {
+			if (!st.prefsLoaded) {
+				if (typeof prefs === 'string' && prefs) loadPrefs(prefs);
+				if (typeof hidden === 'string' && hidden) loadHidden(hidden);
+				if (typeof presets === 'string' && presets) loadPresets(presets);
+				ui.sideFor = null;
+			}
 			st.prefsLoaded = true;
 			tab = TAB_NAMES[tab] ? tab : 'internet';
 			var l = newList(gen);

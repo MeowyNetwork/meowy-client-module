@@ -2271,7 +2271,7 @@ w = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })
 w.run(1)
 w.post("browse")
 check("browse: Steam asked for servers with players", table.concat(w.sqArgs or {}, " "), "internet gamedir garrysmod hasplayers 1")
-check("browse: the page reset", (w.browseJS or ""):find('MeowyBrowse.reset(1, true, "internet", "")', 1, true) ~= nil, true)
+check("browse: the page reset", (w.browseJS or ""):find('MeowyBrowse.reset(1, true, "internet", "", "", "")', 1, true) ~= nil, true)
 w.sq = {
 	{ address = "1.2.3.4:27015", name = "A\1 server", map = "rp_x", tags = " gm:darkrp gmws:1 gmc:rp loc:gb ", desc = "DarkRP", players = 12, max = 64, bots = 2, ping = 30, pass = false },
 	{ address = "10.0.0.1:27015", name = "LAN box", map = "gm_l", tags = "", desc = "Sandbox", players = 1, max = 2, bots = 0, ping = 1, pass = false },
@@ -2299,7 +2299,7 @@ w.post("browse_join", "x")
 check("browse: unknown rows join nothing", w.joinServer, 1)
 -- Complete; a new list replaces the old; leaving or a join stops it.
 w.post("browse")
-check("browse: a refresh starts a new list", (w.browseJS or ""):find('MeowyBrowse.reset(2, true, "internet", "")', 1, true) ~= nil, true)
+check("browse: a refresh starts a new list", (w.browseJS or ""):find('MeowyBrowse.reset(2, true, "internet", "", "", "")', 1, true) ~= nil, true)
 w.sqDone = true
 w.browseCalls = {}
 w.run(0.3)
@@ -2366,7 +2366,7 @@ w.env.meowy.ServerTag = function(a) if a == "4.4.4.4:27015" then return "[FAKE -
 w.run(1)
 w.post("browse", "favorite")
 check("lists: Favourites from the game's own query", stockRun and stockRun.Type, "favorite")
-check("lists: the page told which list", (w.browseJS or ""):find('MeowyBrowse.reset(1, true, "favorite", "")', 1, true) ~= nil, true)
+check("lists: the page told which list", (w.browseJS or ""):find('MeowyBrowse.reset(1, true, "favorite", "", "", "")', 1, true) ~= nil, true)
 stockRun.Callback(20, "Fav", "Sandbox", "gm_x", 12, 16, 0, false, 1700000000, "4.4.4.4:27015", "sandbox", "0", false, 20260429, 260917, "de", "other")
 stockRun.Finished()
 w.run(0.3)
@@ -2405,8 +2405,18 @@ check("settings: kept", cookies.meowy_browser_prefs, '{"s":"name"}')
 w.post("browse_prefs", "not json")
 w.post("browse_prefs", "{" .. string.rep("x", 700) .. "}")
 check("settings: only JSON, not too long", cookies.meowy_browser_prefs, '{"s":"name"}')
+-- The hide list and the presets: a JSON list each, kept and sent back with a list.
+w.post("browse_hidden", '["1.2.3.4:27015"]')
+check("hide list: kept", cookies.meowy_browser_hidden, '["1.2.3.4:27015"]')
+w.post("browse_hidden", '{"not":"a list"}')
+w.post("browse_hidden", "[" .. string.rep("1", 8100) .. "]")
+check("hide list: only a list, not too long", cookies.meowy_browser_hidden, '["1.2.3.4:27015"]')
+w.post("browse_presets", '[{"n":"Evening","f":[1,0,0,0,0,0,80],"r":{}}]')
+check("presets: kept", cookies.meowy_browser_presets, '[{"n":"Evening","f":[1,0,0,0,0,0,80],"r":{}}]')
+w.post("browse_presets", "[" .. string.rep("1", 2500) .. "]")
+check("presets: not too long", cookies.meowy_browser_presets, '[{"n":"Evening","f":[1,0,0,0,0,0,80],"r":{}}]')
 w.post("browse", "internet")
-check("settings: sent with the list", (w.browseJS or ""):find('"internet", "{\\x22s\\x22:\\x22name\\x22}");', 1, true) ~= nil, true)
+check("settings: sent with the list", (w.browseJS or ""):find('"internet", "{\\x22s\\x22:\\x22name\\x22}", "[\\x221.2.3.4:27015\\x22]", "[{\\x22n\\x22:\\x22Evening\\x22,', 1, true) ~= nil, true)
 -- Find by address: the usual ports of a host, or the one given.
 local pinged = {}
 w.env.serverlist = { PingServer = function(a, cb) pinged[#pinged + 1] = { a, cb } end, IsServerFavorite = function() return false end }
