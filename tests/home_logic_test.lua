@@ -132,6 +132,19 @@ check("model: no name: the address", m.sections[1].rows[1].name, "8.8.8.8:27015"
 local friends = { srv("2.2.2.2:27015", "Big", 50, 64, 60), srv("9.9.9.9:27015", "Pals", 3, 10, 30) }
 m = H.model({ oursAddress = OURS, ours = srv(OURS, "Meowy", 1, 2, 3), friends = friends, favorite = fav, history = {} }, now)
 check("friends: a section after ours", m.sections[2].title, "Friends are playing on")
+-- The Discord status on another server (opt-in).
+do
+	local a = H.discordActivity({ name = "  Big RP  ", map = "rp_downtown", players = 12, max = 64, since = 1700000000.7 })
+	check("discord: the server's name", a.details, "Big RP")
+	check("discord: map and players", a.state, "rp_downtown" .. DOT .. "12 of 64 players")
+	check("discord: since when", a.start, 1700000000)
+	a = H.discordActivity({ name = "x" })
+	check("discord: no usable name", a.details, "A Garry's Mod server")
+	check("discord: nothing else known", a.state == nil and a.start == nil, true)
+	a = H.discordActivity({ name = "Solo", players = 3, max = 0 })
+	check("discord: no nonsense counts", a.state, nil)
+	check("discord: nothing given", H.discordActivity(nil).details, "A Garry's Mod server")
+end
 -- Who is on which server, on its row.
 check("friends: one name", H.withFriends({ "Dee" }), "with Dee")
 check("friends: two names", H.withFriends({ "Dee", "Al" }), "with Dee and Al")

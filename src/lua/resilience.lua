@@ -150,6 +150,12 @@ local discordSetting = meowy.Setting and meowy.Setting("meowy_discord", "1",
 	"Meowy Client Pack: on Meowy Network, show your job, the player count and how long you've played in your Discord status (0 = off)")
 local function discordOn() return discordSetting == nil or discordSetting:GetBool() end
 local function applyDiscord(on) if meowy.DiscordAllow then meowy.DiscordAllow(on) end end
+-- Discord status on any other server (home.lua sets it: the server's name, map
+-- and player count). Opt-in: off until the player turns it on, and off with
+-- Discord status itself. Protected as well.
+local discordAnywhere = meowy.Setting and meowy.Setting("meowy_discord_anywhere", "0",
+	"Meowy Client Pack: on servers other than Meowy Network, show the server's name, map and player count in your Discord status (1 = on)")
+local function discordAnywhereOn() return discordAnywhere ~= nil and discordAnywhere:GetBool() and discordOn() end
 local function setDiscord(on)
 	-- Through the console: Garry's Mod refuses ConVar:SetBool on these menu convars.
 	RunConsoleCommand("meowy_discord", on and "1" or "0")
@@ -367,6 +373,16 @@ local function openSettings(startTab)
 			dt.meowyToggle = "discord"
 			dt.gapBefore = S(10)
 			blocks[#blocks + 1] = dt
+			if meowy.DiscordAnywhere and discordAnywhere then
+				local da = UI.Toggle(nil, "Discord status on other servers",
+					"On any other public server, Discord shows the server's name, its map, the player count and how long "
+					.. "you've been there. Everyone who can see your Discord activity sees which server you're on. Off "
+					.. "(the default): nothing is shown for other servers. Needs Discord status above to be on.",
+					discordAnywhere:GetBool(), function(on) RunConsoleCommand("meowy_discord_anywhere", on and "1" or "0") end)
+				da.meowyToggle = "discord_anywhere"
+				da.gapBefore = S(10)
+				blocks[#blocks + 1] = da
+			end
 		end
 		heading(blocks, "Loading screen")
 		settingToggle(blocks, "meowy_loadingscreen", "The pack's loading screen on Meowy Network",

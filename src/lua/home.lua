@@ -880,6 +880,7 @@ local function tick()
 	end
 	shown = visible
 	tickEsc(now)
+	if MeowyClientPackDiscordTick then MeowyClientPackDiscordTick(now) end
 end
 
 -- The Escape menu's card ------------------------------------------------------------
@@ -1103,6 +1104,64 @@ function tickEsc(now)
 	local liveText = live.server and live.server.line2 or ""
 	if liveText ~= esc.liveText and (esc.liveText == nil or now - esc.liveAt >= LIVE_EVERY) then sendEscLive(liveText, now) end
 	esc.shown = true
+end
+
+-- Discord status on other servers (opt-in: meowy_discord_anywhere) -----------------
+-- On Meowy Network the server's own Lua sets the status. Anywhere else nothing
+-- is shown unless the player turned this on; then, on a public server, the
+-- pack shows its name, map and player count (asked of the server once a
+-- minute) and how long you've been there, through a neutral Discord
+-- application (meowy.DiscordAnywhere). Cleared on leaving, on Meowy Network
+-- (its own status takes over) and when switched off. No address and no Join
+-- button are ever sent.
+do
+	local d = { sent = nil, askedFor = nil, nextAsk = 0, info = {}, since = nil }
+	function MeowyClientPackDiscordTick(now)
+		if not (meowy.DiscordAnywhere and meowy.ServerNow) then return end
+		local address, connected
+		local playing = IsInGame() and not IsInLoading()
+		if playing then
+			local a, _, _, c = meowy.ServerNow()
+			address, connected = a, c
+		end
+		local on = playing and discordAnywhereOn() and Home.publicAddress(address)
+			and not (meowy.IsOurServer and meowy.IsOurServer(address) == true)
+		if not on then
+			if d.sent then meowy.DiscordAnywhere(nil) end
+			d.sent, d.askedFor = nil, nil
+			return
+		end
+		if address ~= d.askedFor then
+			d.askedFor, d.nextAsk, d.info = address, 0, {}
+			d.since = os.time() - math.max(0, math.floor(tonumber(connected) or 0))
+		end
+		if now >= d.nextAsk and serverlist and serverlist.PingServer then
+			d.nextAsk = now + 60
+			local info = d.info
+			pcall(serverlist.PingServer, address, function(ping, name, desc, map, players, maxplayers, botplayers)
+				if not name or address ~= d.askedFor then return end
+				local s = Home.server(ping, name, desc, map, players, maxplayers, botplayers, false, 0, address)
+				if s then info.name, info.map, info.players, info.max = s.name, s.map, s.players, s.max end
+			end)
+		end
+		local a = Home.discordActivity({ name = d.info.name or meowy.JoiningName, map = d.info.map,
+			players = d.info.players, max = d.info.max, since = d.since })
+		local key = a.details .. "|" .. (a.state or "") .. "|" .. tostring(a.start)
+		if key ~= d.sent then
+			d.sent = key
+			meowy.DiscordAnywhere(a)
+		end
+	end
+	-- meowy_discord_status: whether Discord is reached, and what the pack shows on other servers.
+	if concommand then
+		concommand.Add("meowy_discord_status", function()
+			local state, err = "unavailable", nil
+			if meowy.DiscordStatus then state, err = meowy.DiscordStatus() end
+			MsgN("[Meowy Client Pack] discord: " .. tostring(state) .. (err and (", Discord's last reply: " .. tostring(err):sub(1, 300)) or ""))
+			MsgN("[Meowy Client Pack] discord on other servers: " .. (discordAnywhereOn() and "on" or "off (Meowy settings, Discord)")
+				.. (d.sent and (", showing: " .. d.sent) or ", nothing shown now"))
+		end)
+	end
 end
 
 if concommand then

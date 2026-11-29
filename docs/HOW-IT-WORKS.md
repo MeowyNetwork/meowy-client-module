@@ -206,6 +206,13 @@ on Meowy Network's servers.
   once, and nothing the server asks for reaches Discord until it's back on (then the server's latest
   status shows again). Servers can't turn it back on (see *Settings*). Without "Start with the game" the
   pack reads the saved setting when you join. Discord's own activity setting turns it off too, for every game.
+  - **On other servers: off unless you turn it on.** Meowy settings → **Discord status on other servers**
+    (`meowy_discord_anywhere 1`, protected like the other one). Then, on any other public server, the
+    pack itself (no server's Lua) shows the server's name, its map, the player count (asked of the
+    server once a minute) and how long you've been there, through a neutral Discord application, so it
+    never says "Meowy Network" on someone else's server. No address and no Join button are sent. It's
+    cleared when you leave, on LAN and listen servers, and with Discord status off. It needs "Start
+    with the game" (the menu sets it).
   Leaving a server (or switching it off) waits at most about a second for that thread, even when the
   Discord app hangs and stops reading: a write stuck on its pipe is cancelled, and a thread that still
   doesn't stop is left to finish on its own.

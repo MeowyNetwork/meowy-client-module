@@ -408,6 +408,47 @@ namespace
 		return 0;
 	}
 
+	// Menu only: meowy.DiscordAnywhere(tbl | nil), the pack's own status on
+	// servers other than Meowy Network (opt-in: meowy_discord_anywhere, home.lua).
+	// A table (DiscordSetActivity's fields) shows it through a neutral Discord
+	// application, so the status never says "Meowy Network" on someone else's
+	// server; nil clears it and disconnects from Discord. The player's Discord switch (DiscordAllow) still
+	// rules: off, nothing reaches Discord. The client realm has no such
+	// function, so no server can set a status this way.
+	constexpr const char* kDiscordAnywhereApp = "1576404347179503686";
+	int DiscordAnywhere(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		if (LUA->IsType(1, Type::Table))
+		{
+			discord::Start(kDiscordAnywhereApp);
+			discord::SetActivity(BuildActivity(LUA));
+		}
+		else
+		{
+			// Cleared and disconnected: no server's client realm is there to
+			// stop the worker on these servers (ClientClose does it on ours),
+			// and the next status, here or Meowy Network's own, starts it again.
+			discord::Shutdown();
+		}
+		return 0;
+	}
+
+	// Menu only: meowy.DiscordStatus() -> state ("unsupported" | "stopped" |
+	// "connecting" | "ready"), Discord's last error reply (raw JSON) or nil.
+	// For meowy_discord_status.
+	int DiscordStatus(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		LUA->PushString(discord::State());
+		const std::string err = discord::LastError();
+		if (err.empty())
+			LUA->PushNil();
+		else
+			LUA->PushString(err.c_str(), static_cast<unsigned int>(err.size()));
+		return 2;
+	}
+
 	int DiscordLastError(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
@@ -4441,6 +4482,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	LUA->SetField(-2, "REALM");
 	SetFunction(LUA, "PolicyState", Guarded<PolicyState>);
 	SetFunction(LUA, "DiscordAllow", Guarded<DiscordAllow>);
+	SetFunction(LUA, "DiscordAnywhere", Guarded<DiscordAnywhere>);
+	SetFunction(LUA, "DiscordStatus", Guarded<DiscordStatus>);
 	SetFunction(LUA, "UpdaterStart", Guarded<UpdaterStart>);
 	SetFunction(LUA, "UpdaterState", Guarded<UpdaterState>);
 	SetFunction(LUA, "UpdaterReady", Guarded<UpdaterReady>);

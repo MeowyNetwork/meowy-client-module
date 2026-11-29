@@ -62,6 +62,7 @@ local PROTECTED = {
 	meowy_party = number,
 	meowy_serverlist_reports = number,
 	meowy_discord = number,
+	meowy_discord_anywhere = number,
 	meowy_honest_serverlist = number,
 	meowy_server_index = number,
 	meowy_menu = number,
