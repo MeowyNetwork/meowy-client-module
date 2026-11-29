@@ -29,7 +29,10 @@
 //    too: no system call. Never from a link, a folder it couldn't read, or one
 //    not checked this join. A write drops every folder above the one it writes
 //    in, so a folder a write just made is never answered "absent" this way.
-//  - Otherwise it's listed. A folder that isn't there costs that one call. A
+//  - Otherwise it's listed. A folder that isn't there costs that one call,
+//    and then up to three folders above it are made known (listed top down,
+//    only ones that exist, stopping where the next name is missing), so the
+//    next missing folder beside it is answered by the rule above. A
 //    folder it can't read (access denied, say) is kept as "can't tell" for the
 //    rest of the join: one failed listing per join, not one per open.
 //

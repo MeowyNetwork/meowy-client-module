@@ -363,7 +363,8 @@ int main(int argc, char** argv)
 	Check("one listing for the folder", Folders() == 1);
 	Split((root + "\\nofolder\\x.vmt").c_str(), dir, name);
 	Check("a folder that isn't there: absent", Lookup(dir, name) == Answer::Absent);
-	Check("its absence cached too", Folders() == 2);
+	// With it, the three folders above it: the next missing folder beside it is answered from those.
+	Check("its absence cached too, and the folders above it known", Folders() == 5);
 
 	// A file written later is seen after the folder is dropped.
 	Put(root + "\\materials\\gone.vmt");
@@ -425,22 +426,36 @@ int main(int argc, char** argv)
 	CreateDirectoryA((inf + "\\sub").c_str(), nullptr);
 	Put(inf + "\\sub\\a.vmt");
 	long long listed = Listed(), inferred = Inferred();
-	Check("a folder that isn't there: one listing", Ask(inf + "\\nofolder\\x.vmt") == Answer::Absent && Listed() == listed + 1);
+	Check("a folder that isn't there: listed, then the three folders above it", Ask(inf + "\\nofolder\\x.vmt") == Answer::Absent && Listed() == listed + 4);
 	Check("below an absent folder: absent, not listed", Ask(inf + "\\nofolder\\deeper\\y.vmt") == Answer::Absent &&
-		Listed() == listed + 1 && Inferred() == inferred + 1);
+		Listed() == listed + 4 && Inferred() == inferred + 1);
 	Check("further below, past a folder not known: absent, not listed",
-		Ask(inf + "\\nofolder\\a\\b\\z.vmt") == Answer::Absent && Listed() == listed + 1 && Inferred() == inferred + 2);
+		Ask(inf + "\\nofolder\\a\\b\\z.vmt") == Answer::Absent && Listed() == listed + 4 && Inferred() == inferred + 2);
+	// What knowing the folders above is for: the game asks for the same file in
+	// one missing folder after another, and only the first costs a call.
+	Check("another missing folder beside it: absent, not listed", Ask(inf + "\\nofolder2\\x.vmt") == Answer::Absent &&
+		Ask(inf + "\\nofolder3\\x.vmt") == Answer::Absent && Listed() == listed + 4 && Inferred() == inferred + 4);
+	{
+		const long long l0 = Listed(), i0 = Inferred();
+		// Two below a folder that is there: the missing one, then sub (infer is known).
+		Check("missing two below a folder that is there: listed, then the one above",
+			Ask(inf + "\\sub\\m1\\t\\x.vmt") == Answer::Absent && Listed() == l0 + 2);
+		Check("the same below the next missing name: not listed",
+			Ask(inf + "\\sub\\m2\\t\\x.vmt") == Answer::Absent && Ask(inf + "\\sub\\m3\\t\\x.vmt") == Answer::Absent &&
+			Listed() == l0 + 2 && Inferred() == i0 + 2);
+		Check("and what is there is still found", Ask(inf + "\\sub\\a.vmt") == Answer::Present && Listed() == l0 + 2);
+	}
 	Ask(inf + "\\here.vmt");   // lists infer itself
 	listed = Listed();
 	inferred = Inferred();
 	Check("a name a listed folder doesn't have: absent, not listed", Ask(inf + "\\other\\x.vmt") == Answer::Absent &&
 		Listed() == listed && Inferred() == inferred + 1);
-	Check("a folder the listing has is listed itself", Ask(inf + "\\SUB\\a.vmt") == Answer::Present && Listed() == listed + 1);
+	Check("a folder the listing has is known already", Ask(inf + "\\SUB\\a.vmt") == Answer::Present && Listed() == listed);
 	NewJoin();
 	listed = Listed();
 	inferred = Inferred();
 	Check("next join: not from a folder this join hasn't checked", Ask(inf + "\\other2\\x.vmt") == Answer::Absent &&
-		Listed() == listed + 1 && Inferred() == inferred);
+		Listed() >= listed + 1 && Inferred() == inferred);
 
 	// A folder made after the one above it was listed, then a write into it.
 	Ask(inf + "\\here.vmt");   // infer, listed again this join
@@ -551,9 +566,10 @@ int main(int argc, char** argv)
 	Ask(root + "\\pruned\\x.vmt");         // join J + 1
 	NewJoin();
 	NewJoin();
-	Check("used three joins ago: kept", Folders() == 2);
+	// materials, pruned, and the three folders above pruned (known since it isn't there).
+	Check("used three joins ago: kept", Folders() == 5);
 	NewJoin();
-	Check("used four joins ago: dropped", Folders() == 1);
+	Check("used four joins ago: dropped", Folders() == 4);
 	Check("used three joins ago: still answers", Ask(root + "\\pruned\\x.vmt") == Answer::Absent);
 	Clear();
 

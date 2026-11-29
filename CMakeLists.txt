@@ -226,6 +226,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(console_capture_smoke)            # the console capture's lines
 	meowy_smoke(content_advert_smoke)             # the meowy_content rule in A2S_RULES [a.b.c.d:port to ask for real]
 	meowy_smoke(discord_switch_smoke)             # the player's Discord status switch
+	meowy_smoke(file_probes_bench MANUAL)           # file_probes_bench <scratch folder>: what one answered check costs
 	meowy_smoke(file_probes_smoke SCRATCH)          # the game's file checks answered from folder listings
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
 	meowy_smoke(fs_cache_smoke SCRATCH)           # the missing-file cache's rules against real folders

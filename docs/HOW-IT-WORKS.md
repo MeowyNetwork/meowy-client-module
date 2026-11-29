@@ -482,7 +482,12 @@ on Meowy Network's servers.
     folder above it, and a list kept from an earlier join is used again only if the folder hasn't
     changed since. Lists no join used in the last three are dropped.
   - A folder whose parent was already read this join, and doesn't have it, is answered "not there"
-    without asking Windows at all; any other folder that isn't there costs one call. A folder it
+    without asking Windows at all; any other folder that isn't there costs one call. After that
+    call the pack also reads up to three folders above the missing one (only ones that exist, top
+    down, stopping where the next name is missing), so the next missing folder beside it is answered
+    without a call. The game asks for one texture in a dozen search folders, each time in a model
+    folder that search folder doesn't have: 2,280 such folders cost 333 ms in a benchmark of that
+    shape before this and 61 ms after (45,600 checks, `file_probes_bench`). A folder it
     can't read is asked about once per join, and a list read while the game was writing a file is
     not kept. An answer for a folder it already knows costs no memory allocation.
   - If the pack itself runs out of memory while reading a folder (32-bit, mostly), nothing reaches
