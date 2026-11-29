@@ -913,6 +913,8 @@ on Meowy Network's servers.
   destroyed, you complete a contract, or you become wanted, so you can jump straight to the moment
   and clip it in Steam. While the pack's loading screen is up, the join shows as loading on the
   timeline.
+  - **On any server**, the bar is coloured by what you're doing: the main menu, a join (loading) and
+    playing. A recording's "Playing" parts are then the ones spent in a game, whichever server it was.
   - It uses Steam's own Timeline API from the Steam files Garry's Mod already loads; the pack adds
     no Steam files and nothing leaves your PC. Without recording on, Steam just ignores the markers.
   - The marker titles ("Arrested", "Contract complete") and icons are the pack's own. The server only

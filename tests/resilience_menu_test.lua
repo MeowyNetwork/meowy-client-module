@@ -91,6 +91,8 @@ local function world(opts)
 		DiscordAllow = function(on) w.discordCalls = w.discordCalls or {} w.discordCalls[#w.discordCalls + 1] = on w.discord = on end,
 		-- The pack's own status on other servers: each call kept (false for a clear).
 		DiscordAnywhere = function(a) w.anywhere = w.anywhere or {} w.anywhere[#w.anywhere + 1] = a or false end,
+		-- Steam's timeline mode: each change kept.
+		TimelineMode = function(m) w.timeline = w.timeline or {} w.timeline[#w.timeline + 1] = m return true end,
 		ResilienceSession = function(on, name) w.session = on w.sessionName = name w.marks = (w.marks or 0) + 1 end,
 		ResilienceCrashedSession = function() return w.crashed, w.crashedName end,
 		-- Continue: native keeps the engine's address (w.otherAddress on another server).
@@ -1765,6 +1767,21 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Steam's recording timeline: the menu, a join and playing, told once each.
+do
+	local ww = world({ settings = ON, menu = true })
+	ww.run(2)
+	check("timeline: the main menu", table.concat(ww.timeline or {}, ","), "menus")
+	ww.state, ww.otherNow, ww.inGame, ww.loading = "other", "9.9.9.9:27015", false, true
+	ww.run(2)
+	check("timeline: a join is loading", table.concat(ww.timeline, ","), "menus,loading")
+	ww.inGame, ww.loading = true, false
+	ww.run(3)
+	check("timeline: then playing, on any server, said once", table.concat(ww.timeline, ","), "menus,loading,playing")
+	ww.state, ww.inGame = "none", false
+	ww.run(2)
+	check("timeline: back at the menu", table.concat(ww.timeline, ","), "menus,loading,playing,menus")
+end
 -- Discord status on other servers: nothing unless the player turned it on.
 do
 	local function other(convars)
