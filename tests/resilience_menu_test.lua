@@ -1841,7 +1841,10 @@ end
 -- A language with a table: the page is given it, and the pack's own windows read it too.
 do
 	local saved = w
-	local STR = '{ xx = { ["Stay connected through drops"] = "Verbunden bleiben", ["Connection"] = "Verbindung", ["Start-up"] = 5, ["Find servers"] = "Server finden" } }'
+	local STR = '{ xx = { ["Stay connected through drops"] = "Verbunden bleiben", ["Connection"] = "Verbindung", ["Start-up"] = 5, ["Find servers"] = "Server finden",'
+		.. ' ["Your settings already match {0}. Nothing to change."] = "Schon {0}.", ["{0} would change {1} settings"] = "{0}: {1} anders",'
+		.. ' ["{0} would change 1 setting"] = "{0}: 1 anders", ["Apply {0}"] = "{0} nehmen", ["Low"] = "Niedrig", ["Medium"] = "Mittel", ["High"] = "Hoch",'
+		.. ' ["No setting or bind matches \\"{0}\\"."] = "Nichts zu {0}." } }'
 	w = world({ settings = ON, menu = true, convars = PAGE_ON, strings = STR })
 	local told
 	local real = w.env.pnlMainMenu.Call
@@ -1858,6 +1861,14 @@ do
 	check("strings: a section label, upper case", find(function(p) return p.text == "VERBINDUNG" end) ~= nil, true)
 	check("strings: English where the table has nothing", find(function(p) return p.text == "MAIN MENU" or p.text == "START-UP" end) ~= nil, true)
 	check("strings: its description too", t and t.desc and t.desc.text:find("Waits through short drops", 1, true) ~= nil, true)
+	-- Texts built from parts are templates: the Video tab's lines, with the preset's name translated too.
+	local vt = find(function(p) return p.tabId == "video" end)
+	if vt and vt.DoClick then vt:DoClick() end
+	local lines = {}
+	for _, p in ipairs(w.panels) do if not p.removed and type(p.text) == "string" then lines[#lines + 1] = p.text end end
+	local all = table.concat(lines, "|")
+	check("strings: a line built from parts, in the language", all:find("Schon ", 1, true) ~= nil or all:find(" ANDERS", 1, true) ~= nil, true)
+	check("strings: no English left in it", all:find("would change", 1, true) == nil and all:find("already match", 1, true) == nil, true)
 	-- English when the setting says so, the next time the window opens.
 	w.convars.meowy_menu_english = "1"
 	w.run(2)

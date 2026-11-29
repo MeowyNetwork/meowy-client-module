@@ -193,6 +193,12 @@ local settingsSections = {}
 -- Settings guard undoes it. Then each setting goes through the console, and
 -- the game saves again. done(ok, text) says how it went.
 local videoJob
+-- A text of the pack's windows in the menu's language, its places filled
+-- (UI.T is menu_page.lua's lookup; without it, the English).
+local function T(s, ...)
+	if UI.T then return UI.T(s, ...) end
+	return Logic.fill(s, ...)
+end
 local function videoApply(preset, done)
 	if videoJob then return end
 	videoJob = { preset = preset, done = done, step = 1, at = 0 }
@@ -214,16 +220,16 @@ hook.Add("Think", "MeowyClientPack.VideoPreset", function()
 	if meowy.ConfigBackup then
 		local ok, what = meowy.ConfigBackup()
 		if ok == false then
-			return finish(false, "Your settings now couldn't be copied first (" .. tostring(what) .. "), so nothing was changed.")
+			return finish(false, T("Your settings now couldn't be copied first ({0}), so nothing was changed.", tostring(what)))
 		end
 	end
 	local changes = Logic.videoChanges(job.preset, function(name) return GetConVarString(name) end) or {}
 	for _, c in ipairs(changes) do meowy.ConsoleRun(c.cvar .. " " .. c.value) end
 	meowy.ConsoleRun("host_writeconfig")
 	MsgN(string.format("[Meowy Client Pack] video preset: %s, %d settings changed", tostring(job.preset), #changes))
-	finish(true, (Logic.VIDEO_NAMES[job.preset] or "The preset") .. " applied: "
-		.. (#changes == 1 and "1 setting changed." or #changes .. " settings changed.")
-		.. " The settings you had are the newest copy under Settings guard on General.")
+	finish(true, T("{0} applied: {1}", T(Logic.VIDEO_NAMES[job.preset] or "The preset"),
+		#changes == 1 and T("1 setting changed.") or T("{0} settings changed.", #changes))
+		.. " " .. T("The settings you had are the newest copy under Settings guard on General."))
 end)
 
 -- The settings window: a left tab list (General, Privacy, Performance, PC
@@ -514,9 +520,10 @@ local function openSettings(startTab)
 					else
 						-- Through the console, as every switch here: the pack's own change.
 						for _, c in ipairs(changes) do RunConsoleCommand(c[1], c[2]) end
-						transfer.note = (#changes == 0 and "Nothing to change: these are your settings already."
-							or (#changes == 1 and "1 setting changed." or #changes .. " settings changed."))
-							.. (skipped > 0 and (" " .. skipped .. (skipped == 1 and " line wasn't a setting of this version." or " lines weren't settings of this version.")) or "")
+						transfer.note = (#changes == 0 and T("Nothing to change: these are your settings already.")
+							or (#changes == 1 and T("1 setting changed.") or T("{0} settings changed.", #changes)))
+							.. (skipped > 0 and (" " .. (skipped == 1 and T("1 line wasn't a setting of this version.")
+								or T("{0} lines weren't settings of this version.", skipped))) or "")
 						transfer.pasting = false
 					end
 					-- Now for what it says, and again on the next frame (navPanel.Think):
@@ -597,7 +604,7 @@ local function openSettings(startTab)
 		blocks[#blocks + 1] = intro
 		local options = {}
 		for _, p in ipairs(Logic.VIDEO_PRESETS) do options[#options + 1] = { Logic.VIDEO_NAMES[p], p } end
-		local choice = UI.Choice(nil, "Preset", now and ("Your settings match " .. Logic.VIDEO_NAMES[now] .. " now.")
+		local choice = UI.Choice(nil, "Preset", now and T("Your settings match {0} now.", T(Logic.VIDEO_NAMES[now]))
 			or "Your settings don't match a preset exactly: they're your own.",
 			options, video.pick, function(v)
 				video.pick, video.note = v, nil
@@ -607,18 +614,18 @@ local function openSettings(startTab)
 		choice.gapBefore = S(10)
 		blocks[#blocks + 1] = choice
 		local changes = Logic.videoChanges(video.pick, read) or {}
-		local name = Logic.VIDEO_NAMES[video.pick] or "It"
+		local name = T(Logic.VIDEO_NAMES[video.pick] or "It")
 		if #changes == 0 then
-			local same = UI.Text(nil, "Your settings already match " .. name .. ". Nothing to change.", "MeowyPack.Body", C.body)
+			local same = UI.Text(nil, T("Your settings already match {0}. Nothing to change.", name), "MeowyPack.Body", C.body)
 			same.gapBefore = S(14)
 			same.meowyVideo = "same"
 			blocks[#blocks + 1] = same
 		else
-			local label = UI.Label(nil, name .. " would change " .. (#changes == 1 and "1 setting" or #changes .. " settings"))
+			local label = UI.Label(nil, #changes == 1 and T("{0} would change 1 setting", name) or T("{0} would change {1} settings", name, #changes))
 			label.gapBefore = S(22)
 			blocks[#blocks + 1] = label
 			local rows = {}
-			for _, c in ipairs(changes) do rows[#rows + 1] = { c.label, c.from .. "  to  " .. c.to } end
+			for _, c in ipairs(changes) do rows[#rows + 1] = { c.label, T("{0}  to  {1}", c.from, c.to) } end
 			local details = UI.Details(nil, rows)
 			details.gapBefore = S(10)
 			details.meowyVideo = "changes"
@@ -629,12 +636,12 @@ local function openSettings(startTab)
 				wait.meowyVideo = "wait"
 				blocks[#blocks + 1] = wait
 			elseif video.busy then
-				local busy = UI.Text(nil, "Applying" .. "\226\128\166", "MeowyPack.Small", C.body)
+				local busy = UI.Text(nil, T("Applying\226\128\166"), "MeowyPack.Small", C.body)
 				busy.gapBefore = S(14)
 				blocks[#blocks + 1] = busy
 			else
 				local pick = video.pick
-				local apply = UI.Button(nil, "Apply " .. name, "primary", function()
+				local apply = UI.Button(nil, T("Apply {0}", name), "primary", function()
 					video.busy, video.note = true, nil
 					videoApply(pick, function(_, text)
 						video.busy, video.note = false, text
@@ -673,8 +680,9 @@ local function openSettings(startTab)
 			blocks[#blocks + 1] = UI.Text(nil, "This build of the game doesn't let the menu read binds.", "MeowyPack.Body", C.body)
 			return blocks
 		end
-		local intro = UI.Text(nil, (#binds == 1 and "1 key or button has" or #binds .. " keys and buttons have") .. " something bound. This is a list to look things up in: "
-			.. "change a bind in Options, Keyboard, or with bind in the console. The search box above finds binds too.", "MeowyPack.Small", C.dim)
+		local intro = UI.Text(nil, (#binds == 1 and T("1 key or button has something bound.") or T("{0} keys and buttons have something bound.", #binds))
+			.. " " .. T("This is a list to look things up in: change a bind in Options, Keyboard, or with bind in the console. The search box above finds binds too."),
+			"MeowyPack.Small", C.dim)
 		intro.gapBefore = S(10)
 		intro.meowyBinds = "intro"
 		blocks[#blocks + 1] = intro
@@ -871,7 +879,7 @@ local function openSettings(startTab)
 			out[#out + 1] = details
 		end
 		if #out == 0 then
-			out[1] = UI.Text(nil, "No setting or bind matches \"" .. query .. "\".", "MeowyPack.Body", C.body)
+			out[1] = UI.Text(nil, T("No setting or bind matches \"{0}\".", query), "MeowyPack.Body", C.body)
 			out[1].meowySearchEmpty = true
 		end
 		return out
@@ -887,7 +895,7 @@ local function openSettings(startTab)
 	search:SetCursorColor(C.text)
 	search.Paint = function(self, w, h)
 		UI.box(S(8), 0, 0, w, h, C.surface, self:HasFocus() and C.accent or C.border)
-		if (self:GetValue() or "") == "" then draw.SimpleText("Search settings", "MeowyPack.Body", S(10), h / 2, C.dim, UI.LEFT, UI.CENTER) end
+		if (self:GetValue() or "") == "" then draw.SimpleText(T("Search settings"), "MeowyPack.Body", S(10), h / 2, C.dim, UI.LEFT, UI.CENTER) end
 		self:DrawTextEntryText(C.text, C.accentSoft or C.accent, C.text)
 		return true
 	end

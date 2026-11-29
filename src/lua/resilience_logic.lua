@@ -274,6 +274,13 @@ end
 
 -- How long ago, for the entry's second line. nil for a time ahead of now (the
 -- clock was moved) or not a number.
+-- A text with its places filled: "{0} of {1}" and what follows it. What is
+-- filled in is never read for places itself.
+function M.fill(s, ...)
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
+
 -- T (optional): the page's text lookup (home_logic.lua's M.T), for the menu page.
 function M.ago(seconds, T)
 	if type(seconds) ~= "number" or seconds ~= seconds or seconds < 0 then return nil end
