@@ -153,6 +153,12 @@ Its other tab is the PC doctor.
 page becomes every switch and choice from General, Privacy and Performance whose title or description
 has all of them, under its tab's name. Picking a tab or emptying the box ends the search.
 
+**Copies of your settings and binds.** Under "Settings guard" on General, the five newest copies of
+`config.cfg` (one is kept per start, when it changed; ten in all) are listed with the time each was
+made and a **Put back** button. It asks first, copies the settings and binds you have now, and then
+puts that copy back, the same as `meowy_settings_restore` in the console. Only at the main menu: on a
+server it says to leave first. `meowy_settings_backups` lists all ten.
+
 **Your settings as text.** At the bottom of General, **Copy all settings** puts every pack setting on
 the clipboard as plain `name=value` lines under a `meowy-settings 1` header, to keep in a file or move
 to another PC. **Paste settings** opens a box to paste such a copy into; **Use these settings** applies

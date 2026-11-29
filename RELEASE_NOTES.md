@@ -5,6 +5,7 @@
 - **See how busy a server gets.** A server's details in Find servers now chart its players over the last two days, hour by hour, and say when it's busiest.
 - **Search your settings.** Meowy settings has a search box: type "discord" or "loading" and see every setting about it, whichever tab it lives on.
 - **Take your settings with you.** Copy all pack settings as text and paste them back on another PC or after a reinstall.
+- **Put your settings and binds back with a click.** The copies the pack keeps of your game settings are now listed in Meowy settings, each with a Put back button. Until now that needed a console command.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 

@@ -3863,6 +3863,53 @@ w.run(1)
 w.state, w.loading = "none", false
 w.run(5)
 check("settings guard: a join cut short still names the server", promptTitle(w), "1 setting changed while you were on Bar RP")
+-- The copies in Meowy settings: the newest few, each with Put back, asked first.
+do
+	local saved = w
+	w = world({ settings = ON, menu = true })
+	w.backupList = {}
+	for i = 1, 7 do w.backupList[i] = { name = ("config-2026110%d-120000.cfg"):format(8 - i), when = ("2026-11-0%d 12:00:00"):format(8 - i), size = 100 } end
+	w.run(3)
+	w.concommands.meowy_settings()
+	local rows = {}
+	for _, p in ipairs(w.panels) do if p.meowyBackup and not p.removed then rows[#rows + 1] = p end end
+	check("backups list: the five newest", #rows, 5)
+	check("backups list: the newest first, and marked", rows[1].text.text, "2026-11-07 12:00:00  (the newest)")
+	check("backups list: the fifth", rows[5].text.text .. " " .. rows[5].meowyBackup, "2026-11-03 12:00:00 config-20261103-120000.cfg")
+	check("backups list: the older ones are a line, not rows", find(function(p)
+		return type(p.text) == "string" and p.text:find("2 older copies", 1, true) ~= nil end) ~= nil, true)
+	rows[5].button.DoClick()
+	w.run(1)
+	check("backups list: a click asks first", w.restored, nil)
+	check("backups list: for that copy", find(function(p)
+		return type(p.text) == "string" and p.text:find("Put back your settings from 2026-11-03 12:00:00?", 1, true) ~= nil end) ~= nil, true)
+	w.click("Put back")
+	w.run(1)
+	check("backups list: then that copy goes back", w.restored, "config-20261103-120000.cfg")
+
+	-- On a server: no put-back, it says to leave first.
+	w = world({ settings = ON, menu = true })
+	w.backupList = { { name = "config-20261107-120000.cfg", when = "2026-11-07 12:00:00", size = 100 } }
+	w.run(3)
+	w.concommands.meowy_settings()
+	w.inGame = true
+	local one
+	for _, p in ipairs(w.panels) do if p.meowyBackup and not p.removed then one = p end end
+	one.button.DoClick()
+	w.run(1)
+	check("backups list: on a server, it says to leave first", find(function(p)
+		return type(p.text) == "string" and p.text == "Leave the server first" end) ~= nil, true)
+	check("backups list: and nothing goes back", w.restored, nil)
+
+	-- None yet.
+	w = world({ settings = ON, menu = true })
+	w.backupList = {}
+	w.run(3)
+	w.concommands.meowy_settings()
+	local head = find(function(p) return p.meowyBackups == "head" end)
+	check("backups list: none yet, said so", head ~= nil and head.text:find("No copies of your settings and binds yet", 1, true) ~= nil, true)
+	w = saved
+end
 -- The copies' commands. A copy goes back only at the main menu, and only after
 -- a prompt the player answers there: a server's Lua can run the command too.
 w = world({ settings = ON, menu = true })

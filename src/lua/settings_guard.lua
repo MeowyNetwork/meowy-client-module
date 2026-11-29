@@ -308,11 +308,14 @@ hook.Add("Think", "MeowyClientPack.SettingsGuard", function()
 	end
 end)
 
--- Meowy settings: the switch, and the servers always put back, each with Remove.
-local function serverRow(address, onRemove)
+-- Meowy settings: the switch, the servers always put back (each with Remove),
+-- and the copies of config.cfg (each with Put back).
+local askRestore   -- the "Put back your settings from ...?" prompt (below, with the commands)
+local BACKUPS_SHOWN = 5
+local function serverRow(address, onRemove, buttonText)
 	local p = vgui.Create("DPanel")
 	p.text = UI.Text(p, address, "MeowyPack.Body", UI.C.text)
-	p.button = UI.Button(p, "Remove", "secondary", function() onRemove(p) end)
+	p.button = UI.Button(p, buttonText or "Remove", "secondary", function() onRemove(p) end)
 	function p:Fit(width)
 		local th = self.text:Fit(width - self.button.w - UI.S(12))
 		self.h = math.max(th, self.button.h)
@@ -347,6 +350,29 @@ if settingsSections then
 				log("settings guard: %s's changes are asked about again", address)
 				if refresh then refresh() end
 			end)
+		end
+		-- The copies of your settings and binds (config.cfg as it was at a start).
+		local copies = meowy.ConfigBackups and meowy.ConfigBackups() or {}
+		local head = UI.Text(nil, #copies == 0 and "No copies of your settings and binds yet. One is made at each start, when they changed."
+			or "Copies of your settings and binds, as they were at a start. Putting one back copies the ones you have now first.",
+			"MeowyPack.Small", UI.C.dim)
+		head.gapBefore = UI.S(18)
+		head.meowyBackups = "head"
+		blocks[#blocks + 1] = head
+		for i = 1, math.min(#copies, BACKUPS_SHOWN) do
+			local b = copies[i]
+			local row = serverRow(tostring(b.when) .. (i == 1 and "  (the newest)" or ""), function()
+				if askRestore then askRestore(b) end
+			end, "Put back")
+			row.meowyBackup = b.name
+			row.gapBefore = UI.S(8)
+			blocks[#blocks + 1] = row
+		end
+		if #copies > BACKUPS_SHOWN then
+			local more = UI.Text(nil, (#copies - BACKUPS_SHOWN) .. " older " .. (#copies - BACKUPS_SHOWN == 1 and "copy" or "copies")
+				.. ": meowy_settings_backups in the console lists them all.", "MeowyPack.Small", UI.C.dim)
+			more.gapBefore = UI.S(8)
+			blocks[#blocks + 1] = more
 		end
 		return blocks
 	end
@@ -424,6 +450,34 @@ local function restore(b)
 	restoring = { b = b, at = SysTime() + 0.5 }
 end
 
+-- The question before a copy goes back (the console command and Meowy settings'
+-- Put back buttons). Only at the main menu: on a server, it says so instead.
+function askRestore(b)
+	if not atMenu() then
+		UI.Prompt({
+			width = 520,
+			icon = { "alert", "amber" },
+			title = "Leave the server first",
+			body = "Your settings and binds can only be put back at the main menu.",
+			closable = true,
+			buttons = { { "OK", "primary" } },
+		})
+		return
+	end
+	UI.Prompt({
+		width = 560,
+		icon = { "alert", "amber" },
+		title = "Put back your settings from " .. tostring(b.when) .. "?",
+		body = "Your binds and settings go back to how they were then. The ones you have now are copied first, "
+			.. "so they're the newest copy in this list afterwards.",
+		closable = true,
+		buttons = {
+			{ "Cancel", "ghost" },
+			{ "Put back", "primary", function() if atMenu() then restore(b) end end },
+		},
+	})
+end
+
 if concommand then
 	concommand.Add("meowy_settings_backups", function()
 		local list = meowy.ConfigBackups and meowy.ConfigBackups() or {}
@@ -449,18 +503,7 @@ if concommand then
 			MsgN("[Meowy Client Pack] settings restore: give a number from meowy_settings_backups")
 			return
 		end
-		UI.Prompt({
-			width = 560,
-			icon = { "alert", "amber" },
-			title = "Put back your settings from " .. b.when .. "?",
-			body = "Your binds and settings go back to how they were then. The ones you have now are copied first, "
-				.. "so meowy_settings_backups can bring them back.",
-			closable = true,
-			buttons = {
-				{ "Cancel", "ghost" },
-				{ "Put back", "primary", function() if atMenu() then restore(b) end end },
-			},
-		})
+		askRestore(b)
 	end, nil, "Meowy Client Pack: put back a copy of your settings (meowy_settings_backups lists them)")
 	-- The whole argument string: the console splits "a.b.c.d:port" at the colon.
 	concommand.Add("meowy_settings_guard_forget", function(_, _, _, argStr)
