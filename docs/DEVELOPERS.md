@@ -1,6 +1,7 @@
 # Developing the Meowy Client Pack
 
-The Lua API servers use, and how to build and test the pack. How each feature works is in
+The Lua API Meowy Network's servers use, and how to build and test the pack. Running another server?
+[SERVERS.md](SERVERS.md) is for you. How each feature works is in
 [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 
 ## Lua API

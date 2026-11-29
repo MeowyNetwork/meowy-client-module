@@ -225,5 +225,7 @@ Both consoles were clean.
    never joined + row status + `meowy_prewarm_status` / `meowy_content_get_ready`; tests for the
    advert parser and planner (`tests/content_logic_test.lua`, `content_advert_smoke`).
 2. **Meowy server (done):** the advert from `resource.AddWorkshop` (its own change in the DarkRP repo).
+   **Any server:** the same addon, in this repository as `sdk/meowy_content`, with a guide in
+   [SERVERS.md](SERVERS.md); `tests/sdk_content_test.lua` reads what it publishes with the pack's parser.
 3. Full manifest + FastDL prefetch (not built).
 4. Progressive join SDK; Lua bundle prefill (not built).

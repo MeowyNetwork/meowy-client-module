@@ -185,7 +185,9 @@ pack's own files.
 ## More
 
 - [How it works](docs/HOW-IT-WORKS.md): every feature in detail, what it changes, and its console setting.
-- [For developers and server owners](docs/DEVELOPERS.md): the Lua API, building and tests.
+- [For server owners](docs/SERVERS.md): what the pack does on your server, and the small addon that gets your
+  Workshop content ready before players join.
+- [For developers](docs/DEVELOPERS.md): the Lua API, building and tests.
 - [Content platform](docs/CONTENT_PLATFORM.md): how a server can have its Workshop content ready before
   players join.
 - [Release notes](RELEASE_NOTES.md): what changed in each version.
