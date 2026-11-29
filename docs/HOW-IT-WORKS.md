@@ -627,6 +627,11 @@ on Meowy Network's servers.
     address. **Save these filters** keeps the filters and regions as they are under a name (up to 8); a
     click on a preset puts them back. Both are kept on this PC only (the game's cookies,
     `meowy_browser_hidden` and `meowy_browser_presets`).
+  - **The keyboard works without clicking into a box first.** On the gamemodes page the arrows move a
+    marked tile and Enter opens it. In a list of servers, Up and Down move through it, Page Up and Page
+    Down ten at a time, Home and End to its ends, Enter joins the picked server, and Esc closes the
+    details, then goes back, then closes Find servers. Typing a letter goes to the search box, and `/`
+    still focuses it.
   - **A server's settings in its details.** Picking a public server asks it for its rules (A2S_RULES,
     the same query that reads a content advert: one UDP question to the server, nothing to Meowy). The
     details show the few a player asks about in words (own scripts, cheats, noclip, god mode, PvP

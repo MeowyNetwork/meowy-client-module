@@ -7,6 +7,7 @@
 - **Discord status on other servers, if you want it.** A new switch in Meowy settings (off by default) shows the server you're on in your Discord status: its name, map, player count and how long you've been there. It never shows an address or a Join button, and it's cleared the moment you leave.
 - **Where your disk space went.** The PC doctor now lists what Garry's Mod's folders take: Workshop content, the game's cache, server downloads, addons, crash dumps, with the free space on the drive. It only measures; nothing is deleted.
 - **Cleaner Steam recordings.** If you use Steam's game recording, the timeline now shows the main menu, joins and playing as separate parts on every server, not only on Meowy Network.
+- **Find servers by keyboard.** Arrow keys, Page Up and Down, Home, End, Enter and Esc now work in Find servers without clicking the search box first, and the gamemode tiles can be walked with the arrows.
 
 **New in 1.9.1:** crashes explained, and a join that never looks frozen.
 

@@ -233,6 +233,7 @@
 	for (var tn = 0; tn < TABS.length; tn++) TAB_NAMES[TABS[tn][0]] = TABS[tn][1];
 	var DETAIL_W = 340, REFRESH_MS = 10000, SELECT_MS = 250, PREFS_MS = 800, PREFS_MAX = 600, PLAYERS_MAX = 256;
 	// The hide list (addresses, oldest dropped first) and the saved filter presets.
+	var TILE_W = 298, PAGE_ROWS = 10;   // a gamemode tile with its margin; rows a Page Up/Down moves
 	var HIDDEN_MAX = 300, HIDDEN_TEXT = 8000, PRESETS_MAX = 8, PRESET_NAME = 24, PRESETS_TEXT = 2400;
 	var INDEX_REFRESH_MS = 60000;   // a newer index while the Internet list from it stays open
 	var TOGGLES = [['notFull', 'Not full'], ['hasPlayers', 'Has players'], ['noPass', 'No password'], ['hideOutdated', 'Not outdated']];
@@ -260,6 +261,7 @@
 		+ '#meowy-browser .mb-grid { position: absolute; left: 0; right: 0; top: 46px; bottom: 0; overflow-y: auto; }'
 		+ '#meowy-browser .mb-gm { display: inline-block; vertical-align: top; position: relative; width: 290px; height: 54px; margin: 0 8px 8px 0; padding: 7px 10px 0 44px; box-sizing: border-box; border-radius: 6px; background: rgba(0,0,0,0.45); cursor: pointer; overflow: hidden; }'
 		+ '#meowy-browser .mb-gm:hover { background: rgba(255,255,255,0.2); }'
+		+ '#meowy-browser .mb-gm.kb { background: rgba(255,255,255,0.2); box-shadow: inset 0 0 0 2px rgba(255,255,140,0.75); }'
 		+ '#meowy-browser .mb-gm.noplayers { opacity: 0.55; }'
 		+ '#meowy-browser .mb-gm img { position: absolute; left: 10px; top: 15px; width: 24px; height: 24px; }'
 		+ '#meowy-browser .mb-gmname { font-size: 16px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 4px; }'
@@ -369,6 +371,7 @@
 		hidden: dict(), hiddenList: [], showHidden: false, presets: [], presetAsk: false,
 		// Servers' settings by address (MeowyBrowse.rules: [[name, value], ...], sorted), and whether the whole list shows.
 		rules: dict(), rulesN: 0, rulesOpen: false,
+		gmSel: -1,   // the gamemode tile the keyboard marked (an index into the tiles drawn), -1: none
 		// Steam friends by the server they're on (MeowyBrowse.friends: { address: [names] }).
 		friends: dict(),
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
@@ -831,7 +834,13 @@
 		// Two gamemodes by the same title (DarkRP and a fork of it, say): each says its folder name.
 		var titles = dict();
 		for (var t = 0; t < list.length; t++) titles[list[t].title] = (titles[list[t].title] || 0) + 1;
-		for (var k = 0; k < list.length; k++) grid.appendChild(gamemodeTile(list[k], titles[list[k].title] > 1));
+		ui.gmList = list;
+		if (st.gmSel >= list.length) st.gmSel = -1;
+		for (var k = 0; k < list.length; k++) {
+			var tile = gamemodeTile(list[k], titles[list[k].title] > 1);
+			if (k === st.gmSel) tile.className += ' kb';
+			grid.appendChild(tile);
+		}
 		grid.scrollTop = top;
 	}
 	function gamemodeTile(g, sameTitle) {
@@ -1301,7 +1310,9 @@
 		if (!st.view.length) return;
 		var at = -1;
 		for (var i = 0; i < st.view.length; i++) if (st.view[i].i === st.sel) { at = i; break; }
-		at = at < 0 ? (dir > 0 ? 0 : st.view.length - 1) : Math.max(0, Math.min(st.view.length - 1, at + dir));
+		// Home and End (a step longer than the list) go to its ends, picked or not.
+		if (Math.abs(dir) >= st.view.length) at = dir > 0 ? st.view.length - 1 : 0;
+		else at = at < 0 ? (dir > 0 ? 0 : st.view.length - 1) : Math.max(0, Math.min(st.view.length - 1, at + dir));
 		var body = ui.body;
 		if (body) {
 			var top = at * ROW_H, h = body.clientHeight || 700;
@@ -1309,6 +1320,65 @@
 			else if (top + ROW_H > body.scrollTop + h) body.scrollTop = top + ROW_H - h;
 		}
 		select(st.view[at].i);
+	}
+
+	// The keyboard on the gamemodes page: the arrows move a marked tile (a row
+	// of tiles up or down, one left or right), Enter opens it.
+	function tileColumns() {
+		var w = ui.grid && ui.grid.clientWidth || 0;
+		return Math.max(1, Math.floor(w / TILE_W));
+	}
+	function moveTile(k) {
+		var n = ui.gmList ? ui.gmList.length : 0;
+		if (!n) return;
+		var cols = tileColumns(), at = st.gmSel;
+		if (at < 0 || at >= n) at = 0;
+		else if (k === 39) at = Math.min(n - 1, at + 1);
+		else if (k === 37) at = Math.max(0, at - 1);
+		else if (k === 40) at = at + cols < n ? at + cols : at;
+		else if (k === 38) at = at - cols >= 0 ? at - cols : at;
+		st.gmSel = at;
+		var tiles = ui.grid.querySelectorAll('.mb-gm');
+		for (var i = 0; i < tiles.length; i++) tiles[i].className = tiles[i].className.replace(' kb', '') + (i === at ? ' kb' : '');
+		var el = tiles[at], grid = ui.grid;
+		if (el && typeof el.offsetTop === 'number' && grid.clientHeight) {
+			if (el.offsetTop < grid.scrollTop) grid.scrollTop = el.offsetTop;
+			else if (el.offsetTop + el.offsetHeight > grid.scrollTop + grid.clientHeight) grid.scrollTop = el.offsetTop + el.offsetHeight - grid.clientHeight;
+		}
+	}
+	function openTile() {
+		var list = ui.gmList || [];
+		var g = list[st.gmSel >= 0 && st.gmSel < list.length ? st.gmSel : 0];
+		if (g) pickGamemode(g.key);
+	}
+	// A letter or digit typed outside a box goes to the search box (it's focused
+	// before the key is put in, so nothing is lost).
+	function typeAhead(e, input) {
+		if (e.key && e.key.length === 1 && e.key !== ' ' && e.key !== '/' && !e.ctrlKey && !e.altKey && !e.metaKey && input && input.focus) input.focus();
+		return false;
+	}
+	// A key pressed while Find servers is open and no box has the keyboard
+	// (shell.js passes them on). True when it was used.
+	function browserKey(e) {
+		if (!st.open || !st.built) return false;
+		var k = e.keyCode;
+		if (!st.gm) {
+			if (k >= 37 && k <= 40) { moveTile(k); return true; }
+			if (k === 13) { openTile(); return true; }
+			if (k === 27) { window.MeowyBrowser.open(false); return true; }
+			return typeAhead(e, ui.gmSearch);
+		}
+		if (k === 40 || k === 38) { moveSelection(k === 40 ? 1 : -1); return true; }
+		if (k === 34 || k === 33) { moveSelection(k === 34 ? PAGE_ROWS : -PAGE_ROWS); return true; }
+		if (k === 36 || k === 35) { moveSelection(k === 35 ? 1e9 : -1e9); return true; }
+		if (k === 13) { var s = selectedServer(); if (!s) return false; join(s); return true; }
+		if (k === 27) {
+			if (st.sel !== null) select(null);
+			else if (st.tab === 'internet') pickGamemode(null);
+			else window.MeowyBrowser.open(false);
+			return true;
+		}
+		return typeAhead(e, ui.search);
 	}
 
 	function pickGamemode(key) {
@@ -1393,11 +1463,13 @@
 		ui.gmSearch.maxLength = 64;
 		ui.gmSearch.placeholder = 'Name of a gamemode';
 		ui.gmSearch.value = st.gmQuery;
-		ui.gmSearch.oninput = function () { st.gmQuery = ui.gmSearch.value; drawGrid(); };
+		ui.gmSearch.oninput = function () { st.gmQuery = ui.gmSearch.value; st.gmSel = -1; drawGrid(); };
 		ui.gmSearch.onkeydown = function (e) {
 			if (e.keyCode === 13) {
-				var tile = ui.main.querySelector('.mb-gm');
-				if (tile && tile.onclick) tile.onclick();
+				openTile();   // the marked tile, else the first
+				e.preventDefault();
+			} else if (e.keyCode === 40 || e.keyCode === 38) {
+				moveTile(e.keyCode);   // left and right stay the box's own
 				e.preventDefault();
 			} else if (e.keyCode === 27) {
 				if (ui.gmSearch.value) { ui.gmSearch.value = ''; st.gmQuery = ''; drawGrid(); } else window.MeowyBrowser.open(false);
@@ -1414,6 +1486,7 @@
 		ui.search.onkeydown = function (e) {
 			var k = e.keyCode;
 			if (k === 40 || k === 38) { moveSelection(k === 40 ? 1 : -1); e.preventDefault(); }
+			else if (k === 34 || k === 33) { moveSelection(k === 34 ? PAGE_ROWS : -PAGE_ROWS); e.preventDefault(); }
 			else if (k === 13) { updateView(); join(selectedServer() || st.view[0]); e.preventDefault(); }
 			else if (k === 27) {
 				if (ui.search.value) { ui.search.value = ''; st.q = ''; st.viewFor = null; drawRows(true); drawServerPageHead(); }
@@ -1636,6 +1709,8 @@
 			scheduleIndexRefresh();
 		},
 		focusSearch: function () { var f = st.gm ? ui.search : ui.gmSearch; if (f && f.focus) f.focus(); },
+		// A key pressed with no box focused (shell.js): arrows, Page Up/Down, Home/End, Enter, Esc.
+		key: browserKey,
 		onToggle: null
 	};
 })();
