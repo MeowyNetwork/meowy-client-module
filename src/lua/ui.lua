@@ -10,6 +10,20 @@
 
 local UI = {}
 
+-- A text in the menu's language: menu_page.lua puts its lookup in UI.T (the
+-- same table as the page's, English text as the key). Without one, or for a
+-- text the table doesn't have, the text as written. The kit's own pieces
+-- (Text, Label, Button, Toggle, Choice, Details) look their texts up, so a
+-- screen built from them needs nothing more for its fixed texts.
+function UI.tr(s)
+	local f = UI.T
+	if f and type(s) == "string" and s ~= "" then
+		local to = f(s)
+		if type(to) == "string" and to ~= "" then return to end
+	end
+	return s
+end
+
 -- draw.SimpleText alignments. The menu state has no TEXT_ALIGN_* globals, and
 -- nil there means top-left, so every centred label would sit off-centre.
 UI.LEFT, UI.CENTER, UI.RIGHT = 0, 1, 2
@@ -143,7 +157,7 @@ UI.lineHeight = lineHeight
 -- Wrapped text. :Fit(width) wraps it and returns its height.
 function UI.Text(parent, text, font, color)
 	local p = vgui.Create("DPanel", parent)
-	p.text, p.font, p.color, p.h = text, font or "MeowyPack.Body", color or C.body, 0
+	p.text, p.font, p.color, p.h = UI.tr(text), font or "MeowyPack.Body", color or C.body, 0
 	p:SetMouseInputEnabled(false)
 	function p:Fit(width)
 		self.lines = UI.wrap(self.text, self.font, width)
@@ -163,7 +177,7 @@ end
 
 -- A small uppercase section label ("CONNECTION").
 function UI.Label(parent, text)
-	return UI.Text(parent, string.upper(text), "MeowyPack.Label", C.dim)
+	return UI.Text(parent, string.upper(UI.tr(text)), "MeowyPack.Label", C.dim)
 end
 
 -- A pill-shaped status chip at x, y (or right-aligned to x when alignRight).
@@ -233,7 +247,7 @@ end
 function UI.Button(parent, text, kind, onClick)
 	UI.fonts()
 	local b = vgui.Create("DButton", parent)
-	b:SetText(text)
+	b:SetText(UI.tr(text))
 	b:SetFont("MeowyPack.Button")
 	b.kind = kind or "secondary"
 	b.w, b.h = UI.textW(text, "MeowyPack.Button") + S(b.kind == "ghost" and 24 or 36), S(38)
@@ -371,7 +385,7 @@ function UI.Choice(parent, label, description, options, value, onChange)
 			local selected = o[2] == self.value
 			local fill = selected and C.accent or (over == i and C.raised or Color(36, 37, 42))
 			draw.RoundedBox(S(6), x + 1, self.segY, math.floor(sw) - 2, self.segH, fill)
-			draw.SimpleText(o[1], "MeowyPack.Button", x + sw / 2, self.segY + self.segH / 2, selected and C.white or C.body, UI.CENTER, UI.CENTER)
+			draw.SimpleText(UI.tr(o[1]), "MeowyPack.Button", x + sw / 2, self.segY + self.segH / 2, selected and C.white or C.body, UI.CENTER, UI.CENTER)
 		end
 		return true
 	end
@@ -436,7 +450,7 @@ function UI.Details(parent, rows)
 	p.rows = rows
 	function p:Fit(width)
 		self.keyW = 0
-		for _, r in ipairs(self.rows) do self.keyW = math.max(self.keyW, UI.textW(r[1], "MeowyPack.Small")) end
+		for _, r in ipairs(self.rows) do self.keyW = math.max(self.keyW, UI.textW(UI.tr(r[1]), "MeowyPack.Small")) end
 		self.keyW = self.keyW + S(24)
 		self.lh = lineHeight("MeowyPack.Small")
 		self.items, self.h = {}, 0
@@ -451,7 +465,7 @@ function UI.Details(parent, rows)
 	end
 	p.Paint = function(self)
 		for _, it in ipairs(self.items or {}) do
-			draw.SimpleText(it.key, "MeowyPack.Small", 0, it.y, C.dim)
+			draw.SimpleText(UI.tr(it.key), "MeowyPack.Small", 0, it.y, C.dim)
 			for i, line in ipairs(it.lines) do
 				draw.SimpleText(line, "MeowyPack.Small", self.keyW, it.y + (i - 1) * self.lh, C.text)
 			end
