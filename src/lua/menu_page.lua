@@ -798,11 +798,13 @@ local function browsePrep()
 	local address = i and browseAddress(i)
 	if not address or not MeowyClientPackPrepLabel then return end
 	local text, button = MeowyClientPackPrepLabel(address)
-	local key = text and (i .. "|" .. text .. "|" .. tostring(button == true)) or nil
+	-- ... and its Workshop content in a line ("45 items · 2.1 GB · you have all of it").
+	local facts = MeowyClientPackContentSummary and MeowyClientPackContentSummary(address) or nil
+	local key = (text or facts) and (i .. "|" .. (text or "") .. "|" .. tostring(button == true) .. "|" .. (facts or "")) or nil
 	if key == browse.prepSent then return end   -- (nothing to show, and nothing shown: no call)
 	browse.prepSent = key
 	pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.prep) window.MeowyBrowse.prep(" .. i .. ", "
-		.. Home.encode(text or "") .. ", " .. tostring(button == true) .. ");")
+		.. Home.encode(text or "") .. ", " .. tostring(button == true) .. ", " .. Home.encode(facts or "") .. ");")
 end
 
 local function tick()

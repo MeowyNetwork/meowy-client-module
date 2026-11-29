@@ -1161,6 +1161,8 @@
 		if (s.ver) fact(ui.dFacts, 'Version', formatVersion(s.ver) + (s.verC < 0 ? " (older than yours: you can't join)" : s.verC > 0 ? ' (newer than yours)' : ''));
 		if (s.flag) fact(ui.dFacts, 'Region', s.flag === 'europeanunion' ? 'EU' : s.flag.toUpperCase());
 		if (s.lastText) fact(ui.dFacts, 'Last visit', s.lastText);
+		// Its Workshop content, when the server says what it uses or you've joined it before (home.lua).
+		if (st.prep && st.prep.i === s.i && st.prep.ws) fact(ui.dFacts, 'Workshop', st.prep.ws);
 		// Why the server carries its mark: what it means, who says so and what
 		// they saw, with the page that says how servers are checked.
 		if (s.honest && s.why) {
@@ -1558,9 +1560,9 @@
 		},
 		flush: function () { if (st.timer) { clearTimeout(st.timer); st.timer = null; } render(); },
 		// The picked server's content line (menu_page.lua's browsePrep): text ('' for none), and whether it's the button.
-		prep: function (i, text, ask) {
-			st.prep = { i: i, text: typeof text === 'string' ? text : '', ask: ask === true };
-			if (st.sel === i) updateDetail();
+		prep: function (i, text, ask, ws) {
+			st.prep = { i: i, text: typeof text === 'string' ? text : '', ask: ask === true, ws: typeof ws === 'string' ? ws.substr(0, 120) : '' };
+			if (st.sel !== null) updateDetail();
 		},
 		// The slot queue changed (window.MeowyQueue): the picked server's button follows.
 		queue: function () { if (st.open && st.sel !== null) updateDetail(); },

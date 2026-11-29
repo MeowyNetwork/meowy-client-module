@@ -374,6 +374,11 @@ end
 local function decide(address, p, id, needs, size)
 	if plans[address] ~= p or p.state ~= "checking" then return end
 	p.pending = p.pending - 1
+	-- Every item's size, needed or not: the server's whole Workshop content (Content.summary).
+	if tonumber(size) and tonumber(size) > 0 and not p.sizeOf[id] then
+		p.sizeOf[id] = tonumber(size)
+		p.sizeAll, p.sized = p.sizeAll + p.sizeOf[id], p.sized + 1
+	end
 	if needs and not p.need[id] then
 		p.need[id] = math.max(0, tonumber(size) or 0)
 		p.bytes = p.bytes + p.need[id]
@@ -392,6 +397,7 @@ local function planStart(address, ids)
 	if old and (old.state == "checking" or old.state == "going") then return end
 	local p = {
 		state = "checking", order = order, need = {}, bytes = 0, done = 0, total = #order, pending = #order,
+		sizeOf = {}, sizeAll = 0, sized = 0,
 		started = SysTime(),
 		ours = meowy.IsOurServer and meowy.IsOurServer(address) == true,
 		known = meowy.PrewarmRecorded and meowy.PrewarmRecorded(address) == true,
@@ -500,6 +506,12 @@ function MeowyClientPackPrepLabel(address)
 		return Content.label(view)
 	end
 	return Content.label(p)
+end
+
+-- A server's Workshop content in a line (Content.summary), for Find servers' details.
+function MeowyClientPackContentSummary(address)
+	local p = isstring(address) and plans[address]
+	return p and Content.summary(p) or nil
 end
 
 function MeowyClientPackHomeIntent(id)

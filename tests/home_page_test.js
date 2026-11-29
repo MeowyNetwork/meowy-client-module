@@ -1009,5 +1009,13 @@ check('rules: all of them, sorted, as text', detH().querySelectorAll('.mb-rrow')
 	'<i>evil</i>=<b>v</b>|sbox_maxprops=<b>9</b>|sbox_noclip=1|sv_allowcslua=0|sv_cheats=0');
 check('rules: never markup', detH().all().some(e => e.tagName === 'I' || e.tagName === 'B'), false);
 
+// Its Workshop content in a line (home.lua's plan, sent with the content line).
+const wsFact = () => detH().querySelectorAll('.mb-fact').map(f => f.textContent).filter(t => t.indexOf('Workshop') === 0).join('|');
+check('workshop: no line until it is known', wsFact(), '');
+S.win.MeowyBrowse.prep(1, '', false, '45 items <b>2.1 GB</b>');
+check('workshop: the line, as text', wsFact(), 'Workshop45 items <b>2.1 GB</b>');
+S.win.MeowyBrowse.prep(2, '', false, '3 items');
+check('workshop: another server\'s is not shown', wsFact(), '');
+
 console.log(`${count} checks, ${failures} failed`);
 process.exit(failures ? 1 : 0);

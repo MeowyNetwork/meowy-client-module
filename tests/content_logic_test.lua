@@ -94,6 +94,18 @@ check("label: nothing was needed", C.label({ state = "ready", items = 0 }), nil)
 check("label: checking", C.label({ state = "checking" }), nil)
 check("label: stopped", C.label({ state = "stopped", items = 2 }), nil)
 check("label: no plan", C.label(nil), nil)
+-- The server's Workshop content in a line.
+check("summary: all there", C.summary({ state = "ready", total = 45, items = 0, sizeAll = 2.1 * GB, sized = 45 }), "45 items" .. DOT .. "2.1 GB" .. DOT .. "you have all of it")
+check("summary: some to download", C.summary({ state = "ask", total = 45, items = 2, bytes = 310 * 1048576, sizeAll = 2.1 * GB, sized = 45 }),
+	"45 items" .. DOT .. "2.1 GB" .. DOT .. "2 to download (310 MB)")
+check("summary: sizes not all known", C.summary({ state = "going", total = 3, items = 1, bytes = 5 * 1048576, sizeAll = 50 * 1048576, sized = 2 }),
+	"3 items" .. DOT .. "at least 50 MB" .. DOT .. "1 to download (5 MB)")
+check("summary: downloaded", C.summary({ state = "ready", total = 1, items = 1, bytes = 80 * 1048576, sizeAll = 80 * 1048576, sized = 1 }), "1 item" .. DOT .. "80 MB" .. DOT .. "you have all of it")
+check("summary: some failed", C.summary({ state = "ready", total = 4, items = 2, failed = 1, bytes = 9, sizeAll = 0, sized = 0 }), "4 items" .. DOT .. "1 to download")
+check("summary: stopped before it was known", C.summary({ state = "stopped", total = 4, sizeAll = 0 }), "4 items")
+check("summary: checking", C.summary({ state = "checking", total = 4 }), nil)
+check("summary: no items", C.summary({ state = "ready", total = 0, items = 0 }), nil)
+check("summary: no plan", C.summary(nil), nil)
 -- Items Steam didn't download: said so, and the button stays, to try again.
 text, button = C.label({ state = "ready", items = 3, failed = 2 })
 check("label: some failed", text, "Partly ready" .. DOT .. "2 items didn't download" .. DOT .. "Try again")

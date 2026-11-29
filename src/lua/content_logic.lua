@@ -129,6 +129,26 @@ function M.label(plan)
 	return nil
 end
 
+-- A server's Workshop content in one line, for its details in Find servers:
+-- "45 items · 2.1 GB · you have all of it", or "... · 2 to download (310 MB)".
+-- plan adds total (items the server uses), sizeAll (bytes of the `sized` items
+-- the Workshop gave a size for). nil while it's being checked, or with no items.
+function M.summary(plan)
+	if type(plan) ~= "table" or plan.state == "checking" then return nil end
+	local total = math.floor(tonumber(plan.total) or 0)
+	if total <= 0 then return nil end
+	local out = total == 1 and "1 item" or total .. " items"
+	local all, sized = tonumber(plan.sizeAll) or 0, tonumber(plan.sized) or 0
+	if all > 0 then out = out .. " \194\183 " .. (sized < total and "at least " or "") .. M.size(all) end
+	local items = tonumber(plan.items)
+	if not items then return out end   -- stopped before it was known what's needed
+	local left = items
+	if plan.state == "ready" then left = math.min(tonumber(plan.failed) or 0, items) end
+	if left <= 0 then return out .. " \194\183 you have all of it" end
+	local bytes = tonumber(plan.bytes) or 0
+	return out .. " \194\183 " .. left .. " to download" .. (plan.state ~= "ready" and bytes > 0 and (" (" .. M.size(bytes) .. ")") or "")
+end
+
 -- Whether "Get ready" on a plan starts it over: none yet, it was stopped, or
 -- some of its items didn't download.
 function M.retry(plan)

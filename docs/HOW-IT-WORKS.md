@@ -619,6 +619,10 @@ on Meowy Network's servers.
     damage, prop limit) and, on request, every setting the server shows. Names and values are the
     server's text, shown as text only: printable ASCII, 256 rules of 64 + 256 bytes at most. Asked at
     most every 2 minutes per server.
+  - **A server's Workshop content in its details**: "45 items · 2.1 GB · you have all of it", or
+    "· 2 to download (310 MB)". It's the content plan the "Get ready" button already uses (the server's
+    `meowy_content` advert plus what your last join there mounted, sized by the Workshop), so it shows
+    for servers that publish an advert or that you've joined before, and not for others.
 - **Find servers from Meowy's index** (MR3, `docs/server-index-and-parties.md`). On the home screen,
   the Internet list fills in about a second from Meowy's own index of every Garry's Mod server. Then
   Steam's own list updates those rows in place (pings, counts) and adds any the index missed. Nothing is
