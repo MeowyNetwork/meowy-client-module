@@ -873,7 +873,8 @@ on Meowy Network's servers.
     servers sent (`download`, `downloads`), the `addons` folder, addons' saved data, crash dumps and
     the pack's own folder, each with its size and file count and whether it comes back by itself; then
     the free space on the game's drive. File sizes are added up on a background thread (under a second
-    for tens of gigabytes; links and junctions aren't followed), at most once a minute. Nothing is
+    for tens of gigabytes; links and junctions aren't followed), at most once a minute. The block fills in
+    by itself when the measuring is done. Nothing is
     opened, moved or deleted: this only tells you where the space went.
   - **Which GPU draws the game.** It lists your graphics adapters (with Windows' own "high performance"
     and "power saving" ranking) and reads how much GPU time Windows has charged to the game on each one,

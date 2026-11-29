@@ -539,11 +539,16 @@ local function openSettings(startTab)
 		return blocks
 	end
 
+	local storagePending = false
 	pages.doctor = function()
 		if not DoctorUI or not tips then
 			return { UI.Text(nil, "The PC doctor couldn't run.", "MeowyPack.Body", C.body) }
 		end
-		return DoctorUI.build(tips, report, DoctorUI.storage())
+		-- Storage is measured on a worker thread: when there's nothing yet, the
+		-- page is shown again by itself once it's done (navPanel.Think, below).
+		local rows, note = DoctorUI.storage()
+		storagePending = rows ~= nil and #rows == 0 and note ~= nil
+		return DoctorUI.build(tips, report, rows, note)
 	end
 
 	-- The page area: a quiet scrollbar, used only when a page is taller than
@@ -588,6 +593,17 @@ local function openSettings(startTab)
 		scroll:SetSize(contentW, H - headerH)
 		navPanel:SetSize(nav, H - headerH)
 		if scroll.InvalidateLayout then scroll:InvalidateLayout(true) end
+	end
+	-- The doctor's Storage block fills in by itself: once the folders are
+	-- measured, the page (still the one showing) is built again with the rows.
+	navPanel.meowyNav = true
+	navPanel.Think = function()
+		if not storagePending or current ~= "doctor" or not meowy.StorageState then return end
+		local ok, state = pcall(meowy.StorageState)
+		if ok and istable(state) and state.done and not state.scanning then
+			storagePending = false
+			show("doctor")
+		end
 	end
 
 	local navY = S(14)

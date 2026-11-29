@@ -728,10 +728,15 @@ w.logs = nil
 w.concommands.meowy_storage()
 check("storage: meowy_storage prints the rows", (w.logs or ""):find("Game cache: 3.0 GB \194\183 1,500 files", 1, true) ~= nil
 	and (w.logs or ""):find("Free on this drive: 5.0 GB of 10.0 GB", 1, true) ~= nil, true)
-w.concommands.meowy_settings()
-w.click("PC doctor")
+-- The tab that's open fills in by itself (the nav panel's Think), without being opened again.
+local navPanel = find(function(p) return p.meowyNav end)
+check("storage: the window watches for the result", navPanel ~= nil and type(navPanel.Think), "function")
+if navPanel then navPanel.Think(navPanel) end
 local storageRows = find(function(p) return p.meowyStorage == "rows" end)
-check("storage: rows on the tab once measured", storageRows ~= nil and storageRows.rows[1][1], "Game cache")
+check("storage: rows on the open tab once measured", storageRows ~= nil and storageRows.rows[1][1], "Game cache")
+local scansBefore = w.storageScans
+if navPanel then navPanel.Think(navPanel) navPanel.Think(navPanel) end
+check("storage: then it's left alone", w.storageScans, scansBefore)
 
 local ON = "asked=1\r\nenabled=1\r\nsaved_cl_timeout=30\r\n"
 
