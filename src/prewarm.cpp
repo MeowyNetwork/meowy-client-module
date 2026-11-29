@@ -1198,6 +1198,23 @@ namespace prewarm
 #endif
 	}
 
+	bool Forget(const std::wstring& dir, const std::string& address)
+	{
+#ifdef _WIN32
+		const std::wstring file = detail::FileFor(dir, address);
+		if (file.empty())
+			return false;
+		PostIo([file]() {
+			DeleteFileW(file.c_str());
+			ForgetList(file);
+		});
+		return true;
+#else
+		(void)dir; (void)address;
+		return false;
+#endif
+	}
+
 	bool Recorded(const std::wstring& dir, const std::string& address, uint64_t* bytes)
 	{
 #ifdef _WIN32

@@ -78,6 +78,10 @@ namespace prewarm
 	bool Recorded(const std::wstring& dir, const std::string& address, uint64_t* bytes = nullptr);
 	// The Workshop items `address`'s last join mounted, in the order opened.
 	std::vector<uint64_t> WorkshopItems(const std::wstring& dir, const std::string& address);
+	// Forgets what earlier joins of `address` learned ("Forget this server"):
+	// its list file is removed, on the I/O thread, after anything already
+	// queued for it. False for anything but a.b.c.d:port.
+	bool Forget(const std::wstring& dir, const std::string& address);
 
 	// Warm `address`'s files (see above). False, with `why`, if it can't start.
 	bool Start(const std::wstring& dir, const std::string& address, uint64_t budget, std::string& why);

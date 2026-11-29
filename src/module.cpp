@@ -2371,6 +2371,15 @@ namespace
 		return 1;
 	}
 
+	// PrewarmForget(address) -> bool: remove what earlier joins of that server
+	// learned (its file and Workshop list, prewarm.h). Menu only.
+	int PrewarmForget(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		LUA->PushBool(LUA->IsType(1, Type::String) && prewarm::Forget(DataDir(), LUA->GetString(1)));
+		return 1;
+	}
+
 	// PrewarmRecorded(address) -> true, MB | false.
 	int PrewarmRecorded(lua_State* L)
 	{
@@ -4692,6 +4701,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "PrewarmBeginJoin", Guarded<PrewarmBeginJoin>);
 	SetFunction(LUA, "PrewarmEndJoin", Guarded<PrewarmEndJoin>);
 	SetFunction(LUA, "PrewarmRecorded", Guarded<PrewarmRecorded>);
+	SetFunction(LUA, "PrewarmForget", Guarded<PrewarmForget>);
 	SetFunction(LUA, "PrewarmStart", Guarded<PrewarmStart>);
 	SetFunction(LUA, "PrewarmWorkshop", Guarded<PrewarmWorkshop>);
 	SetFunction(LUA, "WorkshopItemState", Guarded<WorkshopItemState>);

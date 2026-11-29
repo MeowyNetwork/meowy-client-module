@@ -306,6 +306,8 @@
 		+ '#meowy-browser .mb-flagchip { display: inline-block; font-size: 12px; padding: 3px 7px; margin: 2px 4px 2px 0; border-radius: 10px; background: rgba(255,255,255,0.12); cursor: pointer; text-transform: uppercase; }'
 		+ '#meowy-browser .mb-flagchip img { width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px; }'
 		+ '#meowy-browser .mb-srow.hid { opacity: 0.45; }'
+		+ '#meowy-browser .mb-forget { margin-top: 8px; text-decoration: underline; cursor: pointer; opacity: 0.7; }'
+		+ '#meowy-browser .mb-forget:hover { opacity: 1; }'
 		+ '#meowy-browser .mb-hist { height: 38px; line-height: 38px; white-space: nowrap; overflow: hidden; margin: 4px 0 2px; }'
 		+ '#meowy-browser .mb-hbar { display: inline-block; width: 5px; margin-right: 1px; vertical-align: bottom; background: rgba(255,255,255,0.6); border-radius: 1px; }'
 		+ '#meowy-browser .mb-hbar.none { background: rgba(255,255,255,0.18); }'
@@ -386,6 +388,7 @@
 		gmSel: -1,   // the gamemode tile the keyboard marked (an index into the tiles drawn), -1: none
 		// Players per hour by address (MeowyBrowse.history: { from: unix time of the first hour, p: [counts] } or false).
 		hist: dict(), histN: 0,
+		forgot: null,   // { i, text }: what "Forget this server" said for row i
 		// Steam friends by the server they're on (MeowyBrowse.friends: { address: [names] }).
 		friends: dict(),
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
@@ -1194,6 +1197,12 @@
 		var g = L().gms[s.key];
 		if (g && g.ws) more.appendChild(button('Workshop page', '', function () { post('browse_workshop', g.ws); }));
 		d.appendChild(more);
+		// What the pack keeps about this server on this PC, gone at a click (menu_page.lua's browse_forget).
+		var fg = node('div', 'mb-small mb-forget', 'Forget this server');
+		fg.title = "Removes what the pack keeps about this server on your PC: the files it learned to load early, its Workshop list, Continue if it was your last server. Steam's own History and Favourites aren't touched.";
+		fg.onclick = function () { post('browse_forget', s.i); };
+		d.appendChild(fg);
+		ui.dForgot = d.appendChild(node('div', 'mb-small'));
 		// A party's leader (party.lua): everyone comes along, after a countdown they can stay out of.
 		if (partyLeader()) {
 			var take = node('span', 'mb-join', 'Take the party here');
@@ -1267,6 +1276,7 @@
 		}
 		ui.dFav.textContent = s.fav ? '\u2605 Favourite' : '\u2606 Add to favourites';
 		ui.dFav.className = 'mb-btn' + (s.fav ? ' on' : '');
+		if (ui.dForgot) ui.dForgot.textContent = st.forgot && st.forgot.i === s.i ? st.forgot.text : '';
 		drawHistory(s);
 		drawRules(s);
 		var box = ui.dPlayers;
@@ -1607,6 +1617,16 @@
 			if (!st.open) return;
 			drawRows(true);
 			if (st.sel !== null) updateDetail();
+		},
+		// The pack forgot row i's server; `gone` says what went, in words (or nothing was kept).
+		forgot: function (i, gone) {
+			var parts = [];
+			if (gone && typeof gone.length === 'number') {
+				for (var k = 0; k < gone.length && parts.length < 8; k++) if (typeof gone[k] === 'string' && gone[k]) parts.push(gone[k].substr(0, 120));
+			}
+			st.forgot = { i: i, text: parts.length ? 'Forgotten: ' + parts.join('; ') + '.' : 'The pack kept nothing about this server.' };
+			if (st.prep && st.prep.i === i) st.prep = null;   // its content line was about what's now forgotten
+			if (st.open && st.sel === i) updateDetail();
 		},
 		// A server's players per hour ({ from, counts }) or null for none; kept by address, a few dozen at most.
 		history: function (address, from, list) {

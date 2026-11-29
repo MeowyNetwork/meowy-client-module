@@ -378,6 +378,14 @@ if settingsSections then
 	end
 end
 
+-- "Forget this server" (home.lua): off the always-put-back list. True when it was on it.
+function MeowyClientPackGuardForget(address)
+	if not Guard.listHas(alwaysList(), address) then return false end
+	saveAlways(Guard.listRemove(alwaysList(), address))
+	log("settings guard: %s's changes are asked about again (forgotten)", tostring(address))
+	return true
+end
+
 -- The backups: one copy of config.cfg per start, when it changed.
 if meowy.ConfigBackup then
 	local ok, what = meowy.ConfigBackup()

@@ -508,6 +508,34 @@ function MeowyClientPackPrepLabel(address)
 	return Content.label(p)
 end
 
+-- "Forget this server" (Find servers' details): what the pack keeps about one
+-- server on this PC goes. Returns what went, in words, for the page to say.
+-- Not touched: the game's own History and Favourites (they're Steam's), and the
+-- hide list (hiding is its own choice).
+function MeowyClientPackForget(address)
+	if not Home.validAddress(address) then return {} end
+	local gone = {}
+	if meowy.PrewarmForget and meowy.PrewarmRecorded and meowy.PrewarmRecorded(address) == true and meowy.PrewarmForget(address) then
+		gone[#gone + 1] = "the list of its files that made your joins faster"
+	end
+	-- An advert that was asked for and came back empty isn't something kept.
+	if plans[address] or (adverts[address] and adverts[address].ids) or allowed[address] then gone[#gone + 1] = "what it needs from the Workshop" end
+	plans[address], adverts[address], allowed[address], asking[address] = nil, nil, nil, nil
+	for i = #run.queue, 1, -1 do
+		if run.queue[i].address == address then table.remove(run.queue, i) end
+	end
+	if pw.warmedFor == address then pw.warmedFor = nil end
+	if meowy.LastServer and meowy.LastServerForget and meowy.LastServer() == address then
+		meowy.LastServerForget()
+		gone[#gone + 1] = "Continue (it was your last server)"
+	end
+	if MeowyClientPackGuardForget and MeowyClientPackGuardForget(address) then
+		gone[#gone + 1] = "always putting its setting changes back"
+	end
+	log("forgot %s: %s", address, #gone > 0 and table.concat(gone, "; ") or "nothing was kept about it")
+	return gone
+end
+
 -- A server's Workshop content in a line (Content.summary), for Find servers' details.
 function MeowyClientPackContentSummary(address)
 	local p = isstring(address) and plans[address]

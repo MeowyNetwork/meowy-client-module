@@ -129,6 +129,7 @@ local function world(opts)
 		PrewarmBeginJoin = function() w.pwBegins = (w.pwBegins or 0) + 1 end,
 		PrewarmEndJoin = function() w.pwEnds = (w.pwEnds or 0) + 1 return 12 end,
 		PrewarmRecorded = function(a) return (w.recorded or {})[a] == true, 100 end,
+		PrewarmForget = function(a) w.prewarmForgot = w.prewarmForgot or {} w.prewarmForgot[#w.prewarmForgot + 1] = a w.recorded = w.recorded or {} w.recorded[a] = nil return true end,
 		PrewarmStart = function(a) w.pwStarts = w.pwStarts or {} w.pwStarts[#w.pwStarts + 1] = a return true end,
 		PrewarmCancel = function() w.pwCancels = (w.pwCancels or 0) + 1 end,
 		PrewarmState = function() return "idle" end,
@@ -1803,6 +1804,37 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Forget this server: what the pack keeps about it goes, and the page is told what went.
+do
+	local ww = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })
+	ww.recorded = { ["1.2.3.4:27015"] = true }
+	ww.last = { "1.2.3.4:27015", "A server", 1700000000 }
+	ww.run(1)
+	ww.post("browse")
+	ww.sq = { { address = "1.2.3.4:27015", name = "A server", map = "rp_x", tags = "", desc = "DarkRP", players = 64, max = 64, bots = 0, ping = 30, pass = false } }
+	ww.sqDone = true
+	ww.run(0.5)
+	local i1 = 1   -- the only row
+	local function told()
+		local last
+		for _, js in ipairs(ww.browseCalls or {}) do if js:find("MeowyBrowse.forgot(", 1, true) then last = js end end
+		return last
+	end
+	ww.post("browse_forget", i1)
+	local js = told() or ""
+	check("forget: the files it learned go", (ww.prewarmForgot or {})[1], "1.2.3.4:27015")
+	check("forget: Continue goes when it was the last server", ww.last, nil)
+	check("forget: the page is told what went, as strings", js:find("the list of its files that made your joins faster", 1, true) ~= nil
+		and js:find("Continue (it was your last server)", 1, true) ~= nil, true)
+	ww.post("browse_forget", i1)
+	check("forget: again, nothing was kept", (told() or ""):find("MeowyBrowse.forgot(" .. i1 .. ", []);", 1, true) ~= nil, true)
+	check("forget: only once for the files", #(ww.prewarmForgot or {}), 1)
+	local before = #(ww.browseCalls or {})
+	ww.post("browse_forget", 9999)
+	local after = 0
+	for _, c in ipairs(ww.browseCalls or {}) do if c:find("MeowyBrowse.forgot(", 1, true) then after = after + 1 end end
+	check("forget: an unknown row forgets nothing", after, 2)
+end
 -- Binds: a list of what every key does, and found by the search.
 do
 	local saved = w
