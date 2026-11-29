@@ -164,6 +164,10 @@ reflections, reflections on surfaces, colour correction and, for Performance onl
 pack's own multicore setting, the frame limit and the resolution are never touched. The game may
 pause for a few seconds while it reloads its materials.
 
+**Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
+13, 15, 18 or 21; any whole number from 11 to 24 works in the console). It sizes the Meowy console's
+text and the lines shown over the game, and takes effect the next time the console opens.
+
 **Binds.** The Binds tab lists every key and mouse button with something bound to it, as the game
 has it now, with what the usual commands do in words ("Voice chat (hold)  (+voicerecord)"). It's a
 list to look things up in: the game's own Options, Keyboard still changes them. The search box in the
