@@ -235,7 +235,7 @@ do
 	check("clean: nothing in use", M.cleanedText({ done = true, id = "downloads", bytes = 276 * 1048576, files = 262, kept = 0 }),
 		"Cleared 276 MB (262 files) from server downloads.")
 	check("clean: crash dumps keep the newest", M.cleanedText({ done = true, id = "crashes", bytes = 3 * 1048576, files = 6, kept = 3 }),
-		"Cleared 3 MB (6 files) from old crash dumps. The 3 newest stayed.")
+		"Cleared 3 MB (6 files) from old crash dumps. The three newest crashes stayed.")
 	check("clean: nothing went", M.cleanedText({ done = true, id = "cache", bytes = 0, files = 0, kept = 2 }),
 		"Nothing could be cleared from the game cache. 2 files were in use and stayed.")
 	check("clean: not finished", M.cleanedText({ done = false, id = "cache" }), nil)
@@ -250,7 +250,7 @@ do
 	local before, reportBefore = M.diagnose(facts, { mcore = "1", queue = "-1" })
 	local words = { ["Garry's Mod is using {0}. You have {1}."] = "Benutzt {0}, du hast {1}.", ["{0} files"] = "{0} Dateien",
 		["Cleared {0} ({1} files) from {2}."] = "{1} Dateien ({0}) aus {2} entfernt.", ["the game cache"] = "dem Spielcache",
-		["rebuilt when needed"] = "wird neu gebaut", ["The {0} newest stayed."] = "Die {0} neuesten bleiben." }
+		["rebuilt when needed"] = "wird neu gebaut", ["The three newest crashes stayed."] = "Die drei neuesten bleiben." }
 	M.T = function(s, ...) return M.fill(words[s] or s, ...) end
 	local tips, report = M.diagnose(facts, { mcore = "1", queue = "-1" })
 	check("text: a tip's title in the language, a name never filled", tips[1] and tips[1].title, "Benutzt Intel UHD, du hast RTX {1}.")
