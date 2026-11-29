@@ -476,6 +476,9 @@ local function openSettings(startTab)
 		settingChoice(blocks, "meowy_console_overlay", "Show new console lines over the game",
 			"The newest lines in a corner while you play.",
 			{ { "Off", "0" }, { "Warnings and errors", "1" }, { "Everything", "2" } })
+		settingChoice(blocks, "meowy_console_text", "Console text size",
+			"The size of the Meowy console's text, and of the lines shown over the game. It takes effect the next time the console opens.",
+			{ { "Small", "13" }, { "Normal", "15" }, { "Large", "18" }, { "Larger", "21" } }, S(10))
 		for _, section in ipairs(settingsSections) do
 			local ok, more = pcall(section, function() if show then show("general") end end)
 			if ok then

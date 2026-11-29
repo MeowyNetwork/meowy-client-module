@@ -1804,6 +1804,40 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- The console's text size: its font is made at the size chosen.
+do
+	local saved = w
+	local function opened(convars)
+		w = world({ settings = ON, menu = true, convars = convars, others = { meowy_console_text = "15" } })
+		local made = {}
+		local real = w.env.surface.CreateFont
+		w.env.surface.CreateFont = function(name, t)
+			if name == "MeowyPack.Mono" then made[#made + 1] = t and t.size end
+			return real(name, t)
+		end
+		w.run(1)
+		w.concommands.meowy_console()
+		return made
+	end
+	local made = opened(nil)
+	check("console text: the normal size by default", made[#made], 15)
+	local count = #made
+	w.concommands.meowy_console()
+	w.concommands.meowy_console()
+	check("console text: not made again while nothing changed", #made, count)
+	w.concommands.meowy_settings()
+	local choice = find(function(p) return p.meowyChoice == "meowy_console_text" end)
+	check("console text: a choice in settings", choice ~= nil and #choice.options, 4)
+	made = opened({ meowy_console_text = "21" })
+	check("console text: larger when chosen", made[#made], 21)
+	made = opened({ meowy_console_text = "13" })
+	check("console text: or smaller", made[#made], 13)
+	made = opened({ meowy_console_text = "500" })
+	check("console text: a nonsense size is the normal one", made[#made], 15)
+	made = opened({ meowy_console_text = "x" })
+	check("console text: so is anything that isn't a number", made[#made], 15)
+	w = saved
+end
 -- Forget this server: what the pack keeps about it goes, and the page is told what went.
 do
 	local ww = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })

@@ -40,6 +40,17 @@ local overlayMode, ring, ringId = 0, { {}, {} }, 0
 -- commands for the game's console window act on this one while it does.
 local keySetting = meowy.Setting and meowy.Setting("meowy_console_key", "1",
 	"Meowy Client Pack: the console key opens the Meowy console (0 = Garry's Mod's console)")
+-- The console's text size: the height of its fixed-width font, in pixels at
+-- 1080p (scaled with the screen like the rest). The window and the overlay
+-- take it the next time they're drawn from scratch (the window: when opened).
+local TEXT_DEFAULT, TEXT_MIN, TEXT_MAX = 15, 11, 24
+local textSetting = meowy.Setting and meowy.Setting("meowy_console_text", tostring(TEXT_DEFAULT),
+	"Meowy Client Pack: the Meowy console's text size (13 small, 15 normal, 18 large, 21 larger)")
+local function textSize()
+	local n = math.floor(tonumber(textSetting and textSetting:GetString()) or TEXT_DEFAULT)
+	if n < TEXT_MIN or n > TEXT_MAX then return TEXT_DEFAULT end
+	return n
+end
 
 -- Emptied (Clear, or a typed `clear` at the line `atId`): opened again, the
 -- window starts after it, without the dividers and echoes it had.
@@ -235,9 +246,11 @@ end
 local monoFor
 local function fonts()
 	UI.fonts()
-	if monoFor == ScrH() then return end
-	monoFor = ScrH()
-	surface.CreateFont("MeowyPack.Mono", { font = "Consolas", size = S(15), weight = 500, antialias = true, extended = true })
+	local size = textSize()
+	local key = ScrH() .. "|" .. size
+	if monoFor == key then return end
+	monoFor = key
+	surface.CreateFont("MeowyPack.Mono", { font = "Consolas", size = S(size), weight = 500, antialias = true, extended = true })
 end
 
 -- A text box in the kit's style: a surface field, the accent edge while typing.
@@ -1265,7 +1278,8 @@ hook.Add("DrawOverlay", "MeowyClientPack.ConsoleOverlay", function()
 	local first = #r + 1
 	while first > 1 and nowMs - (r[first - 1].t or 0) <= OVERLAY_SHOW * 1000 do first = first - 1 end
 	if first > #r then return end
-	local lh = S(18)
+	fonts()   -- the text size may have changed since the overlay was last drawn
+	local lh = S(textSize() + 3)
 	local w = S(640)
 	draw.RoundedBox(S(8), S(24), y, w, (#r - first + 1) * lh + S(12), OVERLAY_BOX)
 	for i = first, #r do
