@@ -191,9 +191,11 @@ by `menu_page.lua`), so a setting's name and description translate with no chang
 is made. Texts Meowy settings builds from parts are templates through
 `T` in `resilience.lua` ("{0} would change {1} settings", "Apply {0}", what a paste or a video preset
 said, the Binds intro, the search's "nothing matches"). The settings search reads the texts as shown,
-so it works in the language on screen. Not through the table yet: the PC doctor's findings and
-storage rows (`doctor_logic.lua`), the settings guard's own section (`settings_guard.lua`), what a
-bind does in words, the console, and what the console commands print. Tests run the menu with a
+so it works in the language on screen. The PC doctor's findings, storage rows and clean-up lines go
+through `M.T` in `doctor_logic.lua` (put there by `doctor.lua`); its report, which is copied into a
+support message, stays English whatever the language. Not through the table yet: the settings guard's
+own section (`settings_guard.lua`), what a bind does in words, the console, and what the console
+commands print. Tests run the menu with a
 made-up table (`world({ strings = ... })` in `tests/resilience_menu_test.lua`).
 
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
