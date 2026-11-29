@@ -92,6 +92,26 @@ function M.failed(address)
 	return { address = address, name = "", map = "", failed = true }
 end
 
+-- The Discord status on a server that isn't ours (opt-in): its name, then its
+-- map and player count, and since when. s = { name, map, players, max, since
+-- (unix time) }. The fields meowy.DiscordAnywhere takes.
+function M.discordActivity(s)
+	s = type(s) == "table" and s or {}
+	local name = M.clean(type(s.name) == "string" and s.name or "")
+	if #name < 2 then name = "A Garry's Mod server" end
+	local parts = {}
+	local map = M.clean(type(s.map) == "string" and s.map or "")
+	if map ~= "" then parts[#parts + 1] = map end
+	local players, max = tonumber(s.players), tonumber(s.max)
+	if players and max and max > 0 and players >= 0 then
+		parts[#parts + 1] = math.floor(players) .. " of " .. math.floor(max) .. " players"
+	end
+	local out = { details = name }
+	if #parts > 0 then out.state = table.concat(parts, " \194\183 ") end
+	if tonumber(s.since) and tonumber(s.since) > 0 then out.start = math.floor(tonumber(s.since)) end
+	return out
+end
+
 -- "with Dee", "with Dee and Al", "with Dee +2": the Steam friends on a server.
 function M.withFriends(names)
 	if type(names) ~= "table" or type(names[1]) ~= "string" then return nil end

@@ -89,6 +89,8 @@ local function world(opts)
 		CrashSince = function(since) w.crashSinceAsked = since return opts.crashReport == true end,
 		-- Discord status (module.cpp's DiscordAllow): each call kept, in order.
 		DiscordAllow = function(on) w.discordCalls = w.discordCalls or {} w.discordCalls[#w.discordCalls + 1] = on w.discord = on end,
+		-- The pack's own status on other servers: each call kept (false for a clear).
+		DiscordAnywhere = function(a) w.anywhere = w.anywhere or {} w.anywhere[#w.anywhere + 1] = a or false end,
 		ResilienceSession = function(on, name) w.session = on w.sessionName = name w.marks = (w.marks or 0) + 1 end,
 		ResilienceCrashedSession = function() return w.crashed, w.crashedName end,
 		-- Continue: native keeps the engine's address (w.otherAddress on another server).
@@ -1741,6 +1743,47 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Discord status on other servers: nothing unless the player turned it on.
+do
+	local function other(convars)
+		local ww = world({ settings = ON, menu = true, convars = convars })
+		ww.run(1)
+		ww.env.serverlist = { PingServer = function(a, cb) ww.dPing = { a, cb } end, IsServerFavorite = function() return false end }
+		ww.state, ww.otherNow, ww.inGame, ww.loading, ww.connected = "other", "9.9.9.9:27015", true, false, 120
+		ww.run(2)
+		return ww
+	end
+	local ww = other(nil)
+	check("discord anywhere: off by default, nothing shown", ww.anywhere, nil)
+	check("discord anywhere: off by default, the server isn't asked for it", ww.dPing, nil)
+	ww = other({ meowy_discord_anywhere = "1", meowy_discord = "0" })
+	check("discord anywhere: Discord status off rules", ww.anywhere, nil)
+	ww = other({ meowy_discord_anywhere = "1" })
+	local first = ww.anywhere and ww.anywhere[1]
+	check("discord anywhere: on, a status at once", type(first) == "table" and first.details ~= nil, true)
+	check("discord anywhere: since you joined", first and math.abs((first.start or 0) - (ww.osTime - 120)) <= 3, true)
+	check("discord anywhere: the server is asked", ww.dPing and ww.dPing[1], "9.9.9.9:27015")
+	ww.dPing[2](30, "Big RP", "DarkRP", "rp_x", 12, 64, 0, false)
+	ww.run(1)
+	local last = ww.anywhere[#ww.anywhere]
+	check("discord anywhere: its name, map and players", last.details .. "|" .. tostring(last.state), "Big RP|rp_x \194\183 12 of 64 players")
+	check("discord anywhere: no address, no buttons", last.buttons == nil and not tostring(last.details .. (last.state or "")):find("9.9.9.9", 1, true), true)
+	local n = #ww.anywhere
+	ww.run(5)
+	check("discord anywhere: not sent again unchanged", #ww.anywhere, n)
+	ww.state, ww.inGame = "none", false
+	ww.run(1)
+	check("discord anywhere: cleared on leaving", ww.anywhere[#ww.anywhere], false)
+	n = #ww.anywhere
+	ww.state, ww.inGame = "ours", true
+	ww.run(2)
+	check("discord anywhere: never on Meowy Network", #ww.anywhere, n)
+	ww = other({ meowy_discord_anywhere = "1" })
+	ww.otherNow = "192.168.1.5:27015"
+	n = #ww.anywhere
+	ww.run(1)
+	check("discord anywhere: a LAN server ends it", ww.anywhere[#ww.anywhere], false)
+end
 -- The menu's text size (meowy_menu_scale): a zoom on the page, on or off.
 local function zoomJS(w)
 	local z

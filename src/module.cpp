@@ -408,6 +408,29 @@ namespace
 		return 0;
 	}
 
+	// Menu only: meowy.DiscordAnywhere(tbl | nil), the pack's own status on
+	// servers other than Meowy Network (opt-in: meowy_discord_anywhere, home.lua).
+	// A table (DiscordSetActivity's fields) shows it through a neutral Discord
+	// application, so the status never says "Meowy Network" on someone else's
+	// server; nil clears it. The player's Discord switch (DiscordAllow) still
+	// rules: off, nothing reaches Discord. The client realm has no such
+	// function, so no server can set a status this way.
+	constexpr const char* kDiscordAnywhereApp = "1576404347179503686";
+	int DiscordAnywhere(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		if (LUA->IsType(1, Type::Table))
+		{
+			discord::Start(kDiscordAnywhereApp);
+			discord::SetActivity(BuildActivity(LUA));
+		}
+		else
+		{
+			discord::SetActivity("null");
+		}
+		return 0;
+	}
+
 	int DiscordLastError(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
@@ -4441,6 +4464,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	LUA->SetField(-2, "REALM");
 	SetFunction(LUA, "PolicyState", Guarded<PolicyState>);
 	SetFunction(LUA, "DiscordAllow", Guarded<DiscordAllow>);
+	SetFunction(LUA, "DiscordAnywhere", Guarded<DiscordAnywhere>);
 	SetFunction(LUA, "UpdaterStart", Guarded<UpdaterStart>);
 	SetFunction(LUA, "UpdaterState", Guarded<UpdaterState>);
 	SetFunction(LUA, "UpdaterReady", Guarded<UpdaterReady>);
