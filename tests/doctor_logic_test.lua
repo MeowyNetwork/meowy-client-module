@@ -241,5 +241,27 @@ do
 	check("clean: not finished", M.cleanedText({ done = false, id = "cache" }), nil)
 end
 
+-- What the player reads goes through M.T (doctor.lua puts the menu's lookup there); the report stays English.
+do
+	local english = M.T
+	local facts = { arch = "x64", gpu_time_known = true, adapters = {
+		{ name = "Intel UHD", vram_mb = 512, perf_rank = 2, power_rank = 1, share = 0.9 },
+		{ name = "RTX {1}", vram_mb = 8192, perf_rank = 1, power_rank = 2, share = 0.05 } } }
+	local before, reportBefore = M.diagnose(facts, { mcore = "1", queue = "-1" })
+	local words = { ["Garry's Mod is using {0}. You have {1}."] = "Benutzt {0}, du hast {1}.", ["{0} files"] = "{0} Dateien",
+		["Cleared {0} ({1} files) from {2}."] = "{1} Dateien ({0}) aus {2} entfernt.", ["the game cache"] = "dem Spielcache",
+		["rebuilt when needed"] = "wird neu gebaut", ["The {0} newest stayed."] = "Die {0} neuesten bleiben." }
+	M.T = function(s, ...) return M.fill(words[s] or s, ...) end
+	local tips, report = M.diagnose(facts, { mcore = "1", queue = "-1" })
+	check("text: a tip's title in the language, a name never filled", tips[1] and tips[1].title, "Benutzt Intel UHD, du hast RTX {1}.")
+	check("text: the report stays English", table.concat(report, "|"), table.concat(reportBefore, "|"))
+	local rows = M.storageRows({ done = true, items = { { id = "cache", present = true, files = 1200, bytes = 5 * 1048576 } } })
+	check("text: a storage row", rows[1][2]:find("Dateien", 1, true) ~= nil and rows[1][2]:find("wird neu gebaut", 1, true) ~= nil, true)
+	check("text: what a clean-up did", M.cleanedText({ done = true, id = "cache", files = 1200, bytes = 5 * 1048576, kept = 0 }):find("^1,200 Dateien %(.-%) aus dem Spielcache entfernt%.$") ~= nil, true)
+	check("text: its button's folder", M.cleanables({ done = true, items = { { id = "cache", present = true, files = 3, bytes = 1 } } })[1].what, "dem Spielcache")
+	M.T = english
+	check("text: English again", M.diagnose(facts, { mcore = "1", queue = "-1" })[1].title, before[1].title)
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -5,6 +5,14 @@
 -- nothing is changed and nothing is sent anywhere.
 local meowy, Doctor = meowy, Doctor
 
+-- The doctor's text in the menu's language (UI.T is menu_page.lua's lookup;
+-- without it, the English), for its rules too (Doctor.T).
+local function T(s, ...)
+	if UI and UI.T then return UI.T(s, ...) end
+	return Doctor.fill(s, ...)
+end
+Doctor.T = T
+
 local function cvarString(name)
 	local cv = GetConVar and GetConVar(name)
 	if cv then return cv:GetString() end
@@ -165,7 +173,7 @@ function DoctorUI.build(tips, report, storageRows, storageNote, storageState, re
 		verdict:Add(UI.Text(verdict, "Garry's Mod runs on your strongest graphics card, multicore is on and nothing is holding it back.", "MeowyPack.Small", C.body), S(4))
 	else
 		verdict.badge = { "alert", "amber" }
-		verdict:Add(UI.Text(verdict, #tips == 1 and "1 thing to look at" or (#tips .. " things to look at"), "MeowyPack.Heading", C.text))
+		verdict:Add(UI.Text(verdict, #tips == 1 and T("1 thing to look at") or T("{0} things to look at", #tips), "MeowyPack.Heading", C.text))
 		verdict:Add(UI.Text(verdict, "Fixing these can make the game noticeably smoother on this PC.", "MeowyPack.Small", C.body), S(4))
 	end
 	blocks[#blocks + 1] = verdict
@@ -232,7 +240,7 @@ function DoctorUI.build(tips, report, storageRows, storageNote, storageState, re
 			if clean.note then line(clean.note, "cleannote") end
 			for _, c in ipairs(Doctor.cleanables(storageState)) do
 				local armed = clean.arm == c.id
-				local label = armed and ("Click again to delete " .. c.size) or ("Clear " .. c.what .. " (" .. c.size .. ")")
+				local label = armed and T("Click again to delete {0}", c.size) or T("Clear {0} ({1})", c.what, c.size)
 				local id = c.id
 				local b = UI.Button(nil, label, armed and "primary" or "secondary", function()
 					DoctorUI.cleanClick(id)

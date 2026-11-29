@@ -13,6 +13,17 @@
 
 local M = {}
 
+-- Text the player reads: the English is the key, {0} {1} are filled in from
+-- what follows. doctor.lua puts the menu's lookup in M.T; until then, and in
+-- tests, it's the English as written. The report (for a support message)
+-- stays English whatever the language.
+function M.fill(s, ...)
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
+M.T = M.fill
+local function T(...) return M.T(...) end
+
 M.MIN_SHARE = 0.5   -- the adapter with at least this much of the game's GPU time draws it
 
 -- How much each tip matters: "high" (a big, fixable slowdown or crashes) or "medium".
@@ -79,9 +90,9 @@ function M.diagnose(facts, cvars)
 		if weaker and strongVram > usedVram then
 			tips[#tips + 1] = {
 				id = "gpu",
-				title = ("Garry's Mod is using %s. You have %s."):format(str(used.name), str(strong.name)),
-				text = ("Open Windows' Graphics settings, add Garry's Mod (Browse: steamapps\\common\\%s), "
-					.. "choose Options, pick High performance (%s), Save, and restart Garry's Mod."):format(gameExe(facts.arch), str(strong.name)),
+				title = T("Garry's Mod is using {0}. You have {1}.", str(used.name), str(strong.name)),
+				text = T("Open Windows' Graphics settings, add Garry's Mod (Browse: steamapps\\common\\{0}), "
+					.. "choose Options, pick High performance ({1}), Save, and restart Garry's Mod.", gameExe(facts.arch), str(strong.name)),
 				action = "graphics_settings",
 				action_label = "Open Graphics settings",
 			}
@@ -151,7 +162,7 @@ function M.diagnose(facts, cvars)
 	-- Branch
 	if facts.arch == "x86" then
 		tips[#tips + 1] = { id = "branch", title = "You're on the 32-bit game.",
-			text = "It crashes when it runs out of memory on big maps. Switch to the 64-bit one: " .. M.BRANCH_STEPS,
+			text = T("It crashes when it runs out of memory on big maps. Switch to the 64-bit one:") .. " " .. T(M.BRANCH_STEPS),
 			action = "branch_guide", action_label = "How to switch branches" }
 		report[#report + 1] = "Game: 32-bit"
 	elseif facts.arch == "x64" then
@@ -173,8 +184,8 @@ function M.diagnose(facts, cvars)
 				action = "sound_settings", action_label = "Open Sound settings" }
 		elseif input ~= "" and comms ~= "" and comms ~= input then
 			tips[#tips + 1] = { id = "mic_two", title = "Windows has two default microphones.",
-				text = ("Your default mic is %s, but calls use %s, and Steam's voice chat may pick either. "
-					.. "Set both to the mic you talk into in Windows' Sound settings, then choose it in Steam, Settings, Voice."):format(input, comms),
+				text = T("Your default mic is {0}, but calls use {1}, and Steam's voice chat may pick either. "
+					.. "Set both to the mic you talk into in Windows' Sound settings, then choose it in Steam, Settings, Voice.", input, comms),
 				action = "steam_voice", action_label = "Open Steam voice settings" }
 		end
 	end
@@ -260,12 +271,12 @@ function M.storageRows(state)
 		local item = by[def[1]]
 		if item and item.present and (tonumber(item.files) or 0) > 0 then
 			local files = tonumber(item.files) or 0
-			rows[#rows + 1] = { def[2], (item.capped and "at least " or "") .. M.bytes(item.bytes) .. " \194\183 "
-				.. thousands(files) .. (files == 1 and " file" or " files") .. " \194\183 " .. def[3] }
+			rows[#rows + 1] = { def[2], (item.capped and T("at least {0}", M.bytes(item.bytes)) or M.bytes(item.bytes)) .. " \194\183 "
+				.. (files == 1 and T("1 file") or T("{0} files", thousands(files))) .. " \194\183 " .. T(def[3]) }
 		end
 	end
 	local free, total = tonumber(state.free) or 0, tonumber(state.total) or 0
-	if total > 0 then rows[#rows + 1] = { "Free on this drive", M.bytes(free) .. " of " .. M.bytes(total) } end
+	if total > 0 then rows[#rows + 1] = { "Free on this drive", T("{0} of {1}", M.bytes(free), M.bytes(total)) } end
 	return rows, nil
 end
 
@@ -287,7 +298,7 @@ function M.cleanables(state)
 	for _, def in ipairs(M.CLEANABLE) do
 		local item = by[def[1]]
 		if item and item.present and (tonumber(item.files) or 0) >= def[3] then
-			out[#out + 1] = { id = def[1], what = def[2], size = M.bytes(item.bytes) }
+			out[#out + 1] = { id = def[1], what = T(def[2]), size = M.bytes(item.bytes) }
 		end
 	end
 	return out
@@ -295,19 +306,20 @@ end
 -- What a finished clean-up did, in a sentence. r: meowy.StorageCleanState()'s table.
 function M.cleanedText(r)
 	if type(r) ~= "table" or not r.done then return nil end
-	local what = "that folder"
-	for _, def in ipairs(M.CLEANABLE) do if def[1] == r.id then what = def[2] end end
+	local what = T("that folder")
+	for _, def in ipairs(M.CLEANABLE) do if def[1] == r.id then what = T(def[2]) end end
 	local files, kept = math.floor(tonumber(r.files) or 0), math.floor(tonumber(r.kept) or 0)
 	local out
 	if files <= 0 then
-		out = "Nothing could be cleared from " .. what .. "."
+		out = T("Nothing could be cleared from {0}.", what)
 	else
-		out = "Cleared " .. M.bytes(r.bytes) .. " (" .. thousands(files) .. (files == 1 and " file" or " files") .. ") from " .. what .. "."
+		out = files == 1 and T("Cleared {0} (1 file) from {1}.", M.bytes(r.bytes), what)
+			or T("Cleared {0} ({1} files) from {2}.", M.bytes(r.bytes), thousands(files), what)
 	end
 	if kept > 0 and r.id ~= "crashes" then
-		out = out .. " " .. thousands(kept) .. (kept == 1 and " file was" or " files were") .. " in use and stayed."
+		out = out .. " " .. (kept == 1 and T("1 file was in use and stayed.") or T("{0} files were in use and stayed.", thousands(kept)))
 	elseif r.id == "crashes" and kept > 0 then
-		out = out .. " The " .. (kept == 1 and "newest one" or kept .. " newest") .. " stayed."
+		out = out .. " " .. (kept == 1 and T("The newest one stayed.") or T("The {0} newest stayed.", kept))
 	end
 	return out
 end
