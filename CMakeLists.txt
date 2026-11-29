@@ -23,6 +23,7 @@ add_library(meowy SHARED
 	src/hitch_sampler.cpp
 	src/lua_find.cpp
 	src/font_loads.cpp
+	src/file_probes.cpp
 	src/fs_cache.cpp
 	src/prewarm.cpp
 	src/pak_cache.cpp
@@ -152,6 +153,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/doctor.cpp
 		src/file_util.cpp
 		src/font_loads.cpp
+		src/file_probes.cpp
 		src/fs_cache.cpp
 		src/hardware.cpp
 		src/launcher_pipe.cpp
@@ -224,6 +226,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(console_capture_smoke)            # the console capture's lines
 	meowy_smoke(content_advert_smoke)             # the meowy_content rule in A2S_RULES [a.b.c.d:port to ask for real]
 	meowy_smoke(discord_switch_smoke)             # the player's Discord status switch
+	meowy_smoke(file_probes_smoke SCRATCH)          # the game's file checks answered from folder listings
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
 	meowy_smoke(fs_cache_smoke SCRATCH)           # the missing-file cache's rules against real folders
 	meowy_smoke(hitch_sampler_smoke)            # what a long frame was doing: the stack scan, and a live run

@@ -139,8 +139,18 @@ namespace
 
 	bool SafeModeRequested()
 	{
+		// Shift held, in this game's own window: the key's state is the whole
+		// keyboard's, so Shift held in another program while the game starts in
+		// the background (sprinting in another game, typing) must not count.
 		if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
-			return true;
+		{
+			DWORD owner = 0;
+			const HWND front = GetForegroundWindow();
+			if (front)
+				GetWindowThreadProcessId(front, &owner);
+			if (owner == GetCurrentProcessId())
+				return true;
+		}
 		return std::wcsstr(GetCommandLineW(), L"-meowy_safe") != nullptr;
 	}
 

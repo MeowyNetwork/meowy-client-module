@@ -350,12 +350,21 @@ do
 	local asked = 0
 	M.add(s, 5, 72, nil, function() asked = asked + 1 return raw end)
 	check("hitch: the sampler isn't asked for an ordinary frame", asked, 0)
+	-- The file checks made in the frame (file_probes.h).
+	M.add(s, 300, 75, nil, nil, { calls = 7826, missed = 7774, answered = 0, ms = 381.4 })
+	check("hitch: its file checks", M.hitchLine(s.hitches[#s.hitches]), "1:15  300 ms  7826 file checks (7774 not there, 0 answered by the pack), 381 ms in Windows")
+	M.add(s, 300, 76, nil, nil, { calls = 1, missed = 0, answered = 1, ms = 0 })
+	check("hitch: one file check", M.hitchLine(s.hitches[#s.hitches]), "1:16  300 ms  1 file check (0 not there, 1 answered by the pack), 0 ms in Windows")
+	M.add(s, 300, 77, nil, nil, { calls = 0, missed = 0, answered = 0, ms = 0 })
+	check("hitch: none made says nothing", M.hitchLine(s.hitches[#s.hitches]), "1:17  300 ms")
+	M.add(s, 300, 78, nil, nil, "junk")
+	check("hitch: junk for the checks says nothing", M.hitchLine(s.hitches[#s.hitches]), "1:18  300 ms")
 	M.add(s, 300, 80, nil, function() return nil end)
 	check("hitch: one the sampler didn't see has no brackets", M.hitchLine(s.hitches[#s.hitches]), "1:20  300 ms")
 
 	-- hitches.txt: the newest session first, whole sessions only.
 	local text = M.dump(s, 1800000000, "5.6.7.8:27015", "1.10.0", "")
-	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=2")
+	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=6")
 	check("dump: the hitch and what it was doing", text:find("  1:11  300 ms  [lua 62%, materials 30%, windows 8%]  (50 samples)\n", 1, true) ~= nil, true)
 	check("dump: its code sites", text:find("\n       60%  lua_shared.dll+0x1c2a4 lua_pcall+0x1c\n", 1, true) ~= nil, true)
 	check("dump: a hitch the sampler didn't see isn't listed", text:find("1:20", 1, true), nil)

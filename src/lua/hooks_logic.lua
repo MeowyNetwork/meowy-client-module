@@ -38,6 +38,7 @@ M.ROUNDS = 2   -- turned off this many times: they stay off until the player, or
 -- convar that turns it on. name: what the player reads.
 M.HOOKS = {
 	{ id = "file_checks", setting = "meowy_fast_file_checks", name = "fast file checks" },
+	{ id = "file_probes", setting = "meowy_fast_file_probes", name = "fast file probes" },
 	{ id = "lua_lookup", setting = "meowy_fast_lua_lookup", name = "fast Lua lookup" },
 	{ id = "lua_find", setting = "meowy_fast_lua_find", name = "fast file.Find" },
 	{ id = "fonts", setting = "meowy_fast_fonts", name = "fast fonts" },

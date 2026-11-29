@@ -102,6 +102,7 @@
 #include "lua_lookup.h"
 #include "font_loads.h"
 #include "fs_cache.h"
+#include "file_probes.h"
 #include "file_util.h"
 #include "hardware.h"
 #include "hitch_sampler.h"
@@ -820,6 +821,54 @@ namespace
 			return 1;
 		LUA->PushString(why.c_str());
 		return 2;
+	}
+
+	// Menu only (file_probes.h). meowy.FileProbes(on) -> true | false, reason:
+	// the four import-table hooks in or out. meowy.FileProbesAnswer(on): whether
+	// misses are answered from the folder listings. meowy.FileProbesWatch(on) and
+	// meowy.FileProbesCount() -> calls, missed, answered, ms: this thread's, for
+	// the frame recorder. meowy.FileProbesState() -> a line for the status command.
+	int FileProbes(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		std::string why;
+		const bool on = LUA->IsType(1, Type::Bool) && LUA->GetBool(1);
+		const bool ok = on ? file_probes::Install(why) : file_probes::Uninstall();
+		LUA->PushBool(ok);
+		if (ok)
+			return 1;
+		LUA->PushString(why.empty() ? "couldn't be taken out again" : why.c_str());
+		return 2;
+	}
+
+	int FileProbesAnswer(lua_State* L)
+	{
+		file_probes::SetAnswering(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1));
+		return 0;
+	}
+
+	int FileProbesWatch(lua_State* L)
+	{
+		file_probes::Watch(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1));
+		return 0;
+	}
+
+	int FileProbesCount(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const file_probes::Totals t = file_probes::Read();
+		LUA->PushNumber(static_cast<double>(t.calls));
+		LUA->PushNumber(static_cast<double>(t.missed));
+		LUA->PushNumber(static_cast<double>(t.answered));
+		LUA->PushNumber(t.ms);
+		return 4;
+	}
+
+	int FileProbesState(lua_State* L)
+	{
+		const std::string text = file_probes::Describe();
+		L->luabase->PushString(text.c_str());
+		return 1;
 	}
 
 	// meowy.FastFileChecksActive(on): the join window.
@@ -4772,6 +4821,39 @@ concommand.Add("meowy_fast_file_checks_status", function()
 	print("[Meowy Client Pack] fast file checks: " .. meowy.FastFileChecksState())
 end)
 
+-- The same checks one level down, and in game too (file_probes.h): most of the
+-- game's "is this file there?" questions never reach the hook above. The four
+-- import-table hooks go in whenever they're allowed, so the frame recorder can
+-- count them; they answer only with the setting on, while a server is loading
+-- or being played.
+local fastProbes = meowy.Setting("meowy_fast_file_probes", "0",
+	"Meowy Client Pack: answer the game's checks for files that aren't there from folder listings, while a server loads and while you play (1 = on)")
+local probesApplied, probesAnswering
+local function applyFileProbes()
+	if not meowy.FileProbes then return end
+	local want = hookAllowed("file_probes")
+	if want == probesApplied then return end
+	probesApplied = want
+	local ok, why = meowy.FileProbes(want)
+	hookResult("file_probes", want and fastProbes:GetBool(), ok, why)
+	if not ok then print("[Meowy Client Pack] fast file probes: " .. tostring(why)) end
+end
+if startsAtMenu then applyFileProbes() end
+hook.Add("Think", "MeowyClientPack.FileProbes", function()
+	if not meowy.FileProbes then return end
+	local away = IsInLoading() or IsInGame()
+	if not away then applyFileProbes() end
+	local answering = away and probesApplied == true and fastProbes:GetBool() and hookAllowed("file_probes")
+	if answering ~= probesAnswering then
+		probesAnswering = answering
+		meowy.FileProbesAnswer(answering)
+	end
+end)
+concommand.Add("meowy_fast_file_probes_status", function()
+	if not meowy.FileProbesState then return end
+	print("[Meowy Client Pack] fast file probes: " .. (fastProbes:GetBool() and "on" or "off (meowy_fast_file_probes 0)") .. ", " .. meowy.FileProbesState())
+end)
+
 -- At the end of a server's Lua start-up the game throws every material away and
 -- loads them all again (5-17 s on a big map). On our servers the server asks the
 -- pack to skip that; this lets a player opt in for every server. Off by default:
@@ -5262,6 +5344,11 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "MouseConfineState", Guarded<MouseConfineState>);
 	SetFunction(LUA, "FastFileChecks", Guarded<FastFileChecks>);
 	SetFunction(LUA, "FastFileChecksActive", Guarded<FastFileChecksActive>);
+	SetFunction(LUA, "FileProbes", Guarded<FileProbes>);
+	SetFunction(LUA, "FileProbesAnswer", Guarded<FileProbesAnswer>);
+	SetFunction(LUA, "FileProbesWatch", Guarded<FileProbesWatch>);
+	SetFunction(LUA, "FileProbesCount", Guarded<FileProbesCount>);
+	SetFunction(LUA, "FileProbesState", Guarded<FileProbesState>);
 	SetFunction(LUA, "FastFileChecksState", Guarded<FastFileChecksState>);
 	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
 	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);
