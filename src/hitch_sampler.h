@@ -103,6 +103,11 @@ namespace hitch_sampler
 		// "NtQueryAttributesFile", "NtWaitForSingleObject"), most first, at most 6:
 		// reading, asking whether a file exists, and waiting look alike otherwise.
 		std::vector<Kind> leaves;
+		// Samples with one of the pack's hooks on the stack but running somewhere
+		// else (the game's call going through to Windows, mostly). They are counted
+		// under whoever called the hook, not under "this pack", which is only for
+		// samples running the pack's own code.
+		unsigned throughPack = 0;
 	};
 
 	// The tally of a frame's samples. `label`: optional, the export nearest a

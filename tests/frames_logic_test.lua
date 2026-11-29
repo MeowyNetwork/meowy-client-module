@@ -337,6 +337,9 @@ do
 	raw.leaves = nil
 	check("work: none", M.work(nil) == nil and M.work({ samples = 0 }) == nil and M.work({ samples = "x" }) == nil, true)
 	check("work: no line without kinds", M.workLine({ kinds = {} }), nil)
+	local wt = M.work({ samples = 10, through = 4, kinds = { { name = "files", samples = 9 }, { name = "this pack", samples = 1 } } })
+	check("work: what went through the pack's hooks", M.workLine(wt), "files 90%, this pack 10%; 40% through the pack's hooks")
+	check("work: nothing through, nothing said", M.work({ samples = 10, through = 0, kinds = {} }).through, nil)
 	local many = { samples = 10, kinds = {}, sites = {} }
 	for i = 1, 20 do many.sites[i] = { module = "m" .. i .. ".dll", rva = i, label = "", samples = 1 } end
 	check("work: only the first few sites", #M.work(many).sites, M.KEEP_SITES)

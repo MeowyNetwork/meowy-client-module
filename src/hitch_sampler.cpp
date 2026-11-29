@@ -183,7 +183,7 @@ namespace hitch_sampler
 			// The outer ones (the main loop) are in every sample and say nothing.
 			std::string kind, fallback;
 			int taken = 0;
-			bool any = false;
+			bool any = false, through = false;
 			// Blocked, not working: it was inside one of Windows' waits.
 			bool waiting = false;
 			if (label && s.count > 0)
@@ -219,8 +219,14 @@ namespace hitch_sampler
 					else
 					{
 						const char* c = Category(mod.name);
-						// A DLL the pack doesn't know (an overlay, another tool): by its name.
-						kind = std::strcmp(c, "other") == 0 ? mod.name : std::string(c);
+						// The pack further out than where it was running is one of its hooks
+						// with the game's call on its way through (to Windows, or back into
+						// the game): whoever called the hook was working, not the pack.
+						if (i > 0 && std::strcmp(c, "this pack") == 0)
+							through = true;
+						else
+							// A DLL the pack doesn't know (an overlay, another tool): by its name.
+							kind = std::strcmp(c, "other") == 0 ? mod.name : std::string(c);
 					}
 				}
 				if (taken >= 4)
@@ -237,6 +243,10 @@ namespace hitch_sampler
 				if (!found)
 					sites.push_back({ m, s.frames[i], 1 });
 			}
+			if (kind.empty() && through)
+				kind = "this pack";   // nobody else was there to ask
+			else if (through)
+				++r.throughPack;
 			if (kind.empty())
 				kind = !fallback.empty() ? fallback : (any ? "windows" : "other");
 			bump(waiting ? "waiting in " + kind : kind);
