@@ -16,6 +16,21 @@ namespace
 		{ "wanted_on_you", "Wanted", "You are wanted by the police.", "steam_caution", 400, timeline::Clip::Standard },
 	};
 	constexpr size_t kKindCount = sizeof(kKinds) / sizeof(kKinds[0]);
+
+	// For servers the player granted "timeline" (agreed 2026-11-29).
+	const timeline::Kind kOpenKinds[] = {
+		{ "arrested", "Arrested", "You were arrested.", "steam_x", 600, timeline::Clip::Standard },
+		{ "died", "Died", "You died.", "steam_death", 400, timeline::Clip::None },
+		{ "kill", "Kill", "You got a kill.", "steam_attack", 300, timeline::Clip::Standard },
+		{ "round_start", "Round started", "A new round started.", "steam_flag", 200, timeline::Clip::None },
+		{ "round_won", "Round won", "Your side won the round.", "steam_trophy", 600, timeline::Clip::Standard },
+		{ "round_lost", "Round lost", "Your side lost the round.", "steam_minus", 400, timeline::Clip::None },
+		{ "event", "Event", "A server event started.", "steam_star", 300, timeline::Clip::None },
+		{ "highlight", "Highlight", "A moment worth keeping.", "steam_bookmark", 800, timeline::Clip::Featured },
+	};
+	constexpr size_t kOpenCount = sizeof(kOpenKinds) / sizeof(kOpenKinds[0]);
+	// The rate limiter's slots for the open kinds, after ours.
+	constexpr int kOpenBase = 16;
 }
 
 namespace timeline
@@ -37,12 +52,30 @@ namespace timeline
 		return -1;
 	}
 
+	const Kind* OpenKinds(size_t* count)
+	{
+		if (count)
+			*count = kOpenCount;
+		return kOpenKinds;
+	}
+
+	int FindOpenKind(const char* id, size_t len)
+	{
+		if (!id)
+			return -1;
+		for (size_t i = 0; i < kOpenCount; ++i)
+			if (std::strlen(kOpenKinds[i].id) == len && std::memcmp(kOpenKinds[i].id, id, len) == 0)
+				return static_cast<int>(i);
+		return -1;
+	}
+
 	const char* Describe(Refusal r)
 	{
 		switch (r)
 		{
 		case Refusal::None: return "ok";
 		case Refusal::NotOurServer: return "only works on Meowy Network servers";
+		case Refusal::NotGranted: return "the player hasn't allowed this server";
 		case Refusal::UnknownKind: return "unknown kind";
 		case Refusal::Unavailable: return "timeline unavailable";
 		case Refusal::RateLimited: return "rate limited";
@@ -73,18 +106,19 @@ namespace timeline
 		*this = RateLimiter();
 	}
 
-	static_assert(kKindCount <= 32, "RateLimiter tracks at most 32 kinds");
+	static_assert(kKindCount <= kOpenBase && kOpenBase + kOpenCount <= 32, "RateLimiter tracks at most 32 kinds");
 
 	Refusal Decide(const char* kind, size_t len, const Inputs& in, RateLimiter& limiter, int* kindIndex)
 	{
-		if (!in.ourServer)
-			return Refusal::NotOurServer;
-		int index = FindKind(kind, len);
+		if (!in.ourServer && !in.granted)
+			return in.otherServer ? Refusal::NotGranted : Refusal::NotOurServer;
+		// Ours: its own kinds. A granted server: the open ones only.
+		int index = in.ourServer ? FindKind(kind, len) : FindOpenKind(kind, len);
 		if (index < 0)
 			return Refusal::UnknownKind;
 		if (!in.available)
 			return Refusal::Unavailable;
-		if (!limiter.Take(index, in.nowMs))
+		if (!limiter.Take(in.ourServer ? index : kOpenBase + index, in.nowMs))
 			return Refusal::RateLimited;
 		if (kindIndex)
 			*kindIndex = index;

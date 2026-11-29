@@ -50,6 +50,12 @@ namespace notify
 	// NUL or trailing text never matches), or -1.
 	int FindKind(const char* id, size_t len);
 
+	// The kinds a server other than ours may use once the player granted it
+	// "notify" (server_grants.h): generic lines, compiled in, never from a
+	// catalogue, and the words are still the pack's.
+	const Kind* OpenKinds(size_t* count);
+	int FindOpenKind(const char* id, size_t len);
+
 	// The accepted catalogue's version, 0 while the compiled list applies.
 	uint64_t CatalogueVersion();
 	// Makes a verified, parsed catalogue the current list. Refuses one older
@@ -65,6 +71,7 @@ namespace notify
 		Disabled,
 		Focused,
 		RateLimited,
+		NotGranted,     // another public server the player hasn't allowed this
 	};
 	// The reason string Lua gets with `false`.
 	const char* Describe(Refusal r);
@@ -91,13 +98,16 @@ namespace notify
 	struct Inputs
 	{
 		bool ourServer = false;   // server_gate::Check() == Allowed
-		bool enabled = true;      // the player's switch
+		bool otherServer = false; // on another public server
+		bool granted = false;     // ... which the player granted "notify": OpenKinds() only
+		bool enabled = true;      // the player's switch (ours; elsewhere the grant is the switch)
 		bool focused = false;     // the game's window is the foreground window
 		uint64_t nowMs = 0;
 	};
 
 	// Runs the five checks. On None, *kindIndex is the kind to show (its text is
-	// Kinds()[*kindIndex].text) and the limiter has counted it.
+	// Kinds()[*kindIndex].text; on a granted server OpenKinds()[*kindIndex].text)
+	// and the limiter has counted it. Other servers get a limiter of their own.
 	Refusal Decide(const char* kind, size_t len, const Inputs& in, RateLimiter& limiter, int* kindIndex);
 
 	// The player's switch, kept in `file` (notify.txt in %LOCALAPPDATA%\MeowyClientPack).

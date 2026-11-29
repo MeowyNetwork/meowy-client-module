@@ -35,6 +35,10 @@ namespace notify_toast
 	// Queues the notification for kind `index` (notify::Kinds()); starts the
 	// worker if needed. False if the worker couldn't be started.
 	bool Post(int index);
+	// The same for kind `index` of notify::OpenKinds(), for a server the player
+	// granted: `title` is shown in place of ours (the server's address, which it
+	// can't choose). False without a title.
+	bool PostOpen(int index, const std::wstring& title);
 
 	// Whether the foreground window belongs to this process (the game, or one
 	// of the pack's own windows over it).

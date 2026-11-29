@@ -104,21 +104,24 @@ If the server never goes down (the player was kicked, or left), nothing happens.
 Meowy Network's gets at most a few automatic rejoins an hour per player. No permission from the
 player is needed for this one: it only returns them to the server they were on.
 
-## Asking a player for more
+## Discord status, notifications and Steam Timeline
 
-Three more things need the player to allow them, per server: showing what they do on your server
-in their **Discord** status, Windows **notifications** while the game is in the background, and
-markers in their **Steam Timeline**. The functions that do these are not open to other servers yet.
-What exists after 1.10.0 is the asking:
+After version 1.10.0. Three things need the player to allow them, per server. All of this is client
+Lua, and every call is safe to make on a client without the pack if you guard it as below.
 
 ```lua
-local caps = meowy.Capabilities and meowy.Capabilities()
--- { version = "1.10.0", restart = true, discord = "none", notify = "none", timeline = "none" }
-if caps and caps.notify == "none" then meowy.Request({ "notify" }) end
+local ok = util.IsBinaryModuleInstalled("meowy") and pcall(require, "meowy")
+if not ok or not meowy.Capabilities then return end
+
+local caps = meowy.Capabilities()
+-- { version = "1.11.0", restart = true, discord = "none", notify = "none", timeline = "none" }
+if caps and caps.notify == "none" then meowy.Request({ "notify", "timeline" }) end
 ```
 
+### Asking
+
 - `meowy.Capabilities()` says what this build offers and what this player allowed **your** server:
-  `"granted"`, `"denied"` (they said no: don't ask again), `"asked"` (waiting for them) or `"none"`.
+  `"granted"`, `"denied"` (they said never: don't ask again), `"asked"` (waiting for them) or `"none"`.
   It never says anything about other servers.
 - `meowy.Request({ ... })` asks. Nothing is allowed by calling it. The next time the player opens the
   Escape menu, the pack's server card says what your server asks for in the pack's own words, with
@@ -128,14 +131,75 @@ if caps and caps.notify == "none" then meowy.Request({ "notify" }) end
   `meowy.Request` then answers `false, "the player turned requests off"`. The same page lists what they
   allowed each server, with Forget.
 - A grant belongs to your server's address and port. It lapses when it hasn't been used for 90 days.
-- Both answer `false, "only works on a public server"` in singleplayer and on LAN.
+- Everything here answers `false, "only works on a public server"` in singleplayer and on LAN, and
+  `false, "the player hasn't allowed this server"` without the grant.
+
+### Notifications (`"notify"`)
+
+A Windows notification while the game is **not** in front, so a player who alt-tabbed knows something
+happened. You pick a line by name; the words are the pack's and can't be changed:
+
+```lua
+if not system.HasFocus() then pcall(meowy.Notify, "attacked") end
+```
+
+| Name | The player reads |
+|---|---|
+| `attention` | Something needs your attention. |
+| `attacked` | You are under attack. |
+| `property_attacked` | Your property is under attack. |
+| `arrested` | You were arrested. |
+| `released` | You were released. |
+| `died` | You died. |
+| `round_start` | A new round is starting. |
+| `your_turn` | It's your turn. |
+| `event_start` | An event is starting. |
+| `server_restart` | The server is about to restart. |
+| `message` | You have a new message. |
+| `staff_message` | A staff member wants to talk to you. |
+
+The notification's title is `Garry's Mod server <your address>`: the address, not your server's name,
+because a name can be anything. At most one per name every 10 seconds and 20 an hour. Answers
+`false, "focused"` while the game is in front, `"unknown kind"` for any other name, `"rate limited"`.
+
+### Steam Timeline (`"timeline"`)
+
+A marker on the timeline of the player's Steam game recording, so they can find the moment and clip it:
+
+```lua
+pcall(meowy.TimelineEvent, "round_won")
+```
+
+Names: `arrested`, `died`, `kill`, `round_start`, `round_won`, `round_lost`, `event`, `highlight`. Each
+has the pack's own title, description and icon. At most one per name every 30 seconds and 60 an hour.
+Answers `false, "timeline unavailable"` when the player's Steam is too old or isn't recording-capable.
+
+### Discord status (`"discord"`)
+
+What the player is doing on your server, on their Discord profile, under **your own** Discord
+application (create one at Discord's developer portal; its name is what Discord shows as the game):
+
+```lua
+meowy.DiscordStart("<your Discord application id>")
+meowy.DiscordSetActivity({
+	details = "Police Officer",        -- first line
+	state = "Downtown",                -- second line
+	start = os.time(),                 -- shows time elapsed
+	party_size = 14, party_max = 32,
+})
+-- meowy.DiscordClear() removes it; leaving your server does too.
+```
+
+On a server other than Meowy Network's, only those fields are used: images, buttons and links are left
+out. Updates are sent at most once every 4 seconds. If the player turned *Discord status* off in Meowy
+settings, the calls still return normally and nothing is shown. While your status is up, the pack's own
+*Discord status on other servers* stands back.
 
 ## What only Meowy Network's servers can do
 
 The other Lua functions in [DEVELOPERS.md](DEVELOPERS.md) (crash reports, the hardware profile, the
-game patches) answer `false, "only works on Meowy Network servers"` anywhere else and stay that way:
-they read the player's data or change the game itself. `meowy.DiscordSetActivity`, `meowy.Notify` and
-`meowy.TimelineEvent` answer the same until the grants above are wired to them.
+game patches, the notification switch and catalogue) answer `false, "only works on Meowy Network
+servers"` anywhere else and stay that way: they read the player's data or change the game itself.
 
 ## Questions and problems
 

@@ -181,6 +181,48 @@ int main()
 		Check(GetModuleHandleW(dll) == nullptr, "steam: the pack never loads steam_api itself");
 	}
 
+	// Another server (the open server SDK): nothing without the player's grant,
+	// and with it only the open openKinds, with the pack's words.
+	{
+		using timeline::Refusal;
+		timeline::RateLimiter openLimiter;
+		const uint64_t openT = 5000000;
+		auto there = [&](bool granted) { timeline::Inputs in; in.otherServer = true; in.granted = granted; in.available = true; in.nowMs = openT; return in; };
+		auto ask = [&](const char* kind, const timeline::Inputs& in, int* index = nullptr) {
+			int dummy = -1;
+			return timeline::Decide(kind, kind ? std::strlen(kind) : 0, in, openLimiter, index ? index : &dummy);
+		};
+		size_t open = 0;
+		const timeline::Kind* openKinds = timeline::OpenKinds(&open);
+		Check(open == 8, "open: exactly the 8 agreed kinds");
+		bool worded = true;
+		for (size_t i = 0; i < open; ++i)
+			worded = worded && openKinds[i].id && openKinds[i].title && openKinds[i].title[0] && openKinds[i].description && openKinds[i].description[0]
+				&& std::strncmp(openKinds[i].icon, "steam_", 6) == 0 && openKinds[i].priority <= timeline::kMaxPriority
+				&& timeline::FindOpenKind(openKinds[i].id, std::strlen(openKinds[i].id)) == static_cast<int>(i);
+		Check(worded, "open: each has the pack's title, description, a Steam icon and finds itself");
+		Check(ask("highlight", there(false)) == Refusal::NotGranted, "open: not granted, refused");
+		Check(std::strcmp(timeline::Describe(Refusal::NotGranted), "the player hasn't allowed this server") == 0, "open: and says why");
+		timeline::Inputs nowhere;
+		nowhere.available = true;
+		Check(ask("highlight", nowhere) == Refusal::NotOurServer, "open: singleplayer or LAN is not a grant");
+		int index = -1;
+		Check(ask("highlight", there(true), &index) == Refusal::None && index == timeline::FindOpenKind("highlight", 9), "open: granted, an open kind goes");
+		Check(ask("hit_completed", there(true)) == Refusal::UnknownKind && ask("printer_destroyed", there(true)) == Refusal::UnknownKind,
+			"open: our own kinds aren't open to other servers");
+		Check(ask("highlight", there(true)) == Refusal::RateLimited, "open: rate limited per kind");
+		Check(ask("kill", there(true)) == Refusal::None, "open: another kind still goes");
+		timeline::Inputs ours;
+		ours.ourServer = true;
+		ours.available = true;
+		ours.nowMs = openT;
+		Check(ask("arrested", ours) == Refusal::None, "open: ours keeps its own count per kind");
+		Check(ask("highlight", ours) == Refusal::UnknownKind, "open: and its own list");
+		timeline::Inputs down = there(true);
+		down.available = false;
+		Check(ask("died", down) == Refusal::Unavailable, "open: without Steam's timeline, unavailable");
+	}
+
 	std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "all passed", g_failed);
 	return g_failed ? 1 : 0;
 }

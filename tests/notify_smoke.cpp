@@ -237,6 +237,50 @@ int wmain(int argc, wchar_t** argv)
 		Check(!notify::SaveEnabled(root + L"\\no-such-folder\\notify.txt", false), "settings: a failed save is reported");
 	}
 
+	// Another server (the open server SDK): nothing without the player's grant,
+	// and with it only the open openKinds, in the pack's words.
+	{
+		using notify::Refusal;
+		notify::RateLimiter openLimiter;
+		const uint64_t openT = 9000000;
+		auto there = [&](bool granted) { notify::Inputs in; in.otherServer = true; in.granted = granted; in.nowMs = openT; return in; };
+		auto ask = [&](const char* kind, const notify::Inputs& in, int* index = nullptr) {
+			int dummy = -1;
+			return notify::Decide(kind, kind ? std::strlen(kind) : 0, in, openLimiter, index ? index : &dummy);
+		};
+		size_t open = 0;
+		const notify::Kind* openKinds = notify::OpenKinds(&open);
+		Check(open == 12, "open: exactly the 12 agreed kinds");
+		bool worded = true;
+		for (size_t i = 0; i < open; ++i)
+			worded = worded && openKinds[i].id && openKinds[i].text && openKinds[i].text[0] && wcslen(openKinds[i].text) <= 60
+				&& notify::FindOpenKind(openKinds[i].id, std::strlen(openKinds[i].id)) == static_cast<int>(i);
+		Check(worded, "open: each has the pack's own short line and finds itself");
+		Check(ask("attention", there(false)) == Refusal::NotGranted, "open: not granted, refused");
+		Check(std::strcmp(notify::Describe(Refusal::NotGranted), "the player hasn't allowed this server") == 0, "open: and says why");
+		Check(ask("attention", notify::Inputs()) == Refusal::NotOurServer, "open: singleplayer or LAN is not a grant");
+		int index = -1;
+		Check(ask("staff_message", there(true), &index) == Refusal::None && index == notify::FindOpenKind("staff_message", 13)
+			&& std::wstring(openKinds[index].text) == L"A staff member wants to talk to you.", "open: granted, an open kind goes, with its line");
+		Check(ask("printer_attacked", there(true)) == Refusal::UnknownKind && ask("cp_wanted", there(true)) == Refusal::UnknownKind,
+			"open: our own kinds aren't open to other servers");
+		Check(ask("Attention", there(true)) == Refusal::UnknownKind && ask("", there(true)) == Refusal::UnknownKind
+			&& ask(nullptr, there(true)) == Refusal::UnknownKind, "open: only an exact name");
+		Check(ask("staff_message", there(true)) == Refusal::RateLimited, "open: rate limited per kind");
+		notify::Inputs front = there(true);
+		front.focused = true;
+		Check(ask("died", front) == Refusal::Focused, "open: not while the game is in front");
+		int sent = 0;
+		for (int i = 0; i < 40; ++i)
+		{
+			notify::Inputs in = there(true);
+			in.nowMs = openT + 20000ULL * static_cast<uint64_t>(i + 1);
+			if (ask(openKinds[static_cast<size_t>(i) % open].id, in) == Refusal::None)
+				++sent;
+		}
+		Check(sent <= notify::kPerWindow, "open: at most the hourly limit");
+	}
+
 	std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "all passed", g_failed);
 	return g_failed ? 1 : 0;
 }

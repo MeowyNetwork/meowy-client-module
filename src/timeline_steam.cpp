@@ -130,6 +130,16 @@ namespace timeline_steam
 		return self && CallAdd(self, kinds[index]);
 	}
 
+	bool AddOpen(int index)
+	{
+		size_t count = 0;
+		const timeline::Kind* kinds = timeline::OpenKinds(&count);
+		if (index < 0 || static_cast<size_t>(index) >= count)
+			return false;
+		void* self = Timeline();
+		return self && CallAdd(self, kinds[index]);
+	}
+
 	bool SetMode(Mode mode)
 	{
 		void* self = Timeline();
@@ -138,6 +148,7 @@ namespace timeline_steam
 #else
 	bool Available() { return false; }
 	bool Add(int) { return false; }
+	bool AddOpen(int) { return false; }
 	bool SetMode(Mode) { return false; }
 #endif
 }

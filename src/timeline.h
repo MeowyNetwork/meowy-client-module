@@ -53,6 +53,11 @@ namespace timeline
 	// NUL or trailing text never matches), or -1.
 	int FindKind(const char* id, size_t len);
 
+	// The kinds a server other than ours may use once the player granted it
+	// "timeline" (server_grants.h): generic, and the words are still the pack's.
+	const Kind* OpenKinds(size_t* count);
+	int FindOpenKind(const char* id, size_t len);
+
 	enum class Refusal
 	{
 		None,
@@ -60,6 +65,7 @@ namespace timeline
 		UnknownKind,
 		Unavailable,
 		RateLimited,
+		NotGranted,     // another public server the player hasn't allowed this
 	};
 	// The reason string Lua gets with `false`.
 	const char* Describe(Refusal r);
@@ -83,11 +89,14 @@ namespace timeline
 	struct Inputs
 	{
 		bool ourServer = false;   // server_gate::Check() == Allowed
+		bool otherServer = false; // on another public server
+		bool granted = false;     // ... which the player granted "timeline": OpenKinds() only
 		bool available = false;   // timeline_steam::Available()
 		uint64_t nowMs = 0;
 	};
 
 	// Runs the four checks. On None, *kindIndex is the kind to send and the
-	// limiter has counted it.
+	// limiter has counted it. On a granted server it indexes OpenKinds(), on
+	// ours Kinds().
 	Refusal Decide(const char* kind, size_t len, const Inputs& in, RateLimiter& limiter, int* kindIndex);
 }

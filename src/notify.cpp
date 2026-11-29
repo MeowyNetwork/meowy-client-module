@@ -130,12 +130,51 @@ namespace notify
 		return true;
 	}
 
+	namespace
+	{
+		// For servers the player granted "notify" (agreed 2026-11-29).
+		const Kind kOpenKinds[] = {
+			{ "attention", L"Something needs your attention." },
+			{ "attacked", L"You are under attack." },
+			{ "property_attacked", L"Your property is under attack." },
+			{ "arrested", L"You were arrested." },
+			{ "released", L"You were released." },
+			{ "died", L"You died." },
+			{ "round_start", L"A new round is starting." },
+			{ "your_turn", L"It's your turn." },
+			{ "event_start", L"An event is starting." },
+			{ "server_restart", L"The server is about to restart." },
+			{ "message", L"You have a new message." },
+			{ "staff_message", L"A staff member wants to talk to you." },
+		};
+		constexpr size_t kOpenCount = sizeof(kOpenKinds) / sizeof(kOpenKinds[0]);
+		static_assert(kOpenCount <= 64, "RateLimiter tracks at most 64 kinds");
+	}
+
+	const Kind* OpenKinds(size_t* count)
+	{
+		if (count)
+			*count = kOpenCount;
+		return kOpenKinds;
+	}
+
+	int FindOpenKind(const char* id, size_t len)
+	{
+		if (!id)
+			return -1;
+		for (size_t i = 0; i < kOpenCount; ++i)
+			if (std::strlen(kOpenKinds[i].id) == len && std::memcmp(kOpenKinds[i].id, id, len) == 0)
+				return static_cast<int>(i);
+		return -1;
+	}
+
 	const char* Describe(Refusal r)
 	{
 		switch (r)
 		{
 		case Refusal::None: return "ok";
 		case Refusal::NotOurServer: return "only works on Meowy Network servers";
+		case Refusal::NotGranted: return "the player hasn't allowed this server";
 		case Refusal::UnknownKind: return "unknown kind";
 		case Refusal::Disabled: return "disabled";
 		case Refusal::Focused: return "focused";
@@ -181,9 +220,10 @@ namespace notify
 
 	Refusal Decide(const char* kind, size_t len, const Inputs& in, RateLimiter& limiter, int* kindIndex)
 	{
-		if (!in.ourServer)
-			return Refusal::NotOurServer;
-		int index = FindKind(kind, len);
+		if (!in.ourServer && !in.granted)
+			return in.otherServer ? Refusal::NotGranted : Refusal::NotOurServer;
+		// Ours: the catalogue's kinds. A granted server: the open ones only.
+		int index = in.ourServer ? FindKind(kind, len) : FindOpenKind(kind, len);
 		if (index < 0)
 			return Refusal::UnknownKind;
 		if (!in.enabled)
