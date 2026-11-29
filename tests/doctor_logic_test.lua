@@ -180,6 +180,11 @@ end
 check("nil facts", ids((M.diagnose(nil, nil))), "")
 check("junk adapters", ids((M.diagnose({ gpu_time_known = true, adapters = { 1, "x", { share = "1" } } }, nil))), "")
 
+-- The game's web browser in the report.
+check("browser: not known yet", M.browserLine(nil, nil), nil)
+check("browser: stock", M.browserLine(86, false), "Web browser: Chromium 86, as Garry's Mod ships it")
+check("browser: GModPatchTool's", M.browserLine(137, true), "Web browser: Chromium 137, replaced by GModPatchTool (it plays H.264 video)")
+check("browser: version unknown", M.browserLine(0, false), "Web browser: Chromium, as Garry's Mod ships it")
 -- Storage rows.
 local DOT = " \194\183 "
 local GB = 1024 * 1024 * 1024

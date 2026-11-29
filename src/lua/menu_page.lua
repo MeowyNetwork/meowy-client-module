@@ -770,6 +770,15 @@ local handlers = {
 	browse_presets = function(v)
 		if isstring(v) and v:sub(1, 1) == "[" and not v:find("[%c]") and cookie and isfunction(cookie.Set) then cookie.Set(BROWSE_PRESETS, v) end
 	end,
+	-- The game's web browser, as the page itself reports it (asked once per
+	-- page, below): Chromium's major version times two, plus one when it plays
+	-- H.264 video. Stock Garry's Mod doesn't; GModPatchTool's replacement does
+	-- (the tool's own way of detecting itself). For the PC doctor's report.
+	cef = function(v)
+		v = math.floor(tonumber(v) or -1)
+		if v < 0 or v > 2000 then return end
+		browse.cefChrome, browse.cefH264 = math.floor(v / 2), v % 2 == 1
+	end,
 	join = function(v) MeowyClientPackHomeJoin(tonumber(v)) end,
 	intent = function(v) MeowyClientPackHomeIntent(tonumber(v)) end,
 	-- A home row's "Get ready" (its content line, shell.js).
@@ -787,6 +796,13 @@ local handlers = {
 
 -- Values are short, but for these: a password, an address to find, the browser's settings.
 local LONG_VALUES = { browse_pass = 90, browse_find = 64, browse_prefs = 600, browse_hidden = 8000, browse_presets = 2400 }
+
+-- The game's web browser: Chromium's major version (0: unknown) and whether it
+-- plays H.264, or nil while the page hasn't said.
+function MeowyClientPackCef()
+	if browse.cefChrome == nil then return nil end
+	return browse.cefChrome, browse.cefH264
+end
 
 local function post(kind, value)
 	if not menuPage.ours then return end   -- only while our home shows
@@ -851,6 +867,7 @@ local function tick()
 			sent, zoomSent, nextLook, addonsSent, loaded = nil, nil, 0, nil, nil
 			browse.prepSent = nil
 			browse.colourSent = nil
+			browse.cefAsked = nil
 			queueSent = nil   -- the new page is told again
 			rulesAsked = {}   -- and has no server's settings yet
 			friendsSent = nil
@@ -933,6 +950,13 @@ local function tick()
 		end
 		if zoom ~= zoomSent then log("menu page: zoom %s", string.format("%.2f", zoom)) end
 		zoomSent = zoom
+	end
+	-- Which web browser the game has (the "cef" handler): asked of our page once.
+	if menuPage.ours and not browse.cefAsked and not away and menuVisible() then
+		browse.cefAsked = true
+		pnlMainMenu:Call("(function () { try { var m = /Chrome.([0-9]+)/.exec(navigator.userAgent); "
+			.. "var h = document.createElement('video').canPlayType('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"') === 'probably'; "
+			.. "meowy.post('cef', (m ? parseInt(m[1], 10) : 0) * 2 + (h ? 1 : 0)); } catch (e) {} })();")
 	end
 	-- Colour-blind-safe colours (meowy_menu_colourblind): a class on the page,
 	-- sent the same way (when it changes or the page has reloaded).

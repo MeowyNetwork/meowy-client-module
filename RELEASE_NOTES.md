@@ -1,5 +1,6 @@
 **Coming in the next release:**
 
+- **The PC doctor knows about GModPatchTool.** Its report now says whether the game's built-in web browser is the stock one or GModPatchTool's replacement, with the Chromium version.
 - **Free up disk space.** The PC doctor's storage list now has buttons to clear the game cache, server downloads and old crash dumps. Two clicks, never while you're on a server, and the game fetches what it needs again.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.

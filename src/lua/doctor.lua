@@ -61,6 +61,10 @@ function DoctorUI.diagnose()
 			text = crash.cause, run = function() meowy.CrashExplain() end, action_label = "What happened?" })
 		report[#report + 1] = "Last crash: " .. tostring(crash.what)
 	end
+	-- The game's web browser (menu_page.lua, a later chunk): stock or GModPatchTool's.
+	local okCef, chrome, h264 = pcall(function() if MeowyClientPackCef then return MeowyClientPackCef() end end)
+	local browserLine = okCef and Doctor.browserLine(chrome, h264) or nil
+	if browserLine then report[#report + 1] = browserLine end
 	if type(facts.audio) == "table" then
 		report[#report + 1] = "Sound device changes: " .. (not followOn() and "not followed (meowy_audio_follow 0)"
 			or audio.next == math.huge and "can't be watched" or "followed")

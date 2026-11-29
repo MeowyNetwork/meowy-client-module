@@ -438,6 +438,7 @@ local function world(opts)
 			elseif js:find("window.MeowyBrowse", 1, true) then w.browseJS = js w.browseCalls = w.browseCalls or {} w.browseCalls[#w.browseCalls + 1] = js
 			elseif js:find("window.MeowyShell(", 1, true) then w.shellJS = js w.shellSends = (w.shellSends or 0) + 1
 			elseif js:find("style.zoom", 1, true) then w.zoomCalls = w.zoomCalls or {} w.zoomCalls[#w.zoomCalls + 1] = js
+			elseif js:find("meowy.post('cef'", 1, true) then w.cefAsks = (w.cefAsks or 0) + 1   -- which web browser the game has
 			else
 				w.js = js
 				if js:find("OpenOptionsDialog", 1, true) then w.entryCode = js w.entryCodeSends = (w.entryCodeSends or 0) + 1 end
@@ -1802,6 +1803,27 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- The game's web browser: asked of our page once, kept for the doctor's report.
+do
+	local ww = world({ settings = ON, menu = true, convars = PAGE_ON })
+	local asked = 0
+	local real = ww.env.pnlMainMenu.Call
+	ww.env.pnlMainMenu.Call = function(self, js) if js:find("meowy.post('cef'", 1, true) then asked = asked + 1 end return real(self, js) end
+	ww.run(3)
+	check("browser: the page is asked once", asked, 1)
+	check("browser: nothing known before it answers", ww.env.MeowyClientPackCef(), nil)
+	ww.post("cef", 137 * 2 + 1)
+	local chrome, h264 = ww.env.MeowyClientPackCef()
+	check("browser: GModPatchTool's Chromium, playing H.264", tostring(chrome) .. " " .. tostring(h264), "137 true")
+	ww.post("cef", 86 * 2)
+	chrome, h264 = ww.env.MeowyClientPackCef()
+	check("browser: the game's own", tostring(chrome) .. " " .. tostring(h264), "86 false")
+	ww.post("cef", -5)
+	ww.post("cef", "x")
+	check("browser: nonsense changes nothing", (ww.env.MeowyClientPackCef()), 86)
+	ww.concommands.meowy_doctor()
+	check("browser: in the doctor's report", (ww.printed or ""):find("Web browser: Chromium 86, as Garry's Mod ships it", 1, true) ~= nil, true)
+end
 -- Colour-blind-safe colours: a class on the page, on and off, and again on a new page.
 do
 	local function classCalls(ww)
