@@ -149,6 +149,18 @@ console (`meowy_console_key`), Menu text size (`meowy_menu_scale`), Continue whe
 always put back), and Multicore rendering (`meowy_multicore`, see *Multicore rendering on by default*).
 Its other tab is the PC doctor.
 
+**Finding a setting.** The settings window has a search box in its header. Type a word or two and the
+page becomes every switch and choice from General, Privacy and Performance whose title or description
+has all of them, under its tab's name. Picking a tab or emptying the box ends the search.
+
+**Your settings as text.** At the bottom of General, **Copy all settings** puts every pack setting on
+the clipboard as plain `name=value` lines under a `meowy-settings 1` header, to keep in a file or move
+to another PC. **Paste settings** opens a box to paste such a copy into; **Use these settings** applies
+the lines that name a setting this version has and whose value differs, and says how many changed and
+how many lines it skipped. Values are checked the way the console's are (no quotes, semicolons or
+control characters). The copy holds settings only: no account, no addresses of yours beyond what you
+typed into a setting yourself (the settings guard's server list, if you use it).
+
 At the first start (and once on 1.8.1 for an install that had the pack before) a welcome window says what
 the pack does and shows two switches, as they are: the server-list reports and the data folder per
 server. It is shown once (`welcome_1` in `repairs.txt`), whether you answer it or press Escape.

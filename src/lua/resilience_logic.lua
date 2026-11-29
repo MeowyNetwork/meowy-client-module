@@ -298,6 +298,71 @@ end
 -- unknown), kept apart so a long name never hides the time. address: the
 -- engine's (checked natively); name: the server's own (cleaned natively, may
 -- be empty); since, now: unix times.
+-- Meowy settings' search: every word of the query is somewhere in a setting's
+-- title or description, any case. An empty query matches nothing.
+function M.settingMatches(text, query)
+	text, query = string.lower(tostring(text or "")), string.lower(tostring(query or ""))
+	local any = false
+	for word in string.gmatch(query, "%S+") do
+		any = true
+		if not string.find(text, word, 1, true) then return false end
+	end
+	return any
+end
+
+-- The pack's settings as text to keep or share ("Copy all settings"), and read
+-- back ("Paste settings"). list: meowy.SettingsList()'s entries.
+--   meowy-settings 1
+--   name=value          (sorted by name)
+-- Left out both ways: settings that only make sense on the PC that set them.
+M.SETTINGS_HEAD = "meowy-settings 1"
+M.SETTINGS_SKIP = { meowy_menu_version = true }
+M.SETTINGS_MAX_TEXT = 64 * 1024
+local function settingValueOk(v)
+	return #v <= 1024 and not string.find(v, "[%c\";]")
+end
+function M.exportSettings(list)
+	local lines = {}
+	for _, s in ipairs(type(list) == "table" and list or {}) do
+		if type(s) == "table" and type(s.name) == "string" and not M.SETTINGS_SKIP[s.name] then
+			local v = tostring(s.value == nil and "" or s.value)
+			if settingValueOk(v) then lines[#lines + 1] = s.name .. "=" .. v end
+		end
+	end
+	table.sort(lines)
+	return M.SETTINGS_HEAD .. "\n" .. table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
+end
+-- Returns changes ({ { name, value }, ... }: known settings whose value differs
+-- from now), how many lines were skipped (unknown names, values that can't be
+-- a setting's), or nil and why when the text isn't a copy of the settings.
+function M.importSettings(text, list)
+	if type(text) ~= "string" or #text > M.SETTINGS_MAX_TEXT then return nil, "That's too long to be a copy of Meowy settings." end
+	local known = {}
+	for _, s in ipairs(type(list) == "table" and list or {}) do
+		if type(s) == "table" and type(s.name) == "string" then known[s.name] = tostring(s.value == nil and "" or s.value) end
+	end
+	local changes, skipped, seenHead, seen = {}, 0, false, {}
+	for line in string.gmatch(string.gsub(text, "\r", "") .. "\n", "([^\n]*)\n") do
+		line = string.match(line, "^%s*(.-)%s*$")
+		if line ~= "" then
+			if not seenHead then
+				if line ~= M.SETTINGS_HEAD then return nil, "That isn't a copy of Meowy settings." end
+				seenHead = true
+			else
+				local name, value = string.match(line, "^([%l%d_]+)=(.*)$")
+				if name and known[name] ~= nil and not M.SETTINGS_SKIP[name] and not seen[name] and settingValueOk(value) then
+					seen[name] = true
+					if value ~= known[name] then changes[#changes + 1] = { name, value } end
+				else
+					skipped = skipped + 1
+				end
+			end
+		end
+	end
+	if not seenHead then return nil, "That isn't a copy of Meowy settings." end
+	return changes, skipped
+end
+
 function M.continueEntry(address, name, since, now)
 	if type(address) ~= "string" or address == "" then return nil end
 	local label = (type(name) == "string" and string.find(name, "%S")) and name or address

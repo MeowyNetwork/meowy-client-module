@@ -224,6 +224,7 @@ local function openSettings(startTab)
 	end
 
 	local pages, show = {}, nil
+	local transfer = { note = nil, pasting = false }   -- "Your settings": the copy and paste buttons' state
 	local settingToggle, settingChoice, heading
 	pages.general = function()
 		local blocks = { UI.Label(nil, "Connection") }
@@ -443,6 +444,62 @@ local function openSettings(startTab)
 				ErrorNoHalt("[Meowy Client Pack] settings: " .. tostring(more) .. "\n")
 			end
 		end
+		-- Every setting as text, to keep or to move to another PC, and back.
+		if meowy.SettingsList and Logic.exportSettings then
+			heading(blocks, "Your settings")
+			local copy = UI.Button(nil, "Copy all settings", "secondary", function()
+				if SetClipboardText then SetClipboardText(Logic.exportSettings(meowy.SettingsList())) end
+				transfer.note, transfer.pasting = "Copied. Paste it into a file or a message to keep it or to move it to another PC.", false
+				if show then show("general") end
+			end)
+			copy.meowyButton = "settings_copy"
+			copy.gapBefore = S(10)
+			blocks[#blocks + 1] = copy
+			if transfer.pasting then
+				local box = vgui.Create("DTextEntry")
+				box:SetMultiline(true)
+				box:SetFont("MeowyPack.Small")
+				box.h = S(110)
+				box.Fit = function(self, width) self:SetSize(width, self.h) return self.h end
+				box.meowyPaste = true
+				box.gapBefore = S(8)
+				blocks[#blocks + 1] = box
+				local apply = UI.Button(nil, "Use these settings", "primary", function()
+					local changes, skipped = Logic.importSettings(box:GetValue() or "", meowy.SettingsList())
+					if not changes then
+						transfer.note = skipped   -- why it isn't one
+					else
+						-- Through the console, as every switch here: the pack's own change.
+						for _, c in ipairs(changes) do RunConsoleCommand(c[1], c[2]) end
+						transfer.note = (#changes == 0 and "Nothing to change: these are your settings already."
+							or (#changes == 1 and "1 setting changed." or #changes .. " settings changed."))
+							.. (skipped > 0 and (" " .. skipped .. (skipped == 1 and " line wasn't a setting of this version." or " lines weren't settings of this version.")) or "")
+						transfer.pasting = false
+					end
+					-- Now for what it says, and again on the next frame (navPanel.Think):
+					-- the console has taken the changes by then, so the switches show them.
+					transfer.again = true
+					if show then show("general") end
+				end)
+				apply.meowyButton = "settings_apply"
+				apply.gapBefore = S(8)
+				blocks[#blocks + 1] = apply
+			else
+				local paste = UI.Button(nil, "Paste settings", "secondary", function()
+					transfer.pasting, transfer.note = true, "Paste a copy of Meowy settings into the box (Ctrl+V), then choose Use these settings."
+					if show then show("general") end
+				end)
+				paste.meowyButton = "settings_paste"
+				paste.gapBefore = S(8)
+				blocks[#blocks + 1] = paste
+			end
+			if transfer.note then
+				local n = UI.Text(nil, transfer.note, "MeowyPack.Small", C.body)
+				n.gapBefore = S(8)
+				n.meowyTransfer = "note"
+				blocks[#blocks + 1] = n
+			end
+		end
 		return blocks
 	end
 	-- A switch for a setting another chunk owns (module.cpp, console.lua, ...),
@@ -613,9 +670,74 @@ local function openSettings(startTab)
 	-- measured, the page (still the one showing) is built again with the rows.
 	navPanel.meowyNav = true
 	navPanel.Think = function()
+		if transfer.again and current == "general" then
+			transfer.again = false
+			show("general")
+			return
+		end
 		if current ~= "doctor" or not (DoctorUI and DoctorUI.storagePoll) then return end
 		local ok, again = pcall(DoctorUI.storagePoll)
 		if ok and again then show("doctor") end
+	end
+
+	-- Search: a box in the header. While it holds anything, the page is every
+	-- switch and choice of General, Privacy and Performance whose title or
+	-- description has all the words typed, under its tab's name.
+	local SEARCHED = { { "general", "General" }, { "privacy", "Privacy" }, { "performance", "Performance" } }
+	local query, beforeSearch = "", nil
+	pages.search = function()
+		local out = {}
+		for _, tabOf in ipairs(SEARCHED) do
+			local ok, blocks = pcall(pages[tabOf[1]])
+			local first = true
+			for _, b in ipairs(ok and blocks or {}) do
+				local isSetting = (b.meowyToggle ~= nil or b.meowyChoice ~= nil) and b.title ~= nil
+				local text = isSetting and ((b.title.text or "") .. " " .. (b.desc and b.desc.text or "")) or ""
+				if isSetting and Logic.settingMatches(text, query) then
+					if first then
+						first = false
+						local l = UI.Label(nil, tabOf[2])
+						if #out > 0 then l.gapBefore = S(22) end
+						out[#out + 1] = l
+					end
+					b.gapBefore = S(10)
+					out[#out + 1] = b
+				elseif b.Remove then
+					b:Remove()   -- built for nothing: not left behind
+				end
+			end
+		end
+		if #out == 0 then
+			out[1] = UI.Text(nil, "No setting matches \"" .. query .. "\".", "MeowyPack.Body", C.body)
+			out[1].meowySearchEmpty = true
+		end
+		return out
+	end
+	local search = vgui.Create("DTextEntry", card)
+	search.meowySearch = true
+	search:SetSize(S(200), S(32))
+	search:SetPos(W - S(18) - x.w - S(14) - S(200), math.floor((headerH - S(32)) / 2))
+	search:SetFont("MeowyPack.Body")
+	search:SetUpdateOnType(true)
+	search:SetPaintBackground(false)
+	search:SetTextColor(C.text)
+	search:SetCursorColor(C.text)
+	search.Paint = function(self, w, h)
+		UI.box(S(8), 0, 0, w, h, C.surface, self:HasFocus() and C.accent or C.border)
+		if (self:GetValue() or "") == "" then draw.SimpleText("Search settings", "MeowyPack.Body", S(10), h / 2, C.dim, UI.LEFT, UI.CENTER) end
+		self:DrawTextEntryText(C.text, C.accentSoft or C.accent, C.text)
+		return true
+	end
+	search.OnChange = function(self)
+		local q = string.match(tostring(self:GetValue() or ""), "^%s*(.-)%s*$")
+		if q == query then return end
+		query = q
+		if q == "" then
+			show(pages[beforeSearch or ""] and beforeSearch or "general")
+		else
+			if current ~= "search" then beforeSearch = current end
+			show("search")
+		end
 	end
 
 	local navY = S(14)
@@ -643,7 +765,14 @@ local function openSettings(startTab)
 			end
 			return true
 		end
-		b.DoClick = function() show(id) end
+		b.DoClick = function()
+			-- A tab picked while searching: the search is over.
+			if query ~= "" then
+				query = ""
+				search:SetText("")
+			end
+			show(id)
+		end
 		return b
 	end
 	tab("general", "General")
