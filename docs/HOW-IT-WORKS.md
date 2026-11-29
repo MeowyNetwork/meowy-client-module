@@ -182,8 +182,10 @@ line and Workshop summary (`content_logic.lua`), why a server is marked (`browse
 "Forget this server" removed. Each of those modules has `M.T` (English with the places filled, until
 `menu_page.lua` puts its `pageText` there, which reads `STRINGS` in the language the page was last
 told). A server's own text (names, evidence) is never a key and never has places filled. Text made in
-Lua changes at its next refresh after a language change, not at once. Not through the table yet: the
-party card's lines and notices, Meowy settings, the console, and what the console commands print.
+Lua changes at its next refresh after a language change, not at once. Parties use it too
+(`party.lua`, `party_logic.lua`): the card's notices ("You joined the party"), a member with no name,
+the Escape menu's line, and the countdown card and banner shown in game. Not through the table yet:
+Meowy settings, the console, and what the console commands print.
 
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
 13, 15, 18 or 21; any whole number from 11 to 24 works in the console). It sizes the Meowy console's

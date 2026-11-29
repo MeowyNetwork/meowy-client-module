@@ -92,5 +92,24 @@ check("escape line: stay", P.escapeLine(f).stay, true)
 check("escape line: members", P.escapeLine(m).text, "3 members \194\183 led by Ann")
 check("escape line: none", P.escapeLine(P.model(nil, nil, 0, {}, nil)), nil)
 
+-- Its text goes through M.T (party.lua puts the menu's lookup there).
+do
+	local english = P.T
+	local st = { owner = "1", self = "2", members = { { id = "1", name = "" }, { id = "2", name = "Me" } } }
+	local before = P.escapeLine(P.model(st, nil, 0, {}, nil)).text
+	local words = { ["Someone"] = "Jemand", ["{0} members"] = "{0} Mitglieder", ["led by {0}"] = "geleitet von {0}",
+		["Following {0} to {1} in {2} s"] = "In {2} s mit {0} nach {1}" }
+	P.T = function(s, ...) return P.fill(words[s] or s, ...) end
+	local m = P.model(st, nil, 0, { { ingmod = true, name = "" } }, nil)
+	check("text: a member with no name", m.party.members[1].n, "Jemand")
+	check("text: a friend with no name", m.friends[1].n, "Jemand")
+	check("text: the Escape menu's line", P.escapeLine(m).text, "2 Mitglieder \194\183 geleitet von Jemand")
+	m.party.follow = { by = "{1}", to = "Big RP", left = 7 }
+	check("text: places in any order, a name never filled", P.escapeLine(m).text, "In 7 s mit {1} nach Big RP")
+	P.T = english
+	check("text: English again", P.escapeLine(P.model(st, nil, 0, {}, nil)).text, before)
+	check("text: as it always read", before, "2 members \194\183 led by Someone")
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 if failures > 0 then os.exit(1) end

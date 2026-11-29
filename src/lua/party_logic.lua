@@ -10,6 +10,16 @@
 -- (`at`, `atname`) so everyone sees the party's servers.
 local M = {}
 
+-- Text for the page and the cards: the English is the key, {0} {1} are filled
+-- in from what follows. party.lua puts the menu's lookup in M.T (Home.T);
+-- until then, and in tests, it's the English as written.
+function M.fill(s, ...)
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
+M.T = M.fill
+local function T(...) return M.T(...) end
+
 M.FOLLOW_SECONDS = 10
 M.MIN_GAP = 30
 M.MAX_MEMBERS = 8
@@ -95,7 +105,7 @@ function M.model(state, follow, now, friends, notice)
 			if i > M.MAX_MEMBERS * 2 then break end
 			local lead = m.id == state.owner
 			local name = clean(m.name, 32)
-			if name == "" then name = "Someone" end
+			if name == "" then name = T("Someone") end
 			if lead then leaderName = name end
 			local where = validAddress(m.at) and (clean(m.atname, 64) ~= "" and clean(m.atname, 64) or m.at) or ""
 			members[#members + 1] = { n = name, w = where, me = m.id == state.self, l = lead, k = m.pack ~= nil and m.pack ~= "",
@@ -111,7 +121,7 @@ function M.model(state, follow, now, friends, notice)
 	out.friends = {}
 	for _, f in ipairs(friends or {}) do
 		if #out.friends >= 8 then break end
-		if f.ingmod then out.friends[#out.friends + 1] = { n = clean(f.name, 32) ~= "" and clean(f.name, 32) or "Someone", p = f.pack == true } end
+		if f.ingmod then out.friends[#out.friends + 1] = { n = clean(f.name, 32) ~= "" and clean(f.name, 32) or T("Someone"), p = f.pack == true } end
 	end
 	return out
 end
@@ -121,9 +131,9 @@ function M.escapeLine(model)
 	local p = model and model.party
 	if not p then return nil end
 	if p.follow then
-		return { text = "Following " .. p.follow.by .. " to " .. p.follow.to .. " in " .. p.follow.left .. " s", stay = true }
+		return { text = T("Following {0} to {1} in {2} s", p.follow.by, p.follow.to, p.follow.left), stay = true }
 	end
-	return { text = #p.members .. (#p.members == 1 and " member" or " members") .. (p.leader and " \194\183 you lead" or " \194\183 led by " .. p.leaderName), stay = false }
+	return { text = (#p.members == 1 and T("1 member") or T("{0} members", #p.members)) .. " \194\183 " .. (p.leader and T("you lead") or T("led by {0}", p.leaderName)), stay = false }
 end
 
 return M
