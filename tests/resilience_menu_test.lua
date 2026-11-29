@@ -1803,6 +1803,37 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Player-count history: the whole body fetched once, the picked server's counts to the page.
+do
+	local ww = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })
+	local fetches, result = 0, nil
+	ww.env.meowy.ServerIndexFetch = function() return false end
+	ww.env.meowy.ServerIndexTake = function() end
+	ww.env.meowy.ServerHistoryFetch = function() fetches = fetches + 1 return true end
+	ww.env.meowy.ServerHistoryTake = function() local r = result result = nil if r then return r[1], r[2] end end
+	ww.run(1)
+	check("history: nothing asked before Find servers opens", fetches, 0)
+	ww.post("browse")
+	ww.sq = { { address = "1.2.3.4:27015", name = "A server", map = "rp_x", tags = "", desc = "DarkRP", players = 4, max = 64, bots = 0, ping = 30, pass = false } }
+	ww.sqDone = true
+	ww.run(2)
+	check("history: nothing asked until a server is picked", fetches, 0)
+	local function sentHistory()
+		local last
+		for _, js in ipairs(ww.browseCalls or {}) do if js:find("MeowyBrowse.history(", 1, true) then last = js end end
+		return last
+	end
+	ww.post("browse_select", 1)
+	ww.run(1)
+	check("history: asked once one is", fetches, 1)
+	check("history: nothing sent before it arrives", sentHistory(), nil)
+	result = { "ok", "meowy-history 1 1795000000 3600 48\n1.2.3.4:27015 " .. string.rep("00", 46) .. "0aff\n" }
+	ww.run(1)
+	local js = sentHistory() or ""
+	check("history: the picked server's counts go to the page", js:find('MeowyBrowse.history("1.2.3.4:27015", 1795000000, [0,', 1, true) ~= nil and js:find(",10,255]", 1, true) ~= nil, true)
+	ww.run(60)
+	check("history: not fetched again within the half hour", fetches, 1)
+end
 -- The game's web browser: asked of our page once, kept for the doctor's report.
 do
 	local ww = world({ settings = ON, menu = true, convars = PAGE_ON })

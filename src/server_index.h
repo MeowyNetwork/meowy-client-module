@@ -35,6 +35,16 @@ namespace server_index
 	// One line for a status command.
 	std::string Describe();
 
+	// Player-count history: https://meowynetwork.com/api/pack/history, the
+	// busiest count per hour over two days for every server that had anyone on
+	// it, as one text body ("meowy-history 1 <from> 3600 48", then a line a
+	// server). Always the whole body: which server the player looks at never
+	// leaves this PC. The same rules as the index (worker thread, gzip,
+	// If-None-Match, no redirects, 2 MB at most, only a whole body is "ok").
+	// Result::geo is unused. menu_page.lua checks every line.
+	bool FetchHistory();
+	Result TakeHistory();
+
 	// The ping memory: the whole file (JSON), "" when there is none.
 	std::string LoadPings(const std::wstring& dataDir);
 	// Replaces it. False for anything but a JSON object of at most 256 KB.

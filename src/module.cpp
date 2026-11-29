@@ -2853,6 +2853,30 @@ namespace
 		return 4;
 	}
 
+	// ServerHistoryFetch() -> true when a fetch of the player-count history
+	// started; ServerHistoryTake() -> nil while nothing finished, else status
+	// ("ok", "same", "error: ...") and the body (text for "ok", else "").
+	// menu_page.lua checks every line (BrowseLogic.parseHistory).
+	int ServerHistoryFetch(lua_State* L)
+	{
+		L->luabase->PushBool(server_index::FetchHistory());
+		return 1;
+	}
+
+	int ServerHistoryTake(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		server_index::Result r = server_index::TakeHistory();
+		if (!r.ready)
+		{
+			LUA->PushNil();
+			return 1;
+		}
+		LUA->PushString(r.status.c_str(), static_cast<unsigned int>(r.status.size()));
+		LUA->PushString(r.body.c_str(), static_cast<unsigned int>(r.body.size()));
+		return 2;
+	}
+
 	int ServerIndexState(lua_State* L)
 	{
 		L->luabase->PushString(server_index::Describe().c_str());
@@ -4692,6 +4716,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "ServerQueryState", Guarded<ServerQueryState>);
 	SetFunction(LUA, "ServerIndexFetch", Guarded<ServerIndexFetch>);
 	SetFunction(LUA, "ServerIndexTake", Guarded<ServerIndexTake>);
+	SetFunction(LUA, "ServerHistoryFetch", Guarded<ServerHistoryFetch>);
+	SetFunction(LUA, "ServerHistoryTake", Guarded<ServerHistoryTake>);
 	SetFunction(LUA, "ServerIndexState", Guarded<ServerIndexState>);
 	SetFunction(LUA, "PingMemoryLoad", Guarded<PingMemoryLoad>);
 	SetFunction(LUA, "PingMemorySave", Guarded<PingMemorySave>);

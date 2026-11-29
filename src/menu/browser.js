@@ -233,6 +233,7 @@
 	for (var tn = 0; tn < TABS.length; tn++) TAB_NAMES[TABS[tn][0]] = TABS[tn][1];
 	var DETAIL_W = 340, REFRESH_MS = 10000, SELECT_MS = 250, PREFS_MS = 800, PREFS_MAX = 600, PLAYERS_MAX = 256;
 	// The hide list (addresses, oldest dropped first) and the saved filter presets.
+	var HIST_H = 36;   // the history chart's tallest bar, in pixels
 	var TILE_W = 298, PAGE_ROWS = 10;   // a gamemode tile with its margin; rows a Page Up/Down moves
 	var HIDDEN_MAX = 300, HIDDEN_TEXT = 8000, PRESETS_MAX = 8, PRESET_NAME = 24, PRESETS_TEXT = 2400;
 	var INDEX_REFRESH_MS = 60000;   // a newer index while the Internet list from it stays open
@@ -305,6 +306,9 @@
 		+ '#meowy-browser .mb-flagchip { display: inline-block; font-size: 12px; padding: 3px 7px; margin: 2px 4px 2px 0; border-radius: 10px; background: rgba(255,255,255,0.12); cursor: pointer; text-transform: uppercase; }'
 		+ '#meowy-browser .mb-flagchip img { width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px; }'
 		+ '#meowy-browser .mb-srow.hid { opacity: 0.45; }'
+		+ '#meowy-browser .mb-hist { height: 38px; line-height: 38px; white-space: nowrap; overflow: hidden; margin: 4px 0 2px; }'
+		+ '#meowy-browser .mb-hbar { display: inline-block; width: 5px; margin-right: 1px; vertical-align: bottom; background: rgba(255,255,255,0.6); border-radius: 1px; }'
+		+ '#meowy-browser .mb-hbar.none { background: rgba(255,255,255,0.18); }'
 		// Colour-blind-safe colours (the page's meowy-cb class, menu_page.lua): blue for good, orange for bad.
 		+ '.meowy-cb #meowy-browser .mb-tag.good { background: rgba(70,140,255,0.65); }'
 		+ '.meowy-cb #meowy-browser .mb-tag.old, .meowy-cb #meowy-browser .mb-tag.bad { background: rgba(255,165,40,0.75); color: #111; }'
@@ -380,6 +384,8 @@
 		// Servers' settings by address (MeowyBrowse.rules: [[name, value], ...], sorted), and whether the whole list shows.
 		rules: dict(), rulesN: 0, rulesOpen: false,
 		gmSel: -1,   // the gamemode tile the keyboard marked (an index into the tiles drawn), -1: none
+		// Players per hour by address (MeowyBrowse.history: { from: unix time of the first hour, p: [counts] } or false).
+		hist: dict(), histN: 0,
 		// Steam friends by the server they're on (MeowyBrowse.friends: { address: [names] }).
 		friends: dict(),
 		prep: null   // the picked server's content line: { i, text, ask } (home.lua, via MeowyBrowse.prep)
@@ -1119,6 +1125,32 @@
 			box.appendChild(row);
 		}
 	}
+	// The picked server's last two days: a bar an hour (its busiest count),
+	// and when it was busiest, in this PC's own time.
+	function drawHistory(s) {
+		var box = ui.dHist;
+		if (!box) return;
+		clear(box);
+		var h = st.hist[s.address];
+		if (!h || !h.p || !h.p.length) return;
+		var max = 0, at = 0;
+		for (var i = 0; i < h.p.length; i++) if (h.p[i] >= max) { max = h.p[i]; at = i; }
+		if (max <= 0) return;
+		box.appendChild(node('div', 'mb-label', 'Players, last ' + h.p.length + ' hours'));
+		var chart = node('div', 'mb-hist');
+		for (var k = 0; k < h.p.length; k++) {
+			var bar = node('span', 'mb-hbar' + (h.p[k] > 0 ? '' : ' none'));
+			bar.style.height = Math.max(1, Math.round(h.p[k] / max * HIST_H)) + 'px';
+			var ago = h.p.length - 1 - k;
+			bar.title = plural(h.p[k], 'player', 'players') + ' at most, ' + (ago === 0 ? 'this hour' : ago === 1 ? 'an hour ago' : ago + ' hours ago');
+			chart.appendChild(bar);
+		}
+		box.appendChild(chart);
+		var when = new Date((h.from + at * 3600) * 1000), hour = when.getHours();
+		var days = Math.floor((h.p.length - 1 - at) / 24);
+		box.appendChild(node('div', 'mb-small', 'Busiest: ' + plural(max, 'player', 'players') + ' around ' + (hour < 10 ? '0' : '') + hour + ':00'
+			+ (days === 0 ? '' : days === 1 ? ', a day ago' : ', ' + days + ' days ago')));
+	}
 	function buildDetail() {
 		var d = ui.detail;
 		if (!d || !ui.table) return;
@@ -1169,6 +1201,7 @@
 			take.onclick = function () { post('party_go', s.i); };
 			d.appendChild(take);
 		}
+		ui.dHist = d.appendChild(node('div'));
 		ui.dRules = d.appendChild(node('div'));
 		ui.dPlayers = d.appendChild(node('div'));
 		updateDetail();
@@ -1234,6 +1267,7 @@
 		}
 		ui.dFav.textContent = s.fav ? '\u2605 Favourite' : '\u2606 Add to favourites';
 		ui.dFav.className = 'mb-btn' + (s.fav ? ' on' : '');
+		drawHistory(s);
 		drawRules(s);
 		var box = ui.dPlayers;
 		clear(box);
@@ -1573,6 +1607,23 @@
 			if (!st.open) return;
 			drawRows(true);
 			if (st.sel !== null) updateDetail();
+		},
+		// A server's players per hour ({ from, counts }) or null for none; kept by address, a few dozen at most.
+		history: function (address, from, list) {
+			if (typeof address !== 'string') return;
+			var entry = false;
+			if (list && typeof list.length === 'number' && typeof from === 'number' && isFinite(from) && from > 0) {
+				var p = [];
+				for (var i = 0; i < list.length && p.length < 168; i++) p.push(clampInt(list[i], 0, 255));
+				if (p.length) entry = { from: Math.floor(from), p: p };
+			}
+			if (st.hist[address] === undefined) {
+				if (st.histN >= 60) { st.hist = dict(); st.histN = 0; }
+				st.histN++;
+			}
+			st.hist[address] = entry;
+			var s = selectedServer();
+			if (st.open && s && s.address === address) updateDetail();
 		},
 		// A server's settings arrived: kept by address (a few dozen at most), sorted by name.
 		rules: function (address, list) {

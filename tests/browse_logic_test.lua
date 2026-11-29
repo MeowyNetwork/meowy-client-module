@@ -162,5 +162,25 @@ check("why: kept short", #why <= 480, true)
 check("why: no verdict, nothing", B.why({ verdict = "ok" }), nil)
 check("why: junk, nothing", B.why("x"), nil)
 
+-- Player-count history: the backend's text body.
+do
+	local hex = string.rep("00", 46) .. "0aff"
+	local body = "meowy-history 1 1795000000 3600 48\n45.10.1.7:27015 " .. hex .. "\n45.10.2.7:27015 " .. string.rep("01", 48) .. "\n"
+		.. "bad line\n45.10.3.7:27015 " .. string.rep("0", 90) .. "\n45.10.1.7:27015 " .. string.rep("ff", 48) .. "\n"
+	local h = B.parseHistory(body)
+	check("history: read", h ~= nil and h.from, 1795000000)
+	check("history: two servers; a short line, a junk line and a repeat are skipped", h.count, 2)
+	local series = B.historySeries(h, "45.10.1.7:27015")
+	check("history: a server's hours, oldest first", #series .. " " .. series[47] .. " " .. series[48] .. " " .. series[1], "48 10 255 0")
+	check("history: a server it doesn't have", B.historySeries(h, "9.9.9.9:27015"), nil)
+	check("history: not a history", B.parseHistory("{\"v\":1}"), nil)
+	check("history: another step", B.parseHistory("meowy-history 1 1795000000 60 48\n"), nil)
+	check("history: too many hours", B.parseHistory("meowy-history 1 1795000000 3600 500\n"), nil)
+	check("history: another version", B.parseHistory("meowy-history 2 1795000000 3600 48\n"), nil)
+	check("history: a nonsense start", B.parseHistory("meowy-history 1 5 3600 48\n"), nil)
+	check("history: not text", B.parseHistory(nil), nil)
+	check("history: empty is fine", B.parseHistory("meowy-history 1 1795000000 3600 48\n").count, 0)
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 if failures > 0 then os.exit(1) end
