@@ -305,6 +305,14 @@
 		+ '#meowy-browser .mb-flagchip { display: inline-block; font-size: 12px; padding: 3px 7px; margin: 2px 4px 2px 0; border-radius: 10px; background: rgba(255,255,255,0.12); cursor: pointer; text-transform: uppercase; }'
 		+ '#meowy-browser .mb-flagchip img { width: 16px; height: 11px; margin-right: 4px; vertical-align: -1px; }'
 		+ '#meowy-browser .mb-srow.hid { opacity: 0.45; }'
+		// Colour-blind-safe colours (the page's meowy-cb class, menu_page.lua): blue for good, orange for bad.
+		+ '.meowy-cb #meowy-browser .mb-tag.good { background: rgba(70,140,255,0.65); }'
+		+ '.meowy-cb #meowy-browser .mb-tag.old, .meowy-cb #meowy-browser .mb-tag.bad { background: rgba(255,165,40,0.75); color: #111; }'
+		+ '.meowy-cb #meowy-browser .mb-bar { background: #7fb6ff; }'
+		+ '.meowy-cb #meowy-browser .mb-srow.nomap .mb-c-map { color: #ffc266; }'
+		+ '.meowy-cb #meowy-browser .mb-btn.off, .meowy-cb #meowy-browser .mb-flagchip.off { background: rgba(255,165,40,0.4); }'
+		+ '.meowy-cb #meowy-browser .mb-join, .meowy-cb #meowy-browser .mb-install { background: rgba(70,140,255,0.6); }'
+		+ '.meowy-cb #meowy-browser .mb-join:hover, .meowy-cb #meowy-browser .mb-install:hover { background: rgba(90,160,255,0.85); }'
 		+ '#meowy-browser .mb-tag.friend { font-size: 11px; background: rgba(120,200,255,0.4); text-transform: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: -3px; }'
 		+ '#meowy-browser .mb-rules { font-size: 13px; }'
 		+ '#meowy-browser .mb-rrow { position: relative; font-size: 12px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; }'
@@ -991,7 +999,8 @@
 		if (s.verC) name.appendChild(versionTag(s));
 		el.appendChild(name);
 		if (wide()) el.appendChild(node('span', 'mb-c-gm', s.gmName || s.gm));
-		var map = node('span', 'mb-c-map', s.map);
+		// A map you don't have: an arrow and a tooltip as well as its colour.
+		var map = node('span', 'mb-c-map', (s.hasmap ? '' : '\u2193 ') + s.map);
 		if (!s.hasmap) map.title = "You don't have this map: it downloads when you join";
 		el.appendChild(map);
 		el.appendChild(node('span', 'mb-c-ply', s.players + ' / ' + s.max));

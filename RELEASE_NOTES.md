@@ -8,6 +8,7 @@
 - **Where your disk space went.** The PC doctor now lists what Garry's Mod's folders take: Workshop content, the game's cache, server downloads, addons, crash dumps, with the free space on the drive. It only measures; nothing is deleted.
 - **Cleaner Steam recordings.** If you use Steam's game recording, the timeline now shows the main menu, joins and playing as separate parts on every server, not only on Meowy Network.
 - **Find servers by keyboard.** Arrow keys, Page Up and Down, Home, End, Enter and Esc now work in Find servers without clicking the search box first, and the gamemode tiles can be walked with the arrows.
+- **Colour-blind-safe colours.** A new switch in Meowy settings swaps green and red for blue and orange in Find servers. Maps you don't have now carry a small arrow as well as a colour.
 
 **New in 1.9.1:** crashes explained, and a join that never looks frozen.
 
