@@ -164,6 +164,31 @@ reflections, reflections on surfaces, colour correction and, for Performance onl
 pack's own multicore setting, the frame limit and the resolution are never touched. The game may
 pause for a few seconds while it reloads its materials.
 
+**Skip checks for files that aren't there, while you play (after 1.10.0, off by default).** The
+first time something new is shown, the game looks for each of its files in every search folder, and
+every folder that doesn't have it costs a failed question to Windows. Most of those questions never
+reach the fast file checks' hook: the filesystem asks whether a file exists (its C runtime's stat opens
+the file to look) and opens files through its own calls. With `meowy_fast_file_probes 1` (Meowy
+settings, Performance), the four file calls `filesystem_stdio.dll` imports from Windows (`CreateFileW`,
+`CreateFileA`, `GetFileAttributesExW`, `GetFileAttributesExA`) go through the pack, by that DLL's import
+table (no code is changed). A read of something that must already exist is answered from the folder's
+listing first, the same listings the fast file checks keep: a name the folder doesn't have is "not
+found" without asking Windows. Anything that may create or change a file drops the listings of its
+folder and those above it, before and after. The folders the game writes to while you play (`data`,
+`download`, `cache`, `cfg`, Steam's workshop folder) are never answered. It answers only while a server
+loads or is being played. Measured on one PC in singleplayer, 160 materials first used in one frame:
+7,826 file checks of which 7,774 were for files that aren't there, 381 ms in Windows, in a hitch of
+1,029 ms; with it on, 7,762 answered, 10 ms in Windows, and the hitch 618 ms. A warm join of Meowy's
+dev server took 15.5 s with it on and 16.6 s off (one run each). The hooks are in place whether it is
+on or not, so the frame recorder can count: each hitch says how many file checks it made and how many
+were misses. `meowy_fast_file_probes_status` prints the totals. What it can get wrong: a file another
+program puts into the game's folders while you play isn't seen until the next join.
+
+**Safe mode only from the game's own window (after 1.10.0).** Holding Shift while the game starts
+skips the pack for that start. The key's state is the whole keyboard's, so Shift held in another
+program while Garry's Mod started in the background (sprinting in another game) used to count; now
+the game's window has to be in front.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the

@@ -793,6 +793,12 @@ local function openSettings(startTab)
 			.. "big map). Off by default: a server whose downloads replace a texture that's already loaded would "
 			.. "show the old one until the next map.")
 		heading(blocks, "While you play")
+		settingToggle(blocks, "meowy_fast_file_probes", "Skip checks for files that aren't there, while you play",
+			"The first time a server shows you something new, the game looks for each of its files in every search "
+			.. "folder, and each folder that doesn't have it costs a failed question to Windows: that is a large part "
+			.. "of the stutter when new things appear. With this on, the pack answers from each folder's list of files, "
+			.. "read once, while a server loads and while you play. New and off by default. A file another program puts "
+			.. "in the game's folders while you play may not be seen until the next join.", S(10))
 		settingToggle(blocks, "meowy_frame_recorder", "Measure how smoothly the game runs",
 			"Counts frame times while you play: the average, the 1% low, and each hitch with the files the game opened "
 			.. "during it. Kept on this PC only; meowy_frames_status in the console shows it.", S(10))

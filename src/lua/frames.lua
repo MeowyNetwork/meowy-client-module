@@ -48,9 +48,17 @@ local sessions = Logic.decodeSessions(meowy.MenuFileRead and meowy.MenuFileRead(
 local watching = false
 
 local function watch(want)
-	if want == watching or not meowy.FileOpenWatch then return end
+	if want == watching then return end
+	if meowy.FileProbesWatch then meowy.FileProbesWatch(want) end
+	if not meowy.FileOpenWatch then return end
 	watching = want
 	meowy.FileOpenWatch(want)
+end
+-- What the game asked Windows about files since the last frame (file_probes.h).
+local function probesNow()
+	if not meowy.FileProbesCount then return nil end
+	local calls, missed, answered, ms = meowy.FileProbesCount()
+	return { calls = calls or 0, missed = missed or 0, answered = answered or 0, ms = ms or 0 }
 end
 -- For measuring by script, with the game left in the background: frames count
 -- there too (they're slower: Windows and fps_max_nofocus hold the game back).
@@ -107,6 +115,10 @@ hook.Add("Think", "MeowyClientPack.Frames", function()
 	local last = rec.last
 	-- In the background no frame counts, and the first one back only starts the clock.
 	rec.last = focused() and now or nil
+	local probes, probesBefore = probesNow(), rec.probes
+	rec.probes = probes
+	local inFrame = probes and probesBefore and { calls = probes.calls - probesBefore.calls, missed = probes.missed - probesBefore.missed,
+		answered = probes.answered - probesBefore.answered, ms = probes.ms - probesBefore.ms } or nil
 	local opens = meowy.FileOpenCount and meowy.FileOpenCount() or nil
 	local opensBefore = rec.opens
 	rec.opens = opens
@@ -115,7 +127,7 @@ hook.Add("Think", "MeowyClientPack.Frames", function()
 	if dt > MAX_GAP then return end   -- not a frame; the next one counts from here
 	Logic.add(rec.s, dt * 1000, now - rec.started, opens and opensBefore and meowy.FileOpenRecent and function()
 		return meowy.FileOpenRecent(opensBefore)
-	end or nil, sampling and meowy.HitchLast or nil)
+	end or nil, sampling and meowy.HitchLast or nil, inFrame)
 end)
 
 concommand.Add("meowy_frames_status", function()

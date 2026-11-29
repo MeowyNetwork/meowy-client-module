@@ -15,6 +15,8 @@
 - **Back after a restart, on any server.** A server that says it's about to restart (other servers can now, not only Meowy Network) gets you back by itself once it's up, if you left Stay connected on.
 - **Servers ask, you decide.** Other servers can now ask to use your Discord status, notifications or Steam timeline. You answer on the Escape menu's server card, per server, and Meowy settings, Privacy, lists and undoes your answers or stops servers asking. Nothing is allowed until you say so.
 - **What a hitch was doing.** A new switch under Performance (off by default) has the pack look at what the game was busy with during each long frame: scripts, files, models, materials, the graphics driver or waiting. meowy_frames_status shows it.
+- **Less stutter when new things appear (to try).** A new switch under Performance, off by default: while you play, the pack answers the game's checks for files that aren't there from each folder's list of files instead of asking Windows thousands of times.
+- **Fixed:** holding Shift in another program while Garry's Mod started in the background could start the pack in safe mode.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 

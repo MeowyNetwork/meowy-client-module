@@ -111,6 +111,11 @@ namespace fs_cache
 		Answer Lookup(const std::string& dir, const std::string& name);
 		// What a write does: drops the folder and every folder above it.
 		void Invalidate(const std::string& dir);
+		// The same two for a full path as the game passes it (file_probes.h): no
+		// allocation for a folder already known. Unknown, or nothing dropped, for
+		// anything but a plain "X:\..." path.
+		Answer LookupPath(const char* path);
+		void InvalidatePath(const char* path);
 		void Clear();
 		void NewJoin();   // what SetActive(true) does to the listings
 		size_t Folders();

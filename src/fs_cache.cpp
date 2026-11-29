@@ -740,6 +740,30 @@ namespace fs_cache
 #endif
 		}
 
+		Answer LookupPath(const char* path)
+		{
+#ifdef _WIN32
+			Parts p;
+			if (!path || !SplitFast(path, p))
+				return Answer::Unknown;
+			return LookupParts(p);
+#else
+			(void)path;
+			return Answer::Unknown;
+#endif
+		}
+
+		void InvalidatePath(const char* path)
+		{
+#ifdef _WIN32
+			Parts p;
+			if (path && SplitFast(path, p))
+				InvalidateDir(p.buf, p.dirLen);
+#else
+			(void)path;
+#endif
+		}
+
 		void Invalidate(const std::string& dir)
 		{
 #ifdef _WIN32

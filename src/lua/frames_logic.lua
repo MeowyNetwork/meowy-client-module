@@ -92,8 +92,10 @@ end
 -- One frame. ms: its time. at: seconds into the session. files: nil, or a
 -- function giving the files opened during it ({ { name, ms }, ... }), asked
 -- only for a hitch. work: nil, or a function giving the sampler's report for
--- it, asked only for a hitch too. Returns whether it was one.
-function M.add(s, ms, at, files, work)
+-- it, asked only for a hitch too. probes: nil, or what the game asked Windows
+-- about files in this frame (file_probes.h): { calls, missed, answered, ms }.
+-- Returns whether it was one.
+function M.add(s, ms, at, files, work, probes)
 	if type(ms) ~= "number" or ms ~= ms or ms <= 0 then return false end
 	s.frames = s.frames + 1
 	s.ms = s.ms + ms
@@ -124,6 +126,10 @@ function M.add(s, ms, at, files, work)
 			end
 		end
 		if work then h.work = M.work(work()) end
+		if type(probes) == "table" and (tonumber(probes.calls) or 0) > 0 then
+			h.probes = { calls = math.floor(tonumber(probes.calls) or 0), missed = math.floor(tonumber(probes.missed) or 0),
+				answered = math.floor(tonumber(probes.answered) or 0), ms = tonumber(probes.ms) or 0 }
+		end
 		s.hitches[#s.hitches + 1] = h
 		if #s.hitches > M.KEEP_HITCHES then table.remove(s.hitches, 1) end
 	else
@@ -211,6 +217,11 @@ function M.hitchLine(h)
 	local text = string.format("%d:%02d  %d ms", math.floor(h.at / 60), math.floor(h.at % 60), math.floor(h.ms + 0.5))
 	local doing = M.workLine(h.work)
 	if doing then text = text .. "  [" .. doing .. "]" end
+	local p = h.probes
+	if p then
+		text = text .. string.format("  %d file check%s (%d not there, %d answered by the pack), %.0f ms in Windows",
+			p.calls, p.calls == 1 and "" or "s", p.missed, p.answered, p.ms)
+	end
 	if h.opened == nil then return text end
 	if h.opened == 0 then return text .. "  no file opened" end
 	text = text .. string.format("  %d file%s opened, %.0f ms in all", h.opened, h.opened == 1 and "" or "s", h.openMs or 0)
