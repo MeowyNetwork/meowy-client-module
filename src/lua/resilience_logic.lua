@@ -281,6 +281,23 @@ function M.fill(s, ...)
 	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
 end
 
+-- One server's answers to what it asked (the server SDK; server_grants.h) in a
+-- line for Meowy settings: "Discord status allowed, notifications never".
+-- g: a row of meowy.ServerGrants(). nil when it has no answer. T: the menu's
+-- text lookup (optional).
+M.GRANT_CAPS = { "discord", "notify", "timeline" }
+M.GRANT_SHORT = { discord = "Discord status", notify = "notifications", timeline = "Steam Timeline" }
+function M.grantLine(g, T)
+	if type(g) ~= "table" then return nil end
+	T = T or M.fill
+	local out = {}
+	for _, cap in ipairs(M.GRANT_CAPS) do
+		if g[cap] == "granted" then out[#out + 1] = T("{0} allowed", T(M.GRANT_SHORT[cap]))
+		elseif g[cap] == "denied" then out[#out + 1] = T("{0} never", T(M.GRANT_SHORT[cap])) end
+	end
+	return #out > 0 and table.concat(out, ", ") or nil
+end
+
 -- T (optional): the page's text lookup (home_logic.lua's M.T), for the menu page.
 function M.ago(seconds, T)
 	if type(seconds) ~= "number" or seconds ~= seconds or seconds < 0 then return nil end

@@ -297,6 +297,13 @@ function M.escapeModel(info)
 			address = info.address,
 		}
 	end
+	-- What this server asked to be allowed (home.lua, from meowy.ServerGrants): the
+	-- card asks, with Allow, Not now and Never.
+	local asks = out.server and M.grantAsk(info.grant) or nil
+	if asks then
+		out.grant = { title = T("This server asks to"), items = asks, allow = T("Allow"), later = T("Not now"), never = T("Never"),
+			note = T("For this server only. Meowy settings, Privacy, lists what you allowed and can undo it.") }
+	end
 	-- The party (party.lua): its line, and Stay while it counts down to follow the leader.
 	if type(info.party) == "table" and type(info.party.text) == "string" then
 		out.party = { text = M.clean(info.party.text), stay = info.party.stay == true }
@@ -312,6 +319,25 @@ function M.escapeModel(info)
 		end
 	end
 	return out
+end
+
+-- What a server asked the player to allow (meowy.Request; server_grants.h), in
+-- words. Only the capabilities the pack knows, each once, in this order.
+M.GRANT_ORDER = { "discord", "notify", "timeline" }
+M.GRANT_WORDS = {
+	discord = "show what you're doing here in your Discord status",
+	notify = "send you Windows notifications while the game is in the background",
+	timeline = "add markers to your Steam recordings",
+}
+function M.grantAsk(asked)
+	if type(asked) ~= "table" then return nil end
+	local want = {}
+	for i = 1, math.min(#asked, 8) do if type(asked[i]) == "string" then want[asked[i]] = true end end
+	local out = {}
+	for _, cap in ipairs(M.GRANT_ORDER) do
+		if want[cap] then out[#out + 1] = T(M.GRANT_WORDS[cap]) end
+	end
+	return #out > 0 and out or nil
 end
 
 -- The menu page's zoom ---------------------------------------------------------------

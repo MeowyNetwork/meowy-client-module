@@ -114,6 +114,30 @@ local function world(opts)
 			if w.state == "other" then return w.otherNow, w.latency, w.loss, w.connected end
 			return nil
 		end,
+		-- What the player allowed other servers (server_grants.h): w.grants is
+		-- { [address] = { discord = "granted", ..., asked = { ... }, dismissed = bool } }.
+		ServerGrants = function()
+			local out = {}
+			for address, g in pairs(w.grants or {}) do
+				local row = { address = address, used = 1, discord = g.discord or "none", notify = g.notify or "none", timeline = g.timeline or "none" }
+				if g.asked and not g.dismissed then
+					row.asked = {}
+					for _, cap in ipairs(g.asked) do if row[cap] == "none" then row.asked[#row.asked + 1] = cap end end
+				end
+				out[#out + 1] = row
+			end
+			table.sort(out, function(x, y) return x.address < y.address end)
+			return out
+		end,
+		ServerGrantSet = function(address, cap, state)
+			w.grants = w.grants or {}
+			w.grants[address] = w.grants[address] or {}
+			w.grants[address][cap] = state ~= "none" and state or nil
+			w.grantSets = (w.grantSets or 0) + 1
+			return true
+		end,
+		ServerGrantDismiss = function(address) if w.grants and w.grants[address] then w.grants[address].dismissed = true end end,
+		ServerRequestsAllow = function(on) w.requestsAllowed = on end,
 		StockServerQuery = function(data)
 			w.queried = w.queried or {}
 			w.queried[data.Type] = (w.queried[data.Type] or 0) + 1
@@ -1908,6 +1932,77 @@ do
 	t = nil
 	for _, p in ipairs(w.panels) do if p.meowyToggle == "stay_connected" then t = p end end   -- the window just opened
 	check("strings: English when the setting says so", t and t.title and t.title.text, "Stay connected through drops")
+	w = saved
+end
+-- Server grants (the server SDK): what a server asked for is answered on the Escape menu's card.
+do
+	local saved = w
+	local THERE = "5.6.7.8:27015"
+	local function there(convars)
+		local ww = world({ settings = ON, menu = true, convars = convars })
+		ww.grants = { [THERE] = { asked = { "notify", "discord", "nonsense" } } }
+		ww.state, ww.otherAddress, ww.otherNow, ww.timingOut, ww.silence, ww.inGame, ww.loading = "other", THERE, THERE, false, 0.02, true, false
+		ww.latency, ww.loss, ww.connected = 40, 0, 60
+		ww.escOpen = true
+		ww.run(2)
+		return ww
+	end
+	local function card(ww) return (ww.escJS or ""):match("window%.MeowyEsc%((.*),%d+%);\n$") or "" end
+	w = there()
+	check("grants: the switch reaches the module, on by default", w.requestsAllowed, true)
+	check("grants: the card asks", card(w):find('"title":"This server asks to"', 1, true) ~= nil, true)
+	check("grants: what it asks for, in words, in the pack's order", card(w):find('"items":["show what you\\x27re doing here in your Discord status","send you Windows notifications while the game is in the background"]', 1, true) ~= nil, true)
+	check("grants: nothing is allowed by asking", w.grantSets, nil)
+	w.env.MeowyClientPackEscAction("grant_allow")
+	check("grants: Allow grants what was asked", w.grants[THERE].notify .. "/" .. w.grants[THERE].discord, "granted/granted")
+	check("grants: and nothing that wasn't", w.grants[THERE].timeline, nil)
+	w.run(2)
+	check("grants: answered, the card stops asking", card(w):find('"grant"', 1, true), nil)
+	w.env.MeowyClientPackEscAction("grant_allow")
+	check("grants: with nothing asked, an answer does nothing", w.grantSets, 2)
+
+	w = there()
+	w.env.MeowyClientPackEscAction("grant_never")
+	check("grants: Never refuses what was asked", w.grants[THERE].notify .. "/" .. w.grants[THERE].discord, "denied/denied")
+	w.run(2)
+	check("grants: refused, the card stops asking", card(w):find('"grant"', 1, true), nil)
+
+	w = there()
+	w.env.MeowyClientPackEscAction("grant_later")
+	check("grants: Not now sets nothing", w.grantSets, nil)
+	w.run(2)
+	check("grants: and the card stops asking for this start", card(w):find('"grant"', 1, true), nil)
+
+	-- The answer is for the server the engine is on, whatever asked elsewhere.
+	w = there()
+	w.grants["9.9.9.9:27015"] = { asked = { "timeline" } }
+	w.env.MeowyClientPackEscAction("grant_allow")
+	check("grants: another server's request isn't answered here", w.grants["9.9.9.9:27015"].timeline, nil)
+
+	-- Off: servers can't ask, and the card shows nothing.
+	w = there({ meowy_server_requests = "0" })
+	check("grants: off reaches the module", w.requestsAllowed, false)
+	check("grants: off, the card doesn't ask", card(w):find('"grant"', 1, true), nil)
+	w.env.MeowyClientPackEscAction("grant_allow")
+	check("grants: off, an answer does nothing", w.grantSets, nil)
+
+	-- Meowy settings, Privacy: the switch, each server's answers, Forget.
+	w = world({ settings = ON, menu = true, others = { meowy_server_requests = "1" } })
+	w.grants = { [THERE] = { discord = "granted", notify = "denied" }, ["9.9.9.9:27015"] = { asked = { "timeline" } } }
+	w.run(1)
+	w.concommands.meowy_settings()
+	local tab = find(function(p) return p.tabId == "privacy" end)
+	tab:DoClick()
+	check("grants: the switch in Privacy", find(function(p) return p.meowyToggle == "meowy_server_requests" end) ~= nil, true)
+	local row = find(function(p) return p.meowyGrant == THERE end)
+	check("grants: a server's answers in a line", row and row.text, THERE .. ": Discord status allowed, notifications never")
+	check("grants: a server only waiting for an answer isn't listed", find(function(p) return p.meowyGrant == "9.9.9.9:27015" end), nil)
+	local forget = find(function(p) return p.meowyGrantForget == THERE end)
+	forget:DoClick()
+	check("grants: Forget removes every answer", w.grants[THERE].discord == nil and w.grants[THERE].notify == nil, true)
+	local last
+	for _, p in ipairs(w.panels) do if p.meowyGrant then last = p end end
+	check("grants: then nothing is listed", last and last.meowyGrant, "none")
 	w = saved
 end
 -- The console's text size: its font is made at the size chosen.

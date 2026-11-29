@@ -2020,6 +2020,9 @@ namespace
 		bool dismissed = false;
 	};
 	std::vector<GrantAsk> g_grantAsks;
+	// The player's "servers may ask" switch (Meowy settings, Privacy), told by
+	// the menu (meowy.ServerRequestsAllow). On until the menu says otherwise.
+	std::atomic<bool> g_grantRequests{ true };
 	constexpr size_t kMaxGrantAsks = 64;
 
 	std::wstring GrantsPath() { return DataDir() + L"\\server_grants.txt"; }
@@ -2178,6 +2181,12 @@ namespace
 			LUA->PushString(why);
 			return 2;
 		}
+		if (where == GrantWhere::Other && !g_grantRequests)
+		{
+			LUA->PushBool(false);
+			LUA->PushString("the player turned requests off");
+			return 2;
+		}
 		std::lock_guard<std::mutex> lock(g_grantsLock);
 		LoadGrantsLocked();
 		if (where == GrantWhere::Other && !FindAskLocked(address) && g_grantAsks.size() < kMaxGrantAsks)
@@ -2275,6 +2284,14 @@ namespace
 		}
 		LUA->PushBool(ok);
 		return 1;
+	}
+
+	// Menu: meowy.ServerRequestsAllow(on): whether a server's meowy.Request is
+	// taken at all. Off: it answers false, "the player turned requests off".
+	int ServerRequestsAllow(lua_State* L)
+	{
+		g_grantRequests = L->luabase->GetBool(1);
+		return 0;
 	}
 
 	// Menu: meowy.ServerGrantDismiss(address): "not now". What the server asked
@@ -4976,6 +4993,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "ServerGrants", Guarded<ServerGrants>);
 	SetFunction(LUA, "ServerGrantSet", Guarded<ServerGrantSet>);
 	SetFunction(LUA, "ServerGrantDismiss", Guarded<ServerGrantDismiss>);
+	SetFunction(LUA, "ServerRequestsAllow", Guarded<ServerRequestsAllow>);
 	SetFunction(LUA, "OurServerAddress", Guarded<OurServerAddress>);
 	SetFunction(LUA, "ServerNow", Guarded<ServerNow>);
 	SetFunction(LUA, "MenuShellJs", Guarded<MenuShellJs>);

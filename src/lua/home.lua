@@ -931,6 +931,10 @@ local ESC_JS = [==[
 		+ '#meowy-esc .me-set{overflow:hidden;font-size:13px;line-height:24px;}'
 		+ '#meowy-esc .me-set span{float:left;width:120px;}'
 		+ '#meowy-esc .me-set b{float:right;width:44px;text-align:right;font-weight:normal;opacity:0.85;}'
+		+ '#meowy-esc .me-wrap{white-space:normal;overflow:visible;}'
+		+ '#meowy-esc .me-ask{overflow:hidden;margin-top:6px;}'
+		+ '#meowy-esc .me-ask .me-btn{float:left;margin:0 8px 0 0;}'
+		+ '#meowy-esc .me-ask .me-go{background:rgba(194,64,122,0.85);}'
 		+ '#meowy-esc input{width:240px;margin:6px 0 0 8px;float:left;}';
 	function node(tag, cls, text) {
 		var e = document.createElement(tag);
@@ -1005,6 +1009,22 @@ local ESC_JS = [==[
 			addr.style.lineHeight = '24px';
 			box.appendChild(addr);
 		}
+		// The server asked to be allowed something (meowy.Request): the player's answer, here and nowhere else.
+		if (data.grant && data.grant.items && data.grant.items.length) {
+			box.appendChild(node('div', 'me-title', data.grant.title));
+			for (var g = 0; g < data.grant.items.length; g++) box.appendChild(node('div', 'me-line me-wrap', '- ' + data.grant.items[g]));
+			var ask = node('div', 'me-ask');
+			var answers = [['grant_allow', data.grant.allow, 'me-btn me-go'], ['grant_later', data.grant.later, 'me-btn'], ['grant_never', data.grant.never, 'me-btn']];
+			for (var a = 0; a < answers.length; a++) {
+				var b = node('span', answers[a][2], answers[a][1]);
+				b.onclick = (function (what) { return function () { lua.Run('MeowyClientPackEscAction("' + what + '")'); }; })(answers[a][0]);
+				ask.appendChild(b);
+			}
+			box.appendChild(ask);
+			var gn = node('div', 'me-line me-wrap', data.grant.note);
+			gn.style.opacity = '0.6';
+			box.appendChild(gn);
+		}
 		if (data.party) {
 			box.appendChild(node('div', 'me-title', 'Party'));
 			var pl = node('div', 'me-name');
@@ -1045,6 +1065,19 @@ local ESC_JS = [==[
 local esc = { info = {}, nextAsk = 0, sentText = nil, version = 0, shown = false, askedFor = nil,
 	liveText = nil, liveAt = -math.huge, doc = nil, menu = nil }
 
+-- Other servers may ask to be allowed things (meowy.Request): the switch, and
+-- what the server the player is on is waiting to hear.
+local requestsSetting = meowy.Setting and meowy.Setting("meowy_server_requests", "1",
+	"Meowy Client Pack: servers may ask to use your Discord status, notifications and Steam timeline (0 = they can't ask)")
+local function requestsOn() return not requestsSetting or requestsSetting:GetBool() end
+local function askedHere(address)
+	if not (meowy.ServerGrants and Home.validAddress(address)) then return nil end
+	for _, g in ipairs(meowy.ServerGrants()) do
+		if istable(g) and g.address == address and istable(g.asked) and #g.asked > 0 then return g.asked end
+	end
+	return nil
+end
+
 local function convarNumber(name)
 	local cv = GetConVar and GetConVar(name)
 	if cv and cv.GetFloat then return cv:GetFloat() end
@@ -1062,6 +1095,20 @@ function MeowyClientPackEscAction(what)
 	elseif what == "copy" then
 		local address = meowy.ServerNow and meowy.ServerNow()
 		if Home.validAddress(address) and SetClipboardText then SetClipboardText(address) end
+	elseif what == "grant_allow" or what == "grant_later" or what == "grant_never" then
+		-- The answer is for the server the engine is connected to, and for what
+		-- it asked: neither comes from the page.
+		local address = meowy.ServerNow and meowy.ServerNow()
+		local asked = requestsOn() and askedHere(address) or nil
+		if not asked or not meowy.ServerGrantSet or not meowy.ServerGrantDismiss then return end
+		if what == "grant_later" then
+			meowy.ServerGrantDismiss(address)
+		else
+			for _, cap in ipairs(asked) do meowy.ServerGrantSet(address, cap, what == "grant_allow" and "granted" or "denied") end
+		end
+		log("server grants: %s for %s (%s)", what == "grant_allow" and "allowed" or what == "grant_never" and "never" or "not now",
+			address, table.concat(asked, ", "))
+		esc.grantAt, esc.grantAsked = 0, nil
 	end
 end
 
@@ -1091,6 +1138,12 @@ local function sendEscLive(text, now)
 end
 
 function tickEsc(now)
+	-- The switch reaches the client realm through the module (it can't read menu settings).
+	local mayAsk = requestsOn()
+	if mayAsk ~= esc.requestsSent and meowy.ServerRequestsAllow then
+		esc.requestsSent = mayAsk
+		meowy.ServerRequestsAllow(mayAsk)
+	end
 	local visible = escapeOn() and IsInGame() and not IsInLoading() and menuVisible()
 		and IsValid(pnlMainMenu) and pnlMainMenu.Call ~= nil and meowy.ServerNow ~= nil
 	if not visible then
@@ -1105,7 +1158,14 @@ function tickEsc(now)
 	if address ~= esc.askedFor then   -- another server: what we knew is about the last one
 		esc.askedFor, esc.nextAsk = address, 0
 		info.map, info.players, info.max, info.answerName = nil, nil, nil, nil
+		esc.grantAt, esc.grantAsked = 0, nil
 	end
+	-- What this server asked to be allowed, looked up once a second.
+	if now >= (esc.grantAt or 0) then
+		esc.grantAt = now + 1
+		esc.grantAsked = mayAsk and askedHere(address) or nil
+	end
+	info.grant = mayAsk and esc.grantAsked or nil
 	-- The card itself without the live numbers (they go in their own line, below).
 	info.address, info.latency, info.loss, info.connected = address, nil, nil, nil
 	info.updaterate = convarNumber("cl_updaterate")

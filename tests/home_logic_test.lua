@@ -263,5 +263,20 @@ local function lookup(table_)
 	check("text: English again", t.sections[2].title .. "|" .. t.sections[1].note, "Favourites|Checking...")
 end
 
+-- What a server asked to be allowed, for the Escape menu's card.
+do
+	check("grant ask: none", H.grantAsk(nil), nil)
+	check("grant ask: nothing the pack knows", H.grantAsk({ "hardware", 5, "" }), nil)
+	local asks = H.grantAsk({ "timeline", "discord", "discord", "hardware" })
+	check("grant ask: known ones, each once, in the pack's order", asks and (#asks .. ": " .. asks[1]:sub(1, 4) .. " / " .. asks[2]:sub(1, 3)), "2: show / add")
+	local e = H.escapeModel({ address = "1.2.3.4:27015", values = {}, grant = { "notify" } })
+	check("grant ask: on the card, with its three answers", e.grant and (e.grant.allow .. "|" .. e.grant.later .. "|" .. e.grant.never), "Allow|Not now|Never")
+	check("grant ask: one line for it", e.grant and #e.grant.items, 1)
+	e = H.escapeModel({ values = {}, grant = { "notify" } })
+	check("grant ask: not without a server", e.grant, nil)
+	e = H.escapeModel({ address = "1.2.3.4:27015", values = {}, grant = { "<b>x</b>" } })
+	check("grant ask: a server's own words never reach the card", e.grant, nil)
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

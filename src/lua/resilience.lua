@@ -729,6 +729,40 @@ local function openSettings(startTab)
 		settingToggle(blocks, "meowy_party", "Parties with Steam friends",
 			"Play together across servers: when the party's leader joins a server, you're offered to follow, with "
 			.. "Stay. Only Steam friends can lead you. Off: no parties, and your server isn't shared with one.")
+		-- Other servers (the server SDK): whether they may ask, and what was answered.
+		if meowy.ServerGrants and meowy.ServerGrantSet then
+			heading(blocks, "What other servers may do")
+			settingToggle(blocks, "meowy_server_requests", "Servers may ask to use the pack",
+				"A server can ask to show what you're doing there in your Discord status, to send you Windows notifications "
+				.. "while the game is in the background, or to add markers to your Steam recordings. It only asks: you answer "
+				.. "on the Escape menu's server card, per server, and nothing is allowed until you do. Off: servers can't ask, "
+				.. "and what you allowed below stays until you remove it.", S(10))
+			local any = false
+			for _, g in ipairs(meowy.ServerGrants()) do
+				local line = istable(g) and isstring(g.address) and Logic.grantLine(g, T) or nil
+				if line then
+					any = true
+					local row = UI.Text(nil, g.address .. ": " .. line, "MeowyPack.Body", C.text)
+					row.gapBefore = S(12)
+					row.meowyGrant = g.address
+					blocks[#blocks + 1] = row
+					local address = g.address
+					local forget = UI.Button(nil, T("Forget {0}", address), "secondary", function()
+						for _, cap in ipairs(Logic.GRANT_CAPS) do meowy.ServerGrantSet(address, cap, "none") end
+						if show then show("privacy") end
+					end)
+					forget.meowyGrantForget = address
+					forget.gapBefore = S(6)
+					blocks[#blocks + 1] = forget
+				end
+			end
+			if not any then
+				local none = UI.Text(nil, "You haven't allowed or refused any server yet.", "MeowyPack.Small", C.dim)
+				none.gapBefore = S(10)
+				none.meowyGrant = "none"
+				blocks[#blocks + 1] = none
+			end
+		end
 		return blocks
 	end
 
