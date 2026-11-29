@@ -164,6 +164,17 @@ reflections, reflections on surfaces, colour correction and, for Performance onl
 pack's own multicore setting, the frame limit and the resolution are never touched. The game may
 pause for a few seconds while it reloads its materials.
 
+**Languages (groundwork; English only so far).** The home screen's own text (its menu entries, the
+search box, News, Maps, Addons, the party card, the slot banner) goes through one function, `T`, in
+`src/menu/shell.js`. The English text is the key: `T('Find servers')`, `T('{0} days ago', days)`. The
+menu tells the page the game's language (`gmod_language`) and that language's table, and a text
+without a translation stays English, so a table can be partial. No table ships yet, so every language
+reads as English and nothing looks different. To add one: a `STRINGS["de"] = { ["Find servers"] =
+"..." }` table in `src/lua/menu_page.lua`. `meowy_menu_english 1` keeps the home in English whatever
+the game's language is (no switch in Meowy settings until a translation exists). Not through `T` yet:
+Find servers itself (`browser.js`), the rows the menu's Lua writes (section titles, "Checking..."),
+Meowy settings and the console.
+
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
 13, 15, 18 or 21; any whole number from 11 to 24 works in the console). It sizes the Meowy console's
 text and the lines shown over the game, and takes effect the next time the console opens.

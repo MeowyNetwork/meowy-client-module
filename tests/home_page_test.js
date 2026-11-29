@@ -1028,6 +1028,25 @@ check('friends: never markup', shellH().all().some(e => e.tagName === 'B'), fals
 S.win.MeowyBrowse.friends({});
 check('friends: gone when they leave', friendTags() + (detH().querySelectorAll('.mb-fact').some(f => f.textContent.indexOf('Friends') === 0) ? ' still' : ''), '');
 
+// The page's text goes through a string table (shell.js's T); none ships, so English is the default.
+const T = S.win.MeowyT;
+check('strings: no table, the text as written', T('Find servers'), 'Find servers');
+check('strings: places filled in order', T('Following {0} to {1} in {2} s', 'Dee', 'Big RP', 5), 'Following Dee to Big RP in 5 s');
+check('strings: a place with nothing for it stays', T('{0} and {1}', 'a'), 'a and {1}');
+const navText = () => shellH().querySelectorAll('.ms-link').map(a => a.textContent).join('|');
+const englishNav = navText();
+check('strings: the home in English', englishNav.indexOf('Find servers') >= 0 && englishNav.indexOf('Quit') >= 0, true);
+S.win.MeowyStrings('xx', { 'Find servers': 'Servers suchen', 'Quit': '<b>Ende</b>', 'Continue': 5, 'Meowy home': '' });
+check('strings: the language is kept', S.win.MeowyLang, 'xx');
+check('strings: translated where the table has it, English where it does not', navText().indexOf('Servers suchen') >= 0 && navText().indexOf('Start new game') >= 0, true);
+check('strings: a translation is shown as text', navText().indexOf('<b>Ende</b>') >= 0, true);
+check('strings: never as markup', shellH().all().some(e => e.tagName === 'B'), false);
+check('strings: an entry that is not text is ignored', T('Continue'), 'Continue');
+check('strings: an empty translation is ignored', T('Meowy home'), 'Meowy home');
+check('strings: a filled place in a translation', (S.win.MeowyStrings('xx', { '{0} days ago': 'vor {0} Tagen' }), T('{0} days ago', 3)), 'vor 3 Tagen');
+S.win.MeowyStrings('en', {});
+check('strings: back to English', navText(), englishNav);
+
 // Forget this server: a link in the details, and what the pack says went.
 const forgetLink = () => detH().querySelector('.mb-forget');
 check('forget: a link in the details', forgetLink() && forgetLink().textContent, 'Forget this server');

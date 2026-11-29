@@ -88,6 +88,23 @@
 		return e;
 	}
 	function shell() { return document.getElementById('meowy-shell'); }
+	// The page's text goes through T: the English text is the key, looked up in
+	// the table for the game's language (menu_page.lua sends it with
+	// window.MeowyStrings; none ships yet, so everything reads as written).
+	// {0}, {1} are filled from the arguments after the text. A text with no
+	// translation stays English, so a table can be partial. browser.js uses
+	// the same function (window.MeowyT).
+	var STR = {};
+	function T(s) {
+		var t = STR[s];
+		if (typeof t !== 'string' || !t) t = s;
+		if (arguments.length > 1) {
+			var args = arguments;
+			t = t.replace(/[{]([0-9])[}]/g, function (m, n) { var v = args[Number(n) + 1]; return v === undefined ? m : String(v); });
+		}
+		return t;
+	}
+	window.MeowyT = T;
 	// The slot queue's banner (menu_page.lua's queue, window.MeowyQueue = { a,
 	// n } or null): which server is waited for, with Cancel, on the home screen
 	// and over Find servers alike. The name is a server's: text only.
@@ -101,12 +118,12 @@
 		if (!b) {
 			b = node('div', 'ms-queue');
 			b.appendChild(node('span', 'ms-qtext'));
-			var x = node('span', 'ms-qcancel', 'Cancel');
+			var x = node('span', 'ms-qcancel', T('Cancel'));
 			x.onclick = function () { post('wait_cancel', ''); };
 			b.appendChild(x);
 			s.appendChild(b);
 		}
-		b.children[0].textContent = 'Waiting for a slot on ' + (typeof q.n === 'string' && q.n ? q.n : q.a) + '\u2026 You\u2019ll join the moment there\u2019s room.';
+		b.children[0].textContent = T('Waiting for a slot on {0}\u2026 You\u2019ll join the moment there\u2019s room.', typeof q.n === 'string' && q.n ? q.n : q.a);
 	}
 	// Resting the pointer on a row for a moment: get that server ready (prewarm.h).
 	function intentOn(el, kind, id) {
@@ -124,7 +141,7 @@
 	}
 
 	function link(label, kind, value) {
-		var a = node('a', 'ms-link', label);
+		var a = node('a', 'ms-link', T(label));
 		a.tabIndex = 0;
 		var act = function () {
 			if (kind === 'route') location.hash = '#/' + value + '/';
@@ -141,10 +158,10 @@
 		root.id = 'meowy-shell';
 		var nav = node('div', 'ms-nav');
 		nav.appendChild(node('div', 'ms-brand', "Garry's Mod"));
-		nav.appendChild(node('div', 'ms-tag', 'Meowy home'));
+		nav.appendChild(node('div', 'ms-tag', T('Meowy home')));
 		var cont = node('a', 'ms-link ms-cont');
 		cont.tabIndex = 0;
-		cont.appendChild(node('span', 'ms-ctitle', 'Continue'));
+		cont.appendChild(node('span', 'ms-ctitle', T('Continue')));
 		var csub = node('span', 'ms-csub');
 		csub.appendChild(node('span', 'ms-cserver'));
 		csub.appendChild(node('span', 'ms-cwhen'));
@@ -157,14 +174,14 @@
 			nav.appendChild(link(LINKS[i][0], LINKS[i][1], LINKS[i][2]));
 		}
 		root.appendChild(nav);
-		var foot = node('div', 'ms-foot', "Use Garry's Mod's menu");
+		var foot = node('div', 'ms-foot', T("Use Garry's Mod's menu"));
 		foot.onclick = function () { post('stock'); };
 		root.appendChild(foot);
 		var home = node('div', 'ms-home');
 		var search = node('input', 'ms-search');
 		search.type = 'text';
 		search.maxLength = 64;
-		search.placeholder = 'Search servers, maps, addons, settings   ( / )';
+		search.placeholder = T('Search servers, maps, addons, settings   ( / )');
 		search.value = query;
 		search.oninput = function () { query = search.value; selected = 0; lists(); };
 		search.onfocus = function () { focused = true; mark(); };
@@ -203,7 +220,7 @@
 			var line = el.appendChild(node('div', 'ms-prep'));
 			var label = line.appendChild(node('span', prep.ask ? 'ms-prep-ask' : '', prep.text));
 			if (prep.ask && intentId !== undefined) {
-				label.title = 'Download this server\'s Workshop content now, so joining it is quick';
+				label.title = T('Download this server\'s Workshop content now, so joining it is quick');
 				label.onclick = function (e) { if (e && e.stopPropagation) e.stopPropagation(); post('prepare', Number(intentId)); };
 			}
 		}
@@ -248,9 +265,9 @@
 		var t = Date.parse(date);
 		if (isNaN(t)) return '';
 		var days = Math.floor((Date.now() - t) / 86400000);
-		if (days < 1) return 'today';
-		if (days < 2) return 'yesterday';
-		if (days < 60) return days + ' days ago';
+		if (days < 1) return T('today');
+		if (days < 2) return T('yesterday');
+		if (days < 60) return T('{0} days ago', days);
 		return new Date(t).toDateString().replace(/^\S+\s/, '');
 	}
 	function news() {
@@ -266,7 +283,7 @@
 		newsShown = key;
 		while (box.firstChild) box.removeChild(box.firstChild);
 		if (!key) return;   // hidden while searching, or no news yet
-		box.appendChild(node('div', 'ms-title', 'News'));
+		box.appendChild(node('div', 'ms-title', T('News')));
 		for (var k = 0; k < picked.length; k++) {
 			var item = node('div', 'ms-row');
 			item.appendChild(node('span', 'ms-stats', newsAgo(picked[k].Date)));
@@ -318,9 +335,9 @@
 		}
 		var maps = mapMatches(q);
 		if (maps.length) {
-			list.appendChild(node('div', 'ms-title', 'Maps'));
+			list.appendChild(node('div', 'ms-title', T('Maps')));
 			for (var m = 0; m < maps.length; m++) {
-				addRow(list, maps[m][0], maps[m][1] + ' · start a new game', '', false,
+				addRow(list, maps[m][0], T('{0} · start a new game', maps[m][1]), '', false,
 					(function (map, cat) { return function () { pickMap(map, cat); }; })(maps[m][0], maps[m][1]));
 			}
 		}
@@ -329,19 +346,19 @@
 		for (var a = 0; addons && a < addons.length && shown < MAX_ADDONS; a++) {
 			var ad = addons[a];
 			if (!ad || typeof ad.t !== 'string' || ad.t.toLowerCase().indexOf(q) < 0) continue;
-			if (!shown) list.appendChild(node('div', 'ms-title', 'Addons'));
+			if (!shown) list.appendChild(node('div', 'ms-title', T('Addons')));
 			shown++;
-			addRow(list, ad.t, ad.m ? 'Subscribed, on' : 'Subscribed, off', '', !ad.m,
+			addRow(list, ad.t, ad.m ? T('Subscribed, on') : T('Subscribed, off'), '', !ad.m,
 				function () { location.hash = '#/addons/'; });
 		}
 		// Settings: by their names and what they cover.
 		var setFirst = true;
 		for (var st = 0; q && st < SETTINGS.length; st++) {
-			if ((SETTINGS[st][0] + ' ' + SETTINGS[st][2]).toLowerCase().indexOf(q) < 0) continue;
-			if (setFirst) { list.appendChild(node('div', 'ms-title', 'Settings')); setFirst = false; }
-			addRow(list, SETTINGS[st][0], '', '', false, (function (kind) { return function () { post(kind); }; })(SETTINGS[st][1]));
+			if ((SETTINGS[st][0] + ' ' + T(SETTINGS[st][0]) + ' ' + SETTINGS[st][2]).toLowerCase().indexOf(q) < 0) continue;
+			if (setFirst) { list.appendChild(node('div', 'ms-title', T('Settings'))); setFirst = false; }
+			addRow(list, T(SETTINGS[st][0]), '', '', false, (function (kind) { return function () { post(kind); }; })(SETTINGS[st][1]));
 		}
-		if (q && !rows.length) list.appendChild(node('div', 'ms-note', 'Nothing matches'));
+		if (q && !rows.length) list.appendChild(node('div', 'ms-note', T('Nothing matches')));
 		if (selected >= rows.length) selected = rows.length - 1;
 		if (selected < 0) selected = 0;
 		mark();
@@ -375,39 +392,39 @@
 		var box = s.querySelector('.ms-party'), d = window.MeowyParty;
 		while (box.firstChild) box.removeChild(box.firstChild);
 		if (!d || !d.on) return;
-		var p = d.party, title = node('div', 'ms-title', 'Party');
+		var p = d.party, title = node('div', 'ms-title', T('Party'));
 		box.appendChild(title);
 		if (!p) {
-			title.appendChild(pbtn('Start a party', 'go', function () { post('party', 'create'); }));
-			box.appendChild(node('div', 'ms-note', 'Play with friends: when you pick a server, they come along.'));
+			title.appendChild(pbtn(T('Start a party'), 'go', function () { post('party', 'create'); }));
+			box.appendChild(node('div', 'ms-note', T('Play with friends: when you pick a server, they come along.')));
 		} else {
-			title.appendChild(pbtn('Leave', '', function () { post('party', 'leave'); }));
-			title.appendChild(pbtn('Invite friends', '', function () { post('party', 'invite'); }));
+			title.appendChild(pbtn(T('Leave'), '', function () { post('party', 'leave'); }));
+			title.appendChild(pbtn(T('Invite friends'), '', function () { post('party', 'invite'); }));
 			if (p.follow) {
 				var f = node('div', 'ms-pfollow');
-				f.appendChild(pbtn('Stay', '', function () { post('party', 'stay'); }));
-				f.appendChild(document.createTextNode('Following ' + p.follow.by + ' to ' + p.follow.to + ' in ' + p.follow.left + ' s'));
+				f.appendChild(pbtn(T('Stay'), '', function () { post('party', 'stay'); }));
+				f.appendChild(document.createTextNode(T('Following {0} to {1} in {2} s', p.follow.by, p.follow.to, p.follow.left)));
 				box.appendChild(f);
 			}
 			for (var i = 0; i < p.members.length; i++) {
 				var m = p.members[i], row = node('div', 'ms-prow');
-				if (m.j) row.appendChild(pbtn('Join', '', (function (n) { return function () { post('party_member', n); }; })(i + 1)));
-				row.appendChild(document.createTextNode(m.n + (m.l ? ' (leader)' : '') + (m.me ? ' (you)' : '')));
-				row.appendChild(node('span', 'ms-pwhere', m.w ? 'on ' + m.w : 'in the menu'));
+				if (m.j) row.appendChild(pbtn(T('Join'), '', (function (n) { return function () { post('party_member', n); }; })(i + 1)));
+				row.appendChild(document.createTextNode(m.n + (m.l ? ' ' + T('(leader)') : '') + (m.me ? ' ' + T('(you)') : '')));
+				row.appendChild(node('span', 'ms-pwhere', m.w ? T('on {0}', m.w) : T('in the menu')));
 				box.appendChild(row);
 			}
-			box.appendChild(node('div', 'ms-note', p.leader ? 'Pick a server in Find servers and choose "Take the party here".'
-				: p.target ? 'The party is going to ' + p.target + '.' : 'The leader picks the server.'));
+			box.appendChild(node('div', 'ms-note', p.leader ? T('Pick a server in Find servers and choose "Take the party here".')
+				: p.target ? T('The party is going to {0}.', p.target) : T('The leader picks the server.')));
 		}
 		if (d.notice) box.appendChild(node('div', 'ms-note', d.notice));
 		var friends = d.friends || [];
 		if (p && friends.length) {
-			box.appendChild(node('div', 'ms-title', 'Friends playing'));
+			box.appendChild(node('div', 'ms-title', T('Friends playing')));
 			for (var k = 0; k < friends.length; k++) {
 				var fr = friends[k], frow = node('div', 'ms-prow');
-				frow.appendChild(pbtn(fr.p ? 'Invite' : 'Invite to the server', '', (function (n) { return function () { post('party_friend', n); }; })(k + 1)));
+				frow.appendChild(pbtn(fr.p ? T('Invite') : T('Invite to the server'), '', (function (n) { return function () { post('party_friend', n); }; })(k + 1)));
 				frow.appendChild(document.createTextNode(fr.n));
-				if (!fr.p) frow.title = "No Meowy Client Pack: they get Steam's invite to the party's server";
+				if (!fr.p) frow.title = T("No Meowy Client Pack: they get Steam's invite to the party's server");
 				box.appendChild(frow);
 			}
 		}
@@ -471,6 +488,23 @@
 		queueBanner();
 	};
 	window.MeowyShellQueue = queueBanner;
+	// The language and its table ({ 'English text': 'translation' }, possibly
+	// partial or empty). A change draws the home again in the new language.
+	window.MeowyStrings = function (lang, table) {
+		var next = {};
+		if (table && typeof table === 'object') {
+			for (var k in table) if (typeof table[k] === 'string' && table[k] && Object.prototype.hasOwnProperty.call(table, k)) next[k] = table[k];
+		}
+		var same = window.MeowyLang === lang && JSON.stringify(next) === JSON.stringify(STR);
+		STR = next;
+		window.MeowyLang = typeof lang === 'string' && lang ? lang : 'en';
+		if (same || !on) return;
+		var s = shell();
+		if (s && s.parentNode) s.parentNode.removeChild(s);
+		newsShown = null;
+		draw();
+		queueBanner();
+	};
 	window.MeowyShellLists = lists;
 	window.MeowyShellContinue = continueEntry;
 	window.MeowyShellParty = party;
