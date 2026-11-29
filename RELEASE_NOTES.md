@@ -5,6 +5,7 @@
 - **How much Workshop content a server uses.** For a server you've joined before (or one that publishes its list), the details show the number of Workshop items, their size, and how much of it you still have to download.
 - **See which friends are where.** In Find servers, a server one of your Steam friends is playing on shows their name on its row ("Dee", or "Dee +2" for more), and its details list them. The home screen's "Friends are playing on" rows name them too, so joining a friend is one click. Read from Steam on your PC; nothing is sent anywhere.
 - **Discord status on other servers, if you want it.** A new switch in Meowy settings (off by default) shows the server you're on in your Discord status: its name, map, player count and how long you've been there. It never shows an address or a Join button, and it's cleared the moment you leave.
+- **Where your disk space went.** The PC doctor now lists what Garry's Mod's folders take: Workshop content, the game's cache, server downloads, addons, crash dumps, with the free space on the drive. It only measures; nothing is deleted.
 
 **New in 1.9.1:** crashes explained, and a join that never looks frozen.
 

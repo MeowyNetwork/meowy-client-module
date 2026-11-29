@@ -68,6 +68,15 @@ function DoctorUI.diagnose()
 	return tips, report
 end
 
+-- Storage: start measuring (a worker thread; nothing if one ran in the last
+-- minute) and give what's known now as rows, or a note while there's nothing.
+function DoctorUI.storage()
+	if not (meowy.StorageScan and meowy.StorageState) then return nil end
+	pcall(meowy.StorageScan)
+	local ok, state = pcall(meowy.StorageState)
+	return Doctor.storageRows(ok and state or nil)
+end
+
 -- "GPU: NVIDIA ... (8017 MB), drawing the game" -> { "GPU", "NVIDIA ... drawing the game" }
 local function splitLine(line)
 	local key, value = tostring(line):match("^([^:]+):%s*(.+)$")
@@ -81,7 +90,7 @@ end
 
 -- The PC doctor tab's contents, as blocks for the settings window to stack:
 -- a verdict card, one card per tip (with its button), then what was checked.
-function DoctorUI.build(tips, report)
+function DoctorUI.build(tips, report, storageRows, storageNote)
 	local C, S = UI.C, UI.S
 	local blocks = {}
 
@@ -124,6 +133,25 @@ function DoctorUI.build(tips, report)
 	details.gapBefore = S(10)
 	blocks[#blocks + 1] = details
 
+	-- Storage: what the game's folders take on disk (measured, never changed).
+	if storageRows then
+		local sl = UI.Label(nil, "Storage")
+		sl.gapBefore = S(22)
+		sl.meowyStorage = "label"
+		blocks[#blocks + 1] = sl
+		if #storageRows > 0 then
+			local sd = UI.Details(nil, storageRows)
+			sd.gapBefore = S(10)
+			sd.meowyStorage = "rows"
+			blocks[#blocks + 1] = sd
+		else
+			local st = UI.Text(nil, storageNote or "Not measured yet.", "MeowyPack.Small", C.body)
+			st.gapBefore = S(10)
+			st.meowyStorage = "note"
+			blocks[#blocks + 1] = st
+		end
+	end
+
 	local note = UI.Text(nil, "Read-only: nothing is changed and nothing leaves your PC.", "MeowyPack.Small", C.dim)
 	note.gapBefore = S(18)
 	blocks[#blocks + 1] = note
@@ -131,6 +159,13 @@ function DoctorUI.build(tips, report)
 end
 
 if concommand then
+	-- meowy_storage: the same rows in the console (run it again once measuring is done).
+	concommand.Add("meowy_storage", function()
+		local rows, note = DoctorUI.storage()
+		if not rows then MsgN("[Meowy Client Pack] storage: unavailable") return end
+		MsgN("[Meowy Client Pack] storage" .. (note and (": " .. note) or ":"))
+		for _, r in ipairs(rows) do MsgN("  " .. r[1] .. ": " .. r[2]) end
+	end, nil, "Meowy Client Pack: what the game's folders take on disk (read-only)")
 	concommand.Add("meowy_doctor", function()
 		local tips, report = DoctorUI.diagnose()
 		Msg(Doctor.consoleText(tips, report))

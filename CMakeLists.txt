@@ -30,6 +30,7 @@ add_library(meowy SHARED
 	src/server_index.cpp
 	src/net_http.cpp
 	src/steam_ugc.cpp
+	src/storage.cpp
 	src/content_advert.cpp
 	src/server_gate.cpp
 	src/discord_ipc.cpp
@@ -170,6 +171,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/server_index.cpp
 		src/server_query.cpp
 		src/server_rep.cpp
+		src/storage.cpp
 		src/startup_hook.cpp
 		src/steam_ticket.cpp
 		src/timeline.cpp
@@ -237,6 +239,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(server_query_smoke)               # server lists from Steam: the filters passed on
 	meowy_smoke(session_smoke SCRATCH)            # the rejoin-after-a-crash session file
 	meowy_smoke(startup_hook_smoke)               # the start-up line in menu.lua
+	meowy_smoke(storage_smoke SCRATCH)            # folder sizes: files summed through subfolders
 	meowy_smoke(steam_ticket_smoke)               # the report's Steam ticket [--live <GarrysMod folder>]
 	meowy_smoke(timeline_smoke)                   # meowy.TimelineEvent's rules, no Steam
 	meowy_smoke(updater_smoke SCRATCH)            # the signed updater: documents, who takes them, the stub's versions
