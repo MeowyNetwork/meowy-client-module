@@ -13,6 +13,16 @@
 -- IP Geolocation by DB-IP), else none.
 local M = {}
 
+-- Text for the page: the English is the key, {0} {1} are filled in from what
+-- follows. menu_page.lua puts the language's lookup in M.T (its STRINGS);
+-- until then, and in tests, it's the English as written.
+function M.fill(s, ...)
+	local a = { ... }
+	return (string.gsub(s, "{(%d)}", function(n) local v = a[tonumber(n) + 1]; if v ~= nil then return tostring(v) end end))
+end
+M.T = M.fill
+local function T(...) return M.T(...) end
+
 M.MAX_AGE = 600            -- seconds: an older index isn't shown
 M.REMEMBER_DAYS = 30       -- a remembered ping counts for this long
 M.REMEMBER_MAX = 4000      -- networks kept
@@ -141,25 +151,25 @@ function M.why(v)
 	local first = tostring(reasons[1] or "")
 	local head
 	if v.verdict == "fake" then
-		head = "Marked fake: " .. (tonumber(v.real) and ("about " .. math.floor(tonumber(v.real)) .. " of its players are real")
-			or "its player count doesn't hold up") .. "."
+		head = tonumber(v.real) and T("Marked fake: about {0} of its players are real.", math.floor(tonumber(v.real)))
+			or T("Marked fake: its player count doesn't hold up.")
 	elseif v.verdict == "verified" then
-		head = "Verified: the count was checked from inside the server and nothing fake was found."
+		head = T("Verified: the count was checked from inside the server and nothing fake was found.")
 	elseif v.verdict == "unverified" then
 		if first:find("hidden", 1, true) then
-			head = "Its player list is hidden, so the count can't be checked. Many big servers hide it against floods: "
-				.. "this isn't an accusation."
+			head = T("Its player list is hidden, so the count can't be checked. Many big servers hide it against floods: "
+				.. "this isn't an accusation.")
 		else
-			head = "Not verified: the server didn't let the check in, so its count couldn't be confirmed. This isn't "
-				.. "an accusation. It ranks a little lower than a server that could be checked."
+			head = T("Not verified: the server didn't let the check in, so its count couldn't be confirmed. This isn't "
+				.. "an accusation. It ranks a little lower than a server that could be checked.")
 		end
 	else
 		return nil
 	end
-	local who = v.source == "observer" and "Meowy Network's observer, a Garry's Mod client that joins for about ten minutes and counts"
+	local who = T(v.source == "observer" and "Meowy Network's observer, a Garry's Mod client that joins for about ten minutes and counts"
 		or v.source == "players" and "reports from players who use the pack, confirmed by Meowy Network's own check"
 		or (v.source == "crawl" or v.source == "index") and "Meowy Network's checks of the server's public answers"
-		or "this PC's own look at the server's player list, just now"
+		or "this PC's own look at the server's player list, just now")
 	local lines = {}
 	for i = 1, math.min(#reasons, 3) do
 		local r = tostring(reasons[i] or ""):gsub("%c", " ")
@@ -168,8 +178,8 @@ function M.why(v)
 		if #r > 120 then r = r:sub(1, 117) .. "..." end
 		if r ~= "" then lines[#lines + 1] = r end
 	end
-	local text = head .. " Source: " .. who .. "."
-	if #lines > 0 then text = text .. " What it saw: " .. table.concat(lines, "; ") .. "." end
+	local text = head .. " " .. T("Source: {0}.", who)
+	if #lines > 0 then text = text .. " " .. T("What it saw: {0}.", table.concat(lines, "; ")) end
 	if #text > 480 then text = text:sub(1, 477) .. "..." end
 	return text
 end

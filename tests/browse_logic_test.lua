@@ -182,5 +182,20 @@ do
 	check("history: empty is fine", B.parseHistory("meowy-history 1 1795000000 3600 48\n").count, 0)
 end
 
+-- Why a server is marked goes through M.T (menu_page.lua puts the language's lookup there).
+do
+	local english = B.T
+	local before = B.why({ verdict = "fake", real = 16, source = "crawl", reasons = { "9 back within 2 min of a restart" } })
+	local words = { ["Marked fake: about {0} of its players are real."] = "Falsch: etwa {0} echt.", ["Source: {0}."] = "Quelle: {0}.",
+		["What it saw: {0}."] = "Gesehen: {0}.", ["Meowy Network's checks of the server's public answers"] = "Meowys Pr\195\188fung" }
+	B.T = function(s, ...) return B.fill(words[s] or s, ...) end
+	check("why: in the language, the server's own evidence as it came",
+		B.why({ verdict = "fake", real = 16, source = "crawl", reasons = { "9 back within 2 min of a restart" } }),
+		"Falsch: etwa 16 echt. Quelle: Meowys Pr\195\188fung. Gesehen: 9 back within 2 min of a restart.")
+	check("why: a place in the evidence is not filled", B.why({ verdict = "fake", real = 16, source = "crawl", reasons = { "{0} {1}" } }):find("Gesehen: {0} {1}.", 1, true) ~= nil, true)
+	B.T = english
+	check("why: English again", B.why({ verdict = "fake", real = 16, source = "crawl", reasons = { "9 back within 2 min of a restart" } }), before)
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 if failures > 0 then os.exit(1) end

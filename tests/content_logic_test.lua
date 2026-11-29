@@ -117,5 +117,21 @@ check("retry: failed items", C.retry({ state = "ready", items = 2, failed = 1 })
 check("retry: all downloaded", C.retry({ state = "ready", items = 2, failed = 0 }), false)
 check("retry: still going", C.retry({ state = "going" }), false)
 
+-- Its lines go through M.T (menu_page.lua puts the language's lookup there).
+do
+	local english = C.T
+	local words = { ["Get ready \194\183 {0}"] = "Bereit machen \194\183 {0}", ["{0} items"] = "{0} Dinge", ["you have all of it"] = "alles da",
+		["{0} to download"] = "{0} zu laden", ["Ready \194\183 content downloaded"] = "Fertig" }
+	C.T = function(s, ...) return C.fill(words[s] or s, ...) end
+	local text, button = C.label({ state = "ask", items = 3, bytes = 2 * 1048576 })
+	check("text: the button in the language", text, "Bereit machen" .. DOT .. "2 MB")
+	check("text: still the button", button, true)
+	check("text: ready", (C.label({ state = "ready", items = 2 })), "Fertig")
+	check("text: a summary", C.summary({ state = "ready", total = 4, items = 4, failed = 0 }), "4 Dinge" .. DOT .. "alles da")
+	check("text: English where there's no translation", C.summary({ state = "ask", total = 1, items = 1 }), "1 item" .. DOT .. "1 zu laden")
+	C.T = english
+	check("text: English again", C.summary({ state = "ready", total = 4, items = 4, failed = 0 }), "4 items" .. DOT .. "you have all of it")
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 if failures > 0 then os.exit(1) end

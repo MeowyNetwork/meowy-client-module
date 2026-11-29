@@ -274,13 +274,15 @@ end
 
 -- How long ago, for the entry's second line. nil for a time ahead of now (the
 -- clock was moved) or not a number.
-function M.ago(seconds)
+-- T (optional): the page's text lookup (home_logic.lua's M.T), for the menu page.
+function M.ago(seconds, T)
 	if type(seconds) ~= "number" or seconds ~= seconds or seconds < 0 then return nil end
-	if seconds < 60 then return "just now" end
-	if seconds < 3600 then return math.floor(seconds / 60) .. " min ago" end
-	if seconds < 86400 then return math.floor(seconds / 3600) .. " h ago" end
+	T = T or function(s, n) return (string.gsub(s, "{0}", tostring(n))) end
+	if seconds < 60 then return T("just now") end
+	if seconds < 3600 then return T("{0} min ago", math.floor(seconds / 60)) end
+	if seconds < 86400 then return T("{0} h ago", math.floor(seconds / 3600)) end
 	local days = math.floor(seconds / 86400)
-	return days == 1 and "1 day ago" or (days .. " days ago")
+	return days == 1 and T("1 day ago") or T("{0} days ago", days)
 end
 
 -- Any text as a JavaScript string literal for the menu page: quotes,

@@ -175,9 +175,15 @@ so a table can be partial. When the language changes, the home is drawn again an
 itself (`MeowyBrowser.relang`). No table ships yet, so every language reads as English and nothing
 looks different. To add one: a `STRINGS["de"] = { ["Find servers"] = "..." }` table in
 `src/lua/menu_page.lua`. `meowy_menu_english 1` keeps the page in English whatever the game's language
-is (no switch in Meowy settings until a translation exists). Not through `T` yet: the text the menu's
-Lua writes for the page (section titles, "Checking...", a server's last-visit text, the content line),
-Meowy settings and the console.
+is (no switch in Meowy settings until a translation exists).
+The text the menu's Lua writes for the page uses the same table from the Lua
+side: the Home card's section titles, notes and row details (`home_logic.lua`), a server's content
+line and Workshop summary (`content_logic.lua`), why a server is marked (`browse_logic.lua`) and what
+"Forget this server" removed. Each of those modules has `M.T` (English with the places filled, until
+`menu_page.lua` puts its `pageText` there, which reads `STRINGS` in the language the page was last
+told). A server's own text (names, evidence) is never a key and never has places filled. Text made in
+Lua changes at its next refresh after a language change, not at once. Not through the table yet: the
+party card's lines and notices, Meowy settings, the console, and what the console commands print.
 
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
 13, 15, 18 or 21; any whole number from 11 to 24 works in the console). It sizes the Meowy console's
