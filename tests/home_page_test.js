@@ -1047,6 +1047,28 @@ check('strings: a filled place in a translation', (S.win.MeowyStrings('xx', { '{
 S.win.MeowyStrings('en', {});
 check('strings: back to English', navText(), englishNav);
 
+// Find servers' own text goes through the same table, and is drawn again when the language changes.
+{
+	const mbText = () => shellH().all().filter(e => typeof e.className === 'string' && e.className.indexOf('mb-') === 0).map(e => e.textContent).join('|');
+	const hints = () => shellH().all().map(e => e.placeholder).filter(p => typeof p === 'string' && p).join('|');
+	const facts = () => detH().querySelectorAll('.mb-fact').map(f => f.textContent);
+	const english = mbText(), englishHints = hints();
+	check('browser strings: English with no table', english.indexOf('Internet') >= 0 && english.indexOf('Stop') >= 0 && facts().some(t => t.indexOf('Players') === 0), true);
+	check('browser strings: its hints in English', englishHints.indexOf('Search names, maps or an address') >= 0 && englishHints.indexOf('any') >= 0, true);
+	S.win.MeowyStrings('xx', { 'Internet': 'Netz', 'Players': '<i>Spieler</i>', 'Stop': 'Halt', 'Search names, maps or an address': 'Suche', 'any': 'egal', '{0} ms': '{0} Millisekunden', 'Forget this server': 'Vergessen' });
+	const there = mbText();
+	check('browser strings: a tab, a button and a link translated', there.indexOf('Netz') >= 0 && there.indexOf('Halt') >= 0 && there.indexOf('Vergessen') >= 0, true);
+	check('browser strings: a label of the details', facts().some(t => t.indexOf('<i>Spieler</i>') === 0), true);
+	check('browser strings: a place filled in a translation', facts().some(t => t.indexOf('Millisekunden') > 0), true);
+	check('browser strings: English where the table has nothing', facts().some(t => t.indexOf('Map') === 0), true);
+	check('browser strings: never markup', shellH().all().some(e => e.tagName === 'I'), false);
+	check('browser strings: the hints too', hints().indexOf('Suche') >= 0 && hints().indexOf('egal') >= 0 && hints().indexOf('Search names') < 0, true);
+	check('browser strings: the row picked stays picked', detH().querySelector('.mb-forget') !== null, true);
+	S.win.MeowyStrings('en', {});
+	check('browser strings: back to English, as it was', mbText(), english);
+	check('browser strings: and its hints', hints(), englishHints);
+}
+
 // Forget this server: a link in the details, and what the pack says went.
 const forgetLink = () => detH().querySelector('.mb-forget');
 check('forget: a link in the details', forgetLink() && forgetLink().textContent, 'Forget this server');
