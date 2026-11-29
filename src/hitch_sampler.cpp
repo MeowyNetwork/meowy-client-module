@@ -166,7 +166,9 @@ namespace hitch_sampler
 		r.samples = static_cast<unsigned>(samples.size());
 		struct Count { int module; uintptr_t address; unsigned n; };
 		std::vector<Count> sites;
-		std::vector<Kind> kinds, leaves;
+		std::vector<Kind> kinds, leaves, running;
+		std::vector<Count> spots;
+		std::vector<uintptr_t> spotFirst;   // the first address seen in each: what it is named by
 		auto bumpIn = [](std::vector<Kind>& list, const std::string& name) {
 			for (Kind& k : list)
 				if (k.name == name)
@@ -179,6 +181,28 @@ namespace hitch_sampler
 		auto bump = [&](const std::string& name) { bumpIn(kinds, name); };
 		for (const Sample& s : samples)
 		{
+			if (s.count > 0)
+			{
+				const int at = ModuleOf(modules, s.frames[0]);
+				bumpIn(running, at >= 0 ? modules[static_cast<size_t>(at)].name : std::string("?"));
+				if (at >= 0)
+				{
+					const uintptr_t stretch = s.frames[0] & ~static_cast<uintptr_t>(63);
+					bool found = false;
+					for (Count& c : spots)
+						if (c.module == at && c.address == stretch)
+						{
+							++c.n;
+							found = true;
+							break;
+						}
+					if (!found)
+					{
+						spots.push_back({ at, stretch, 1 });
+						spotFirst.push_back(s.frames[0]);
+					}
+				}
+			}
 			// The innermost frames that aren't Windows' own: who was working.
 			// The outer ones (the main loop) are in every sample and say nothing.
 			std::string kind, fallback;
@@ -258,6 +282,28 @@ namespace hitch_sampler
 		if (leaves.size() > 6)
 			leaves.resize(6);
 		r.leaves = leaves;
+		std::stable_sort(running.begin(), running.end(), [](const Kind& a, const Kind& b) { return a.samples > b.samples; });
+		if (running.size() > 8)
+			running.resize(8);
+		r.running = running;
+		std::vector<size_t> order(spots.size());
+		for (size_t i = 0; i < order.size(); ++i)
+			order[i] = i;
+		std::stable_sort(order.begin(), order.end(), [&spots](size_t a, size_t b) { return spots[a].n > spots[b].n; });
+		for (size_t k = 0; k < order.size() && r.spots.size() < kTopSpots; ++k)
+		{
+			const size_t i = order[k];
+			const Module& mod = modules[static_cast<size_t>(spots[i].module)];
+			Site spot;
+			spot.module = mod.name;
+			// Named by an address that was really seen: Windows' system-call stubs are
+			// closer together than a stretch, and its start can be the stub before.
+			spot.rva = spotFirst[i] - mod.base;
+			spot.samples = spots[i].n;
+			if (label)
+				spot.label = label(mod, spot.rva);
+			r.spots.push_back(spot);
+		}
 		for (size_t i = 0; i < sites.size() && r.sites.size() < kTopSites; ++i)
 		{
 			const Module& mod = modules[static_cast<size_t>(sites[i].module)];

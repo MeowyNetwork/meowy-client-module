@@ -182,6 +182,7 @@ namespace
 	std::unordered_map<uint64_t, std::vector<std::shared_ptr<Listing>>, KeyHash> g_folders;
 
 	std::atomic<bool> g_active{ false };
+	std::atomic<bool> g_play{ false };    // answers in game too (SetPlayAnswers)
 	std::atomic<unsigned> g_join{ 1 };
 	std::atomic<uint64_t> g_epoch{ 0 };   // counts up at every drop: a listing made meanwhile isn't kept
 	std::atomic<long long> g_opens{ 0 }, g_absent{ 0 }, g_listed{ 0 }, g_reused{ 0 }, g_passed{ 0 }, g_inferred{ 0 };
@@ -194,6 +195,7 @@ namespace
 	constexpr size_t kWatchKept = 32;
 	fs_cache::Opened g_watched[kWatchKept];
 	uint64_t g_watchSeq = 0;
+	uint64_t g_watchAnswered = 0;
 	double g_qpcMs = 0;   // milliseconds per performance-counter tick
 
 	// One open on the watched thread: its name's tail and its time. No
@@ -219,6 +221,7 @@ namespace
 	{
 		++g_faults;
 		g_active.store(false, std::memory_order_relaxed);
+		g_play.store(false, std::memory_order_relaxed);
 	}
 
 	constexpr unsigned kKeepJoins = 3;    // a listing not used in this many joins is dropped
@@ -658,7 +661,7 @@ namespace
 
 	void* Fopen(void* self, const char* name, const char* options, uintptr_t flags, int64_t* size)
 	{
-		const bool active = g_active.load(std::memory_order_relaxed);
+		const bool active = g_active.load(std::memory_order_relaxed) || g_play.load(std::memory_order_relaxed);
 		Parts parts;
 		bool wrote = false;
 		if (active)
@@ -674,6 +677,8 @@ namespace
 						if (LookupParts(parts) == Answer::Absent)
 						{
 							++g_absent;
+							if (const DWORD w = g_watchThread.load(std::memory_order_relaxed); w != 0 && w == GetCurrentThreadId())
+								++g_watchAnswered;
 							SetLastError(ERROR_FILE_NOT_FOUND);
 							return nullptr;   // what FS_fopen returns for a file that isn't there
 						}
@@ -956,6 +961,15 @@ namespace fs_cache
 #endif
 		}
 
+		void SetPlayAnswersForTest(bool on)
+		{
+#ifdef _WIN32
+			g_play = on;
+#else
+			(void)on;
+#endif
+		}
+
 		bool SwapIn(void** slot, void* original, void* ours)
 		{
 #ifdef _WIN32
@@ -1062,6 +1076,7 @@ namespace fs_cache
 		if (!g_object)
 			return false;
 		SetActive(false);
+		SetPlayAnswers(false);
 		detail::Clear();
 		if (InterlockedCompareExchangePointer(static_cast<PVOID*>(g_object), g_originalVtable, g_copy + 1) != g_copy + 1)
 			return false;   // someone else swapped it since: leave theirs
@@ -1086,6 +1101,15 @@ namespace fs_cache
 #endif
 	}
 
+	void SetPlayAnswers(bool on)
+	{
+#ifdef _WIN32
+		g_play = on && g_object;
+#else
+		(void)on;
+#endif
+	}
+
 	void Watch(bool on)
 	{
 		if (on && g_qpcMs == 0)
@@ -1100,6 +1124,11 @@ namespace fs_cache
 	uint64_t WatchCount()
 	{
 		return g_watchSeq;
+	}
+
+	uint64_t WatchAnswered()
+	{
+		return g_watchAnswered;
 	}
 
 	size_t WatchRecent(uint64_t afterSeq, Opened* out, size_t max)
@@ -1123,7 +1152,7 @@ namespace fs_cache
 	std::string Describe()
 	{
 #ifdef _WIN32
-		return std::string(g_object ? (g_active ? "on, active" : "on, idle") : "off") + ": " +
+		return std::string(g_object ? (g_active ? "on, active" : g_play ? "on, answering in game" : "on, idle") : "off") + ": " +
 			std::to_string(g_absent.load()) + " of " + std::to_string(g_opens.load()) +
 			" opens answered \"not there\" from " + std::to_string(g_listed.load()) + " folder listings (" +
 			std::to_string(g_reused.load()) + " reused from earlier joins), " +

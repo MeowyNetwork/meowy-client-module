@@ -47,6 +47,7 @@ namespace hitch_sampler
 	constexpr size_t kStackBytes = 24 * 1024;
 	constexpr size_t kMaxFrames = 40;      // return addresses kept per sample
 	constexpr size_t kTopSites = 10;
+	constexpr size_t kTopSpots = 12;
 
 	struct Module
 	{
@@ -108,6 +109,12 @@ namespace hitch_sampler
 		// under whoever called the hook, not under "this pack", which is only for
 		// samples running the pack's own code.
 		unsigned throughPack = 0;
+		// Where the thread itself was running (the sample's instruction, not a
+		// return address found on its stack, so nothing stale is counted): by
+		// module, most first, at most 8 ("?" for none known); and the busiest
+		// 64-byte stretches of code, at most kTopSpots.
+		std::vector<Kind> running;
+		std::vector<Site> spots;
 	};
 
 	// The tally of a frame's samples. `label`: optional, the export nearest a

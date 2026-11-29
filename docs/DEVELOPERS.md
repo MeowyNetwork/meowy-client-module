@@ -81,10 +81,13 @@ where it's run from or asks the player first.
 --   (crashes\*.txt) after `unix` and before this process started: multicore_guard.txt's marker left
 --   behind counts as a crash only then
 -- meowy.FileProbes(on) -> true | false, reason; meowy.FileProbesAnswer(on); meowy.FileProbesWatch(on);
---   meowy.FileProbesCount() -> calls, missed, answered, ms; meowy.FileProbesState() -> text
+--   meowy.FileProbesCount() -> calls, missed, answered, ms, { reads, ..., openAnswered }; meowy.FileProbesState() -> text
+--   (FileProbesAnswer also has the open hook answer in game: fs_cache.h, SetPlayAnswers)
 --   (after 1.10.0; src/file_probes.h: the game's file checks, counted and answered from folder listings)
 -- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchLast() -> { samples, missed,
---   kinds = { { name, samples }, ... }, sites = { { module, rva, label, samples }, ... } } | nil
+--   through, kinds = { { name, samples }, ... }, sites = { { module, rva, label, samples }, ... },
+--   running = { { name, samples }, ... }, spots = { { module, rva, label, samples }, ... } } | nil
+--   (running and spots: where the thread itself was, not what was on its stack)
 --   (after 1.10.0; src/hitch_sampler.h: what the frame that just ended was doing, for frames.lua)
 -- meowy.ServerGrants() -> { { address, discord = s, notify = s, timeline = s, used = unix, asked = { ... } }, ... }
 --   (after 1.10.0) what the player allowed other servers, and what is waiting for an answer;

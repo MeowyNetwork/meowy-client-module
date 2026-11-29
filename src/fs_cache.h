@@ -78,6 +78,13 @@ namespace fs_cache
 	// those not used in the last three joins are dropped).
 	void SetActive(bool on);
 
+	// Also answer while a server is played, not only while it loads (the
+	// "fast file probes" setting, file_probes.h). The listings are the join's:
+	// no new join starts. An open that isn't there then costs the game one
+	// lookup here instead of both of FS_fopen's own tries (CreateFileA, then
+	// the C runtime's fopen), each of which reached file_probes' hooks.
+	void SetPlayAnswers(bool on);
+
 	std::string Describe();
 
 	// The frame recorder's watch (frames.lua): while it's on, every file the
@@ -95,6 +102,9 @@ namespace fs_cache
 	};
 	// How many opens the watch has seen; the calling thread must be the watched one.
 	uint64_t WatchCount();
+	// How many of the watched thread's opens were answered "not there" without
+	// being tried (they are not in WatchCount: the game's open never ran).
+	uint64_t WatchAnswered();
 	// The opens after `afterSeq`, oldest first, the newest `max` at most (32 are kept).
 	size_t WatchRecent(uint64_t afterSeq, Opened* out, size_t max);
 
@@ -139,6 +149,7 @@ namespace fs_cache
 		// inside the hook was caught (the cache then stops for the rest of the join).
 		void* OpenForTest(const char* path, const char* options, void* (*real)(const char*));
 		void SetActiveForTest(bool on);
+		void SetPlayAnswersForTest(bool on);
 		long long Faults();
 
 		// Install after an Uninstall: the object's vtable pointer (*slot) goes

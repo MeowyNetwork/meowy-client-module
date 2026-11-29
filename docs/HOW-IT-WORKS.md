@@ -207,6 +207,23 @@ Windows, so every sample of the game's own `CreateFile` or `ReadFile` was counte
 thread was running is now a call on its way through: it counts for whoever called the hook, and the
 line says how much went through ("26% through the pack's hooks").
 
+**Where a hitch was really running (after 1.10.0).** The sampler's list of code sites comes from
+return addresses found on the stack, and a stack keeps old ones: a site can show 30% and cost
+nothing. Each hitch now also says where the thread itself was at each sample, by module and by the
+busiest stretches of code ("running in: ntdll.dll 58%, filesystem_stdio.dll 15%", "at 18%
+ntdll.dll+0x166e94 ZwCreateFile+0x14"). That count is exact. For the 18-model frame (547 ms) it says
+58% inside Windows' own calls: opening files 18%, reading 12%, waiting 9%, writing 6%; the game's
+file code 15%; this pack 4%.
+
+**Missing files answered before the game tries them (after 1.10.0, with the stutter switch).** For
+each search folder the game tried a missing file twice: a Windows open, then the C runtime's. With
+the switch on, the pack's open hook (the one used while a join loads) now answers in game too, so
+neither try happens: the same 18 models made 2,334 file checks instead of 47,350. The frame did not
+get measurably shorter (547, 583 and 665 ms over three runs against 648 to 666 before): those
+checks were already answered in a microsecond or two each. What is left of the misses, 2,294 of
+them and about 100 ms, is all in `garrysmod\download`, a folder the pack never answers for because
+downloads write to it.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the
