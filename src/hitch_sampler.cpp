@@ -1,0 +1,653 @@
+#include "hitch_sampler.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace hitch_sampler
+{
+	bool AfterCall(const uint8_t* code, size_t size, const uint8_t* address)
+	{
+		if (!code || address < code || address > code + size)
+			return false;
+		const size_t at = static_cast<size_t>(address - code);
+		auto b = [&](size_t back) { return code[at - back]; };
+		// call rel32
+		if (at >= 5 && b(5) == 0xE8)
+			return true;
+		// call [rip+disp32] / call [disp32]
+		if (at >= 6 && b(6) == 0xFF && b(5) == 0x15)
+			return true;
+		// call reg, call [reg]
+		if (at >= 2 && b(2) == 0xFF && ((b(1) & 0xF8) == 0xD0 || ((b(1) & 0xF8) == 0x10 && (b(1) & 0x07) != 0x04 && (b(1) & 0x07) != 0x05)))
+			return true;
+		// call r8..r15 (REX.B)
+		if (at >= 3 && b(3) == 0x41 && b(2) == 0xFF && (b(1) & 0xF8) == 0xD0)
+			return true;
+		// call [reg+disp8], call [reg+disp32]
+		if (at >= 3 && b(3) == 0xFF && (b(2) & 0xF8) == 0x50 && (b(2) & 0x07) != 0x04)
+			return true;
+		if (at >= 6 && b(6) == 0xFF && (b(5) & 0xF8) == 0x90 && (b(5) & 0x07) != 0x04)
+			return true;
+		// the same with a SIB byte: call [base+index*scale+disp8/32]
+		if (at >= 4 && b(4) == 0xFF && b(3) == 0x54)
+			return true;
+		if (at >= 7 && b(7) == 0xFF && b(6) == 0x94)
+			return true;
+		return false;
+	}
+
+	int ModuleOf(const std::vector<Module>& modules, uintptr_t address)
+	{
+		// Few enough (a hundred or two) that a plain pass is fine.
+		for (size_t i = 0; i < modules.size(); ++i)
+			if (address >= modules[i].textStart && address < modules[i].textEnd)
+				return static_cast<int>(i);
+		return -1;
+	}
+
+	size_t Scan(const uintptr_t* words, size_t count, const std::vector<Module>& modules, uintptr_t* out, size_t max)
+	{
+		size_t n = 0;
+		if (!words || !out)
+			return 0;
+		for (size_t i = 0; i < count && n < max; ++i)
+		{
+			const uintptr_t w = words[i];
+			const int m = ModuleOf(modules, w);
+			if (m < 0)
+				continue;
+			const Module& mod = modules[static_cast<size_t>(m)];
+			if (!AfterCall(reinterpret_cast<const uint8_t*>(mod.textStart), mod.textEnd - mod.textStart, reinterpret_cast<const uint8_t*>(w)))
+				continue;
+			if (n > 0 && out[n - 1] == w)
+				continue;   // the same slot saved twice
+			out[n++] = w;
+		}
+		return n;
+	}
+
+	namespace
+	{
+		struct KindOf { const char* module; const char* kind; };
+		// By the DLL the code is in. Anything else is "other".
+		const KindOf kKinds[] = {
+			{ "lua_shared.dll", "lua" },
+			{ "filesystem_stdio.dll", "files" },
+			{ "datacache.dll", "models" },
+			{ "studiorender.dll", "models" },
+			{ "materialsystem.dll", "materials" },
+			{ "shaderapidx9.dll", "materials" },
+			{ "stdshader_dx9.dll", "materials" },
+			{ "game_shader_generic_garrysmod.dll", "materials" },
+			{ "vtex_dll.dll", "materials" },
+			{ "d3d9.dll", "graphics driver" },
+			{ "d3d11.dll", "graphics driver" },
+			{ "dxgi.dll", "graphics driver" },
+			{ "d3dcompiler_47.dll", "graphics driver" },
+			{ "d3dx9_43.dll", "graphics driver" },
+			{ "vphysics.dll", "physics" },
+			{ "soundemittersystem.dll", "sound" },
+			{ "vaudio_miles.dll", "sound" },
+			{ "vaudio_speex.dll", "sound" },
+			{ "vaudio_celt.dll", "sound" },
+			{ "mss32.dll", "sound" },
+			{ "mss64.dll", "sound" },
+			{ "vgui2.dll", "interface" },
+			{ "vguimatsurface.dll", "interface" },
+			{ "html_chromium.dll", "interface" },
+			{ "libcef.dll", "interface" },
+			{ "steamnetworkingsockets.dll", "network" },
+			{ "steamclient.dll", "network" },
+			{ "steamclient64.dll", "network" },
+			{ "steam_api.dll", "network" },
+			{ "steam_api64.dll", "network" },
+			{ "ws2_32.dll", "network" },
+			{ "mswsock.dll", "network" },
+			{ "engine.dll", "game" },
+			{ "client.dll", "game" },
+			{ "server.dll", "game" },
+			{ "tier0.dll", "game" },
+			{ "vstdlib.dll", "game" },
+			{ "gmod.exe", "game" },
+			{ "hl2.exe", "game" },
+			{ "menusystem.dll", "game" },
+			{ "launcher.dll", "game" },
+			{ "inputsystem.dll", "game" },
+			{ "gmcl_meowy_win64.dll", "this pack" },
+			{ "gmcl_meowy_win32.dll", "this pack" },
+			{ "gmsv_meowy_boot_win64.dll", "this pack" },
+			{ "gmsv_meowy_boot_win32.dll", "this pack" },
+		};
+		const char* const kSystem[] = {
+			"ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "user32.dll", "gdi32.dll", "gdi32full.dll",
+			"ucrtbase.dll", "msvcrt.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp_win.dll",
+			"combase.dll", "rpcrt4.dll", "sechost.dll", "advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "wow64.dll",
+			"wow64cpu.dll", "wow64win.dll", "apphelp.dll", "imm32.dll", "ole32.dll", "oleaut32.dll", "shlwapi.dll",
+		};
+
+		bool StartsWith(const std::string& s, const char* prefix)
+		{
+			return s.compare(0, std::strlen(prefix), prefix) == 0;
+		}
+	}
+
+	bool IsSystem(const std::string& module)
+	{
+		for (const char* s : kSystem)
+			if (module == s)
+				return true;
+		return StartsWith(module, "api-ms-") || StartsWith(module, "ext-ms-");
+	}
+
+	const char* Category(const std::string& module)
+	{
+		for (const KindOf& k : kKinds)
+			if (module == k.module)
+				return k.kind;
+		// The GPU vendors' user-mode drivers: nvd3dum.dll, nvwgf2um.dll, nvoglv64.dll,
+		// atidxx64.dll, aticfx64.dll, amdxx64.dll, igd*.dll, ig9icd64.dll, ...
+		if (StartsWith(module, "nvd3d") || StartsWith(module, "nvwgf") || StartsWith(module, "nvogl") || StartsWith(module, "nvldumd")
+			|| StartsWith(module, "nvgpucomp") || StartsWith(module, "atidx") || StartsWith(module, "aticfx") || StartsWith(module, "amdxx")
+			|| StartsWith(module, "amdxc") || StartsWith(module, "atiumd") || StartsWith(module, "igd") || StartsWith(module, "ig9")
+			|| StartsWith(module, "ig1") || StartsWith(module, "igc"))
+			return "graphics driver";
+		// Another binary module in garrysmod/lua/bin.
+		if (StartsWith(module, "gmcl_") || StartsWith(module, "gmsv_") || StartsWith(module, "gm_"))
+			return "lua";
+		if (IsSystem(module))
+			return "windows";
+		return "other";
+	}
+
+	Report Tally(const std::vector<Sample>& samples, const std::vector<Module>& modules,
+		std::string (*label)(const Module&, uintptr_t rva))
+	{
+		Report r;
+		r.samples = static_cast<unsigned>(samples.size());
+		struct Count { int module; uintptr_t address; unsigned n; };
+		std::vector<Count> sites;
+		std::vector<Kind> kinds;
+		auto bump = [&kinds](const std::string& name) {
+			for (Kind& k : kinds)
+				if (k.name == name)
+				{
+					++k.samples;
+					return;
+				}
+			kinds.push_back({ name, 1 });
+		};
+		for (const Sample& s : samples)
+		{
+			// The innermost frames that aren't Windows' own: who was working.
+			// The outer ones (the main loop) are in every sample and say nothing.
+			std::string kind, fallback;
+			int taken = 0;
+			bool any = false;
+			// Blocked, not working: it was inside one of Windows' waits.
+			bool waiting = false;
+			if (label && s.count > 0)
+			{
+				const int m0 = ModuleOf(modules, s.frames[0]);
+				if (m0 >= 0 && IsSystem(modules[static_cast<size_t>(m0)].name))
+				{
+					const std::string where = label(modules[static_cast<size_t>(m0)], s.frames[0] - modules[static_cast<size_t>(m0)].base);
+					waiting = where.find("Wait") != std::string::npos || where.find("Delay") != std::string::npos;
+				}
+			}
+			for (size_t i = 0; i < s.count && i < kMaxFrames; ++i)
+			{
+				const int m = ModuleOf(modules, s.frames[i]);
+				if (m < 0)
+					continue;
+				any = true;
+				const Module& mod = modules[static_cast<size_t>(m)];
+				if (IsSystem(mod.name))
+					continue;
+				if (kind.empty())
+				{
+					// The game's own helpers (threads, memory, strings) say no more
+					// than Windows does about who asked: the next one out decides.
+					if (mod.name == "tier0.dll" || mod.name == "vstdlib.dll")
+					{
+						if (fallback.empty())
+							fallback = "game";
+					}
+					else
+					{
+						const char* c = Category(mod.name);
+						// A DLL the pack doesn't know (an overlay, another tool): by its name.
+						kind = std::strcmp(c, "other") == 0 ? mod.name : std::string(c);
+					}
+				}
+				if (taken >= 4)
+					break;
+				++taken;
+				bool found = false;
+				for (Count& c : sites)
+					if (c.module == m && c.address == s.frames[i])
+					{
+						++c.n;
+						found = true;
+						break;
+					}
+				if (!found)
+					sites.push_back({ m, s.frames[i], 1 });
+			}
+			if (kind.empty())
+				kind = !fallback.empty() ? fallback : (any ? "windows" : "other");
+			bump(waiting ? "waiting in " + kind : kind);
+		}
+		std::stable_sort(kinds.begin(), kinds.end(), [](const Kind& a, const Kind& b) { return a.samples > b.samples; });
+		std::stable_sort(sites.begin(), sites.end(), [](const Count& a, const Count& b) { return a.n > b.n; });
+		r.kinds = kinds;
+		for (size_t i = 0; i < sites.size() && r.sites.size() < kTopSites; ++i)
+		{
+			const Module& mod = modules[static_cast<size_t>(sites[i].module)];
+			Site site;
+			site.module = mod.name;
+			site.rva = sites[i].address - mod.base;
+			site.samples = sites[i].n;
+			if (label)
+				site.label = label(mod, site.rva);
+			r.sites.push_back(site);
+		}
+		return r;
+	}
+}
+
+#ifdef _WIN32
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef PSAPI_VERSION
+#define PSAPI_VERSION 2   // K32EnumProcessModules, in kernel32: no psapi.dll import
+#endif
+#include <windows.h>
+#include <psapi.h>
+
+#include "pe_image.h"
+#include "thread_util.h"
+
+#include <atomic>
+#include <map>
+#include <mutex>
+
+namespace hitch_sampler
+{
+	namespace
+	{
+		struct ExportRaw
+		{
+			uint32_t rva;
+			char name[56];
+		};
+		constexpr size_t kMaxExports = 6000;
+		constexpr size_t kStackWords = kStackBytes / sizeof(uintptr_t);
+
+		std::atomic<bool> g_run{ false };
+		HANDLE g_watchdog = nullptr;
+		HANDLE g_target = nullptr;                 // the watched thread
+		uintptr_t g_stackLow = 0, g_stackHigh = 0; // its stack
+		std::atomic<long long> g_beat{ 0 };        // QPC at the last Beat
+		std::atomic<unsigned long long> g_suspensions{ 0 };
+		long long g_qpcPerMs = 1;
+
+		std::mutex g_lock;   // everything below. Never taken while the target is suspended.
+		std::vector<Sample> g_current, g_last;
+		unsigned g_currentMissed = 0, g_lastMissed = 0;
+		std::vector<Module> g_modules;
+		std::map<uintptr_t, std::vector<ExportRaw>> g_exports;   // by module base, sorted by rva
+
+		long long Now()
+		{
+			LARGE_INTEGER t;
+			QueryPerformanceCounter(&t);
+			return t.QuadPart;
+		}
+
+		// The target's stack top and where it is running, copied while it is
+		// suspended. No allocation, no lock, nothing but these calls and a copy
+		// in there. Returns the words copied (0: not read).
+		size_t Capture(HANDLE thread, uintptr_t low, uintptr_t high, uintptr_t* words, size_t maxWords, uintptr_t* ip)
+		{
+			if (SuspendThread(thread) == static_cast<DWORD>(-1))
+				return 0;
+			size_t n = 0;
+			CONTEXT ctx;
+			ctx.ContextFlags = CONTEXT_CONTROL;
+			if (GetThreadContext(thread, &ctx))
+			{
+#ifdef _WIN64
+				const uintptr_t sp = static_cast<uintptr_t>(ctx.Rsp);
+				*ip = static_cast<uintptr_t>(ctx.Rip);
+#else
+				const uintptr_t sp = static_cast<uintptr_t>(ctx.Esp);
+				*ip = static_cast<uintptr_t>(ctx.Eip);
+#endif
+				if (sp >= low && sp < high && (sp % sizeof(uintptr_t)) == 0)
+				{
+					n = (high - sp) / sizeof(uintptr_t);
+					if (n > maxWords)
+						n = maxWords;
+					__try
+					{
+						std::memcpy(words, reinterpret_cast<const void*>(sp), n * sizeof(uintptr_t));
+					}
+					__except (EXCEPTION_EXECUTE_HANDLER)
+					{
+						n = 0;
+					}
+				}
+			}
+			ResumeThread(thread);
+			return n;
+		}
+
+		// Scan, with a module that was unloaded since the list was made in mind:
+		// its code is gone, and reading it must not take the game down.
+		size_t ScanGuarded(const uintptr_t* words, size_t count, const std::vector<Module>* modules, uintptr_t* out, size_t max)
+		{
+			__try
+			{
+				return Scan(words, count, *modules, out, max);
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER)
+			{
+				return 0;
+			}
+		}
+
+		// A module's exports by name, into `out`. Guarded for the same reason.
+		size_t ReadExports(uintptr_t base, size_t imageSize, ExportRaw* out, size_t max)
+		{
+			size_t n = 0;
+			__try
+			{
+				const IMAGE_NT_HEADERS* nt = pe_image::Headers(reinterpret_cast<HMODULE>(base));
+				if (!nt)
+					return 0;
+				const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+				if (!dir.VirtualAddress || dir.VirtualAddress + sizeof(IMAGE_EXPORT_DIRECTORY) > imageSize)
+					return 0;
+				const IMAGE_EXPORT_DIRECTORY* ex = reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(base + dir.VirtualAddress);
+				if (ex->AddressOfNames >= imageSize || ex->AddressOfNameOrdinals >= imageSize || ex->AddressOfFunctions >= imageSize)
+					return 0;
+				const DWORD* names = reinterpret_cast<const DWORD*>(base + ex->AddressOfNames);
+				const WORD* ordinals = reinterpret_cast<const WORD*>(base + ex->AddressOfNameOrdinals);
+				const DWORD* functions = reinterpret_cast<const DWORD*>(base + ex->AddressOfFunctions);
+				for (DWORD i = 0; i < ex->NumberOfNames && n < max; ++i)
+				{
+					if (names[i] >= imageSize || ordinals[i] >= ex->NumberOfFunctions)
+						continue;
+					const DWORD rva = functions[ordinals[i]];
+					// A forwarder points into the export directory itself: not code.
+					if (!rva || rva >= imageSize || (rva >= dir.VirtualAddress && rva < dir.VirtualAddress + dir.Size))
+						continue;
+					const char* name = reinterpret_cast<const char*>(base + names[i]);
+					out[n].rva = rva;
+					size_t k = 0;
+					for (; k + 1 < sizeof(out[n].name) && name[k]; ++k)
+						out[n].name[k] = name[k];
+					out[n].name[k] = '\0';
+					++n;
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER)
+			{
+				return 0;
+			}
+			return n;
+		}
+
+		std::string LowerName(const wchar_t* path)
+		{
+			const wchar_t* file = path;
+			for (const wchar_t* p = path; *p; ++p)
+				if (*p == L'\\' || *p == L'/')
+					file = p + 1;
+			std::string out;
+			for (const wchar_t* p = file; *p && out.size() < 80; ++p)
+			{
+				wchar_t c = *p;
+				if (c >= L'A' && c <= L'Z')
+					c = static_cast<wchar_t>(c - L'A' + L'a');
+				out += c < 0x80 ? static_cast<char>(c) : '?';
+			}
+			return out;
+		}
+
+		// The modules loaded now, and the exports of the ones new since last time.
+		void RefreshModules(std::vector<Module>& mine)
+		{
+			std::vector<HMODULE> handles(512);
+			DWORD needed = 0;
+			if (!K32EnumProcessModules(GetCurrentProcess(), handles.data(), static_cast<DWORD>(handles.size() * sizeof(HMODULE)), &needed))
+				return;
+			handles.resize(std::min<size_t>(handles.size(), needed / sizeof(HMODULE)));
+			std::vector<Module> next;
+			next.reserve(handles.size());
+			for (HMODULE h : handles)
+			{
+				Module m;
+				size_t imageSize = 0;
+				uint8_t* text = nullptr;
+				size_t textSize = 0;
+				if (!pe_image::ImageRange(h, m.base, imageSize) || !pe_image::TextSection(h, text, textSize))
+					continue;
+				m.size = imageSize;
+				m.textStart = reinterpret_cast<uintptr_t>(text);
+				m.textEnd = m.textStart + textSize;
+				wchar_t path[MAX_PATH];
+				const DWORD len = GetModuleFileNameW(h, path, MAX_PATH);
+				if (len == 0 || len >= MAX_PATH)
+					continue;
+				m.name = LowerName(path);
+				next.push_back(m);
+			}
+			std::map<uintptr_t, std::vector<ExportRaw>> fresh;
+			{
+				std::lock_guard<std::mutex> lock(g_lock);
+				for (const Module& m : next)
+				{
+					auto have = g_exports.find(m.base);
+					if (have != g_exports.end())
+						fresh[m.base] = std::move(have->second);
+				}
+			}
+			for (const Module& m : next)
+			{
+				if (fresh.count(m.base))
+					continue;
+				std::vector<ExportRaw> raw(kMaxExports);
+				raw.resize(ReadExports(m.base, m.size, raw.data(), raw.size()));
+				std::sort(raw.begin(), raw.end(), [](const ExportRaw& a, const ExportRaw& b) { return a.rva < b.rva; });
+				raw.shrink_to_fit();
+				fresh[m.base] = std::move(raw);
+			}
+			mine = next;
+			std::lock_guard<std::mutex> lock(g_lock);
+			g_modules = std::move(next);
+			g_exports = std::move(fresh);
+		}
+
+		// "lua_pcall+0x1c": the export at or before `rva`, when one is near. g_lock held.
+		std::string LabelLocked(const Module& m, uintptr_t rva)
+		{
+			auto it = g_exports.find(m.base);
+			if (it == g_exports.end() || it->second.empty())
+				return std::string();
+			const std::vector<ExportRaw>& list = it->second;
+			size_t lo = 0, hi = list.size();
+			while (lo < hi)
+			{
+				const size_t mid = (lo + hi) / 2;
+				if (list[mid].rva <= rva)
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			if (lo == 0)
+				return std::string();
+			const ExportRaw& e = list[lo - 1];
+			const uintptr_t off = rva - e.rva;
+			if (off > 0x4000)   // further than any one function: someone else's code
+				return std::string();
+			char buf[96];
+			wsprintfA(buf, "%s+0x%x", e.name, static_cast<unsigned>(off));
+			return buf;
+		}
+
+		void Watch()
+		{
+			std::vector<uintptr_t> words(kStackWords);
+			std::vector<Module> modules;
+			long long modulesAt = 0;
+			// Sleep's steps are as coarse as the system timer (15.6 ms unless a
+			// program asked for finer): a high-resolution timer waits kEveryMs
+			// whatever that is (Windows 10 1803 and later; older: Sleep).
+			HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+			while (g_run.load())
+			{
+				LARGE_INTEGER due;
+				due.QuadPart = -static_cast<long long>(kEveryMs) * 10000;
+				if (!timer || !SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) || WaitForSingleObject(timer, 100) == WAIT_FAILED)
+					Sleep(kEveryMs);
+				const long long now = Now();
+				if (modulesAt == 0 || now - modulesAt > 5000 * g_qpcPerMs)
+				{
+					RefreshModules(modules);
+					modulesAt = Now();
+				}
+				const long long beat = g_beat.load();
+				if (beat == 0 || now - beat < static_cast<long long>(kStartMs) * g_qpcPerMs)
+					continue;
+				Sample s;
+				uintptr_t ip = 0;
+				const size_t got = Capture(g_target, g_stackLow, g_stackHigh, words.data(), words.size(), &ip);
+				g_suspensions.fetch_add(1);
+				// The thread runs again from here on.
+				if (got > 0)
+				{
+					s.frames[0] = ip;
+					s.count = 1 + ScanGuarded(words.data(), got, &modules, s.frames + 1, kMaxFrames - 1);
+				}
+				std::lock_guard<std::mutex> lock(g_lock);
+				if (g_beat.load() != beat)
+					continue;   // the frame ended while we looked: not this frame's
+				if (got == 0 || g_current.size() >= kMaxSamples)
+					++g_currentMissed;
+				else
+					g_current.push_back(s);
+			}
+			if (timer)
+				CloseHandle(timer);
+		}
+	}
+
+	bool Start()
+	{
+		if (g_run.load())
+			return true;
+		LARGE_INTEGER f;
+		QueryPerformanceFrequency(&f);
+		g_qpcPerMs = f.QuadPart / 1000 > 0 ? f.QuadPart / 1000 : 1;
+		ULONG_PTR low = 0, high = 0;
+		GetCurrentThreadStackLimits(&low, &high);
+		if (!low || high <= low)
+			return false;
+		HANDLE self = nullptr;
+		if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self,
+			THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0))
+			return false;
+		{
+			std::lock_guard<std::mutex> lock(g_lock);
+			g_current.clear();
+			g_last.clear();
+			g_current.reserve(kMaxSamples);
+			g_last.reserve(kMaxSamples);
+			g_currentMissed = g_lastMissed = 0;
+		}
+		g_target = self;
+		g_stackLow = low;
+		g_stackHigh = high;
+		g_beat = 0;
+		g_suspensions = 0;
+		g_run = true;
+		g_watchdog = thread_util::SpawnHandle(L"Meowy hitch sampler", [] { Watch(); });
+		if (!g_watchdog)
+		{
+			g_run = false;
+			CloseHandle(g_target);
+			g_target = nullptr;
+			return false;
+		}
+		return true;
+	}
+
+	void Stop()
+	{
+		if (!g_run.exchange(false))
+			return;
+		if (g_watchdog)
+		{
+			// It sleeps kEveryMs at a time and never holds the watched thread:
+			// this is a few milliseconds.
+			WaitForSingleObject(g_watchdog, 2000);
+			CloseHandle(g_watchdog);
+			g_watchdog = nullptr;
+		}
+		if (g_target)
+		{
+			CloseHandle(g_target);
+			g_target = nullptr;
+		}
+		g_beat = 0;
+	}
+
+	bool Running()
+	{
+		return g_run.load();
+	}
+
+	void Beat()
+	{
+		if (!g_run.load())
+			return;
+		std::lock_guard<std::mutex> lock(g_lock);
+		g_last.swap(g_current);
+		g_current.clear();
+		g_lastMissed = g_currentMissed;
+		g_currentMissed = 0;
+		g_beat = Now();
+	}
+
+	Report Last()
+	{
+		std::lock_guard<std::mutex> lock(g_lock);
+		if (g_last.empty() && g_lastMissed == 0)
+			return Report();
+		Report r = Tally(g_last, g_modules, LabelLocked);
+		r.missed = g_lastMissed;
+		return r;
+	}
+
+	unsigned long long Suspensions()
+	{
+		return g_suspensions.load();
+	}
+}
+
+#else
+
+namespace hitch_sampler
+{
+	bool Start() { return false; }
+	void Stop() {}
+	bool Running() { return false; }
+	void Beat() {}
+	Report Last() { return Report(); }
+	unsigned long long Suspensions() { return 0; }
+}
+
+#endif

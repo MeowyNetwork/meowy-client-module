@@ -155,11 +155,34 @@ local function world(opts)
 	env.concommand = { Add = function(name, f) w.cmds[name] = f end }
 	env.meowy = {
 		VERSION = "1.9.0",
-		Setting = function(name, default) w.created = { name, default } return { GetBool = function() return w.on end } end,
-		MenuFileRead = function(kind) w.readKind = kind return w.file end,
-		MenuFileWrite = function(kind, text) w.writeKind = kind w.file = text return true end,
+		Setting = function(name, default)
+			if name == "meowy_frames_unfocused" then return { GetBool = function() return w.unfocused == true end } end
+			if name == "meowy_hitch_sampler" then
+				w.samplerCreated = { name, default }
+				return { GetBool = function() return w.samplerOn == true end }
+			end
+			w.created = { name, default }
+			return { GetBool = function() return w.on end }
+		end,
+		MenuFileRead = function(kind)
+			if kind == "hitches" then return w.hitchFile or "" end
+			w.readKind = kind
+			return w.file
+		end,
+		MenuFileWrite = function(kind, text)
+			if kind == "hitches" then w.hitchFile = text return true end
+			w.writeKind = kind
+			w.file = text
+			return true
+		end,
 		ServerNow = function() return "5.6.7.8:27015" end,
 	}
+	if opts.sampler then
+		-- The sampler (hitch_sampler.h): w.report is what it saw in the frame that just ended.
+		env.meowy.HitchSampler = function(on) w.sampling = on w.samplerCalls = (w.samplerCalls or 0) + 1 return on end
+		env.meowy.HitchBeat = function() w.beats = (w.beats or 0) + 1 end
+		env.meowy.HitchLast = function() w.asked = (w.asked or 0) + 1 return w.report end
+	end
 	if not opts.noWatch then
 		env.meowy.FileOpenWatch = function(on) w.watch = on end
 		env.meowy.FileOpenCount = function() return w.opens end
@@ -291,6 +314,90 @@ do
 	check("glue: without the watch, hitches are still counted", w3.meowy.FramesNow().hitches, 1)
 	w3.cmds.meowy_frames_status()
 	check("glue: just without files", w3.out():find("  90 ms", 1, true) ~= nil and w3.out():find("opened", 1, true) == nil)
+end
+
+-- What a hitch was doing (the sampler's report), kept small and as text.
+do
+	local raw = { samples = 50, missed = 0,
+		kinds = { { name = "lua", samples = 31 }, { name = "materials", samples = 15 }, { name = "wi<n>dows", samples = 4 }, { name = 5, samples = 9 } },
+		sites = { { module = "lua_shared.dll", rva = 0x1c2a4, label = "lua_pcall+0x1c", samples = 30 },
+			{ module = "shaderapidx9.dll", rva = 4660, label = "", samples = 15 }, { module = "engine.dll\nx", rva = 16, label = "a b", samples = 5 } } }
+	local w = M.work(raw)
+	check("work: the samples", w.samples, 50)
+	check("work: kinds as shares, junk dropped", #w.kinds .. " " .. w.kinds[1].name .. " " .. w.kinds[1].share, "3 lua 0.62")
+	check("work: a kind's name is letters only", w.kinds[3].name, "windows")
+	check("work: a site as module, offset and the nearest export", w.sites[1].where, "lua_shared.dll+0x1c2a4 lua_pcall+0x1c")
+	check("work: a site with no export near", w.sites[2].where, "shaderapidx9.dll+0x1234")
+	check("work: nothing odd in a module's name or label", w.sites[3].where, "engine.dllx+0x10 ab")
+	check("work: the line", M.workLine(w), "lua 62%, materials 30%, windows 8%")
+	check("work: none", M.work(nil) == nil and M.work({ samples = 0 }) == nil and M.work({ samples = "x" }) == nil, true)
+	check("work: no line without kinds", M.workLine({ kinds = {} }), nil)
+	local many = { samples = 10, kinds = {}, sites = {} }
+	for i = 1, 20 do many.sites[i] = { module = "m" .. i .. ".dll", rva = i, label = "", samples = 1 } end
+	check("work: only the first few sites", #M.work(many).sites, M.KEEP_SITES)
+
+	local s = M.new()
+	for _ = 1, 200 do M.add(s, 5, 10) end
+	M.add(s, 300, 71, nil, function() return raw end)
+	local h = s.hitches[#s.hitches]
+	check("hitch: what it was doing is on it", h.work ~= nil and h.work.samples, 50)
+	check("hitch: its line says so", M.hitchLine(h), "1:11  300 ms  [lua 62%, materials 30%, windows 8%]")
+	local asked = 0
+	M.add(s, 5, 72, nil, function() asked = asked + 1 return raw end)
+	check("hitch: the sampler isn't asked for an ordinary frame", asked, 0)
+	M.add(s, 300, 80, nil, function() return nil end)
+	check("hitch: one the sampler didn't see has no brackets", M.hitchLine(s.hitches[#s.hitches]), "1:20  300 ms")
+
+	-- hitches.txt: the newest session first, whole sessions only.
+	local text = M.dump(s, 1800000000, "5.6.7.8:27015", "1.10.0", "")
+	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=2")
+	check("dump: the hitch and what it was doing", text:find("  1:11  300 ms  [lua 62%, materials 30%, windows 8%]  (50 samples)\n", 1, true) ~= nil, true)
+	check("dump: its code sites", text:find("\n       60%  lua_shared.dll+0x1c2a4 lua_pcall+0x1c\n", 1, true) ~= nil, true)
+	check("dump: a hitch the sampler didn't see isn't listed", text:find("1:20", 1, true), nil)
+	check("dump: a session with nothing sampled changes nothing", M.dump(M.new(), 1, "x", "y", "kept"), "kept")
+	local second = M.dump(s, 1800000100, "1.2.3.4:27015", "1.10.0", text)
+	check("dump: the newest session first, the older kept", second:find("session at=1800000100", 1, true) == 1 and second:find("session at=1800000000", 1, true) ~= nil, true)
+	local big = text
+	for i = 1, 200 do big = M.dump(s, 1800000000 + i, "9.9.9.9:27015", "1.10.0", big) end
+	check("dump: never over the size kept", #big <= M.DUMP_BYTES, true)
+	check("dump: cut at a whole session", big:sub(-1) == "\n" and select(2, big:gsub("session at=", "")) >= 2, true)
+	check("dump: the newest is still first", big:find("session at=1800000200", 1, true), 1)
+end
+
+-- The glue: off unless turned on; on, the sampler follows the session and each hitch asks it.
+do
+	local w = world({ sampler = true })
+	w.inGame = true
+	check("sampler glue: its own setting, off by default", w.samplerCreated and (w.samplerCreated[1] .. "=" .. w.samplerCreated[2]), "meowy_hitch_sampler=0")
+	w.frames(900, 5)
+	w.frames(1, 300)
+	check("sampler glue: off, never started", w.samplerCalls, nil)
+	check("sampler glue: off, no beat and no question", (w.beats or 0) + (w.asked or 0), 0)
+
+	w = world({ sampler = true })
+	w.inGame = true
+	w.samplerOn = true
+	w.frames(7000, 5)   -- past the settling time, and long enough to be kept
+	check("sampler glue: on, started once", w.samplerCalls .. " " .. tostring(w.sampling), "1 true")
+	check("sampler glue: a beat every frame", w.beats >= 6999, true)
+	check("sampler glue: ordinary frames don't ask it", w.asked, nil)
+	w.report = { samples = 40, missed = 0, kinds = { { name = "models", samples = 40 } },
+		sites = { { module = "datacache.dll", rva = 256, label = "", samples = 40 } } }
+	w.frames(1, 300)
+	check("sampler glue: a hitch asks once", w.asked, 1)
+	w.cmds.meowy_frames_status()
+	check("sampler glue: the status says what it was doing", w.out():find("[models 100%]", 1, true) ~= nil, true)
+	check("sampler glue: and where", w.out():find("100%  datacache.dll+0x100", 1, true) ~= nil, true)
+	w.samplerOn = false
+	w.frames(2, 5)
+	check("sampler glue: turned off, stopped", tostring(w.sampling), "false")
+	w.samplerOn = true
+	w.frames(2, 5)
+	w.inGame = false
+	w.think()
+	check("sampler glue: stopped when the session ends", tostring(w.sampling), "false")
+	check("sampler glue: the session's hitches kept as text", (w.hitchFile or ""):find("[models 100%]", 1, true) ~= nil, true)
+	check("sampler glue: the sessions file is its own", w.writeKind, "frames")
 end
 
 print(("%d checks, %d failures"):format(count, failures))

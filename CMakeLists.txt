@@ -20,6 +20,7 @@ add_library(meowy SHARED
 	src/hardware.cpp
 	src/engine_patches.cpp
 	src/lua_lookup.cpp
+	src/hitch_sampler.cpp
 	src/lua_find.cpp
 	src/font_loads.cpp
 	src/fs_cache.cpp
@@ -154,6 +155,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/fs_cache.cpp
 		src/hardware.cpp
 		src/launcher_pipe.cpp
+		src/hitch_sampler.cpp
 		src/lua_find.cpp
 		src/lua_lookup.cpp
 		src/mouse_confine.cpp
@@ -224,6 +226,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(discord_switch_smoke)             # the player's Discord status switch
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
 	meowy_smoke(fs_cache_smoke SCRATCH)           # the missing-file cache's rules against real folders
+	meowy_smoke(hitch_sampler_smoke)            # what a long frame was doing: the stack scan, and a live run
 	meowy_smoke(info_smoke)                       # hardware profile and crash-dump faults [GarrysMod folder]
 	meowy_smoke(launcher_pipe_smoke)              # the Meowy Launcher's pipe, the pack's end
 	meowy_smoke(lua_find_smoke)                   # fast file.Find on a fake table [GarrysMod folder] [stub file]

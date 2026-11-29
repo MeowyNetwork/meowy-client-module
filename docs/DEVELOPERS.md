@@ -80,6 +80,9 @@ where it's run from or asks the player first.
 -- meowy.CrashSince(unix) -> bool   (1.8.0+) whether Garry's Mod's crash handler wrote a report
 --   (crashes\*.txt) after `unix` and before this process started: multicore_guard.txt's marker left
 --   behind counts as a crash only then
+-- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchLast() -> { samples, missed,
+--   kinds = { { name, samples }, ... }, sites = { { module, rva, label, samples }, ... } } | nil
+--   (after 1.10.0; src/hitch_sampler.h: what the frame that just ended was doing, for frames.lua)
 -- meowy.ServerGrants() -> { { address, discord = s, notify = s, timeline = s, used = unix, asked = { ... } }, ... }
 --   (after 1.10.0) what the player allowed other servers, and what is waiting for an answer;
 --   meowy.ServerGrantSet(address, capability, "granted" | "denied" | "none") -> ok;
