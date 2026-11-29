@@ -187,6 +187,45 @@ local C, S = UI.C, UI.S
 -- functions that return blocks, given a function that draws the tab again.
 local settingsSections = {}
 
+-- Video presets (Logic.VIDEO): applying one. Only at the main menu, and only
+-- after the settings as they are now are in a copy (the game writes
+-- config.cfg, then the pack copies it: config_backup.h), so Put back under
+-- Settings guard undoes it. Then each setting goes through the console, and
+-- the game saves again. done(ok, text) says how it went.
+local videoJob
+local function videoApply(preset, done)
+	if videoJob then return end
+	videoJob = { preset = preset, done = done, step = 1, at = 0 }
+end
+hook.Add("Think", "MeowyClientPack.VideoPreset", function()
+	local job = videoJob
+	if not job or SysTime() < job.at then return end
+	local function finish(ok, text)
+		videoJob = nil
+		if job.done then pcall(job.done, ok, text) end
+	end
+	if IsInGame() or IsInLoading() then return finish(false, "Leave the server first: graphics settings are only changed at the main menu.") end
+	if not meowy.ConsoleRun then return finish(false, "This build can't change the game's settings.") end
+	if job.step == 1 then
+		meowy.ConsoleRun("host_writeconfig")
+		job.step, job.at = 2, SysTime() + 0.5
+		return
+	end
+	if meowy.ConfigBackup then
+		local ok, what = meowy.ConfigBackup()
+		if ok == false then
+			return finish(false, "Your settings now couldn't be copied first (" .. tostring(what) .. "), so nothing was changed.")
+		end
+	end
+	local changes = Logic.videoChanges(job.preset, function(name) return GetConVarString(name) end) or {}
+	for _, c in ipairs(changes) do meowy.ConsoleRun(c.cvar .. " " .. c.value) end
+	meowy.ConsoleRun("host_writeconfig")
+	MsgN(string.format("[Meowy Client Pack] video preset: %s, %d settings changed", tostring(job.preset), #changes))
+	finish(true, (Logic.VIDEO_NAMES[job.preset] or "The preset") .. " applied: "
+		.. (#changes == 1 and "1 setting changed." or #changes .. " settings changed.")
+		.. " The settings you had are the newest copy under Settings guard on General.")
+end)
+
 -- The settings window: a left tab list (General, Privacy, Performance, PC
 -- doctor: every setting the pack has is on one of them) and the tab's
 -- content on the right, scrolled. Escape or the "x" closes it.
@@ -225,6 +264,7 @@ local function openSettings(startTab)
 
 	local pages, show = {}, nil
 	local transfer = { note = nil, pasting = false }   -- "Your settings": the copy and paste buttons' state
+	local video = { pick = nil, note = nil, busy = false }   -- the Video tab: the preset looked at, what the last apply said
 	local settingToggle, settingChoice, heading
 	pages.general = function()
 		local blocks = { UI.Label(nil, "Connection") }
@@ -540,6 +580,83 @@ local function openSettings(startTab)
 		blocks[#blocks + 1] = label
 	end
 
+	-- Video: three presets of the game's own graphics settings. Picking one only
+	-- shows what it would change; Apply does it (videoApply), at the main menu.
+	pages.video = function()
+		local blocks = {}
+		heading(blocks, "Video presets", true)
+		local read = function(name) return GetConVarString(name) end
+		local now = Logic.videoPresetNow(read)
+		video.pick = video.pick or now or "balanced"
+		local intro = UI.Text(nil, "One click sets the game's own graphics settings to a known good set. Nothing changes until you choose "
+			.. "Apply, and the settings you have now are copied first.", "MeowyPack.Small", C.dim)
+		intro.gapBefore = S(10)
+		blocks[#blocks + 1] = intro
+		local options = {}
+		for _, p in ipairs(Logic.VIDEO_PRESETS) do options[#options + 1] = { Logic.VIDEO_NAMES[p], p } end
+		local choice = UI.Choice(nil, "Preset", now and ("Your settings match " .. Logic.VIDEO_NAMES[now] .. " now.")
+			or "Your settings don't match a preset exactly: they're your own.",
+			options, video.pick, function(v)
+				video.pick, video.note = v, nil
+				if show then show("video") end
+			end)
+		choice.meowyChoice = "video_preset"
+		choice.gapBefore = S(10)
+		blocks[#blocks + 1] = choice
+		local changes = Logic.videoChanges(video.pick, read) or {}
+		local name = Logic.VIDEO_NAMES[video.pick] or "It"
+		if #changes == 0 then
+			local same = UI.Text(nil, "Your settings already match " .. name .. ". Nothing to change.", "MeowyPack.Body", C.body)
+			same.gapBefore = S(14)
+			same.meowyVideo = "same"
+			blocks[#blocks + 1] = same
+		else
+			local label = UI.Label(nil, name .. " would change " .. (#changes == 1 and "1 setting" or #changes .. " settings"))
+			label.gapBefore = S(22)
+			blocks[#blocks + 1] = label
+			local rows = {}
+			for _, c in ipairs(changes) do rows[#rows + 1] = { c.label, c.from .. "  to  " .. c.to } end
+			local details = UI.Details(nil, rows)
+			details.gapBefore = S(10)
+			details.meowyVideo = "changes"
+			blocks[#blocks + 1] = details
+			if IsInGame() or IsInLoading() then
+				local wait = UI.Text(nil, "Leave the server to apply it: graphics settings are only changed at the main menu.", "MeowyPack.Small", C.body)
+				wait.gapBefore = S(14)
+				wait.meowyVideo = "wait"
+				blocks[#blocks + 1] = wait
+			elseif video.busy then
+				local busy = UI.Text(nil, "Applying" .. "\226\128\166", "MeowyPack.Small", C.body)
+				busy.gapBefore = S(14)
+				blocks[#blocks + 1] = busy
+			else
+				local pick = video.pick
+				local apply = UI.Button(nil, "Apply " .. name, "primary", function()
+					video.busy, video.note = true, nil
+					videoApply(pick, function(_, text)
+						video.busy, video.note = false, text
+						-- The window may be gone by now, or on another tab: only this tab is drawn again.
+						if show and video.onTab and video.onTab() then show("video") end
+					end)
+					if show then show("video") end
+				end)
+				apply.meowyButton = "video_apply"
+				apply.gapBefore = S(14)
+				blocks[#blocks + 1] = apply
+				local warn = UI.Text(nil, "The game may pause for a few seconds while it reloads its materials.", "MeowyPack.Small", C.dim)
+				warn.gapBefore = S(8)
+				blocks[#blocks + 1] = warn
+			end
+		end
+		if video.note then
+			local n = UI.Text(nil, video.note, "MeowyPack.Small", C.body)
+			n.gapBefore = S(14)
+			n.meowyVideo = "note"
+			blocks[#blocks + 1] = n
+		end
+		return blocks
+	end
+
 	-- Privacy: what leaves this PC, what a server gets to see, and who can move
 	-- you. Every one of these had only a console name before 1.8.1.
 	pages.privacy = function()
@@ -789,6 +906,8 @@ local function openSettings(startTab)
 	else
 		tab("performance", "Performance")
 	end
+	tab("video", "Video")
+	video.onTab = function() return current == "video" and IsValid(back) end
 	if DoctorUI then
 		local n = tips and #tips or 0
 		local t = tab("doctor", "PC doctor", tips and Doctor.summary(tips) or "?", n > 0 and "amber" or "green")

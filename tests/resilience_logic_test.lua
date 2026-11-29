@@ -278,6 +278,31 @@ check("entry: no time: nothing for it", e and e.ago, "")
 check("entry: no server", M.continueEntry(nil, "x", 1, 2), nil)
 check("entry: empty address", M.continueEntry("", "x", 1, 2), nil)
 
+-- Video presets.
+do
+	local have = { mat_antialias = "8", mat_forceaniso = "16", mat_picmip = "-1", r_rootlod = "0", r_shadowrendertotexture = "1",
+		mat_hdr_level = "2", r_waterforceexpensive = "1", mat_specular = "1", mat_colorcorrection = "1", mat_motion_blur_enabled = "0" }
+	local read = function(n) return have[n] end
+	check("video: these settings are Quality", M.videoPresetNow(read), "quality")
+	check("video: Quality changes nothing then", #M.videoChanges("quality", read), 0)
+	local c = M.videoChanges("balanced", read)
+	check("video: Balanced from Quality", #c .. " " .. c[1].cvar .. " " .. c[1].from .. ">" .. c[1].to .. "=" .. c[1].value, "4 mat_antialias 8x>4x=4")
+	check("video: a preset leaves alone what it doesn't name", (function()
+		for _, x in ipairs(c) do if x.cvar == "mat_motion_blur_enabled" then return false end end
+		return true
+	end)(), true)
+	have.mat_motion_blur_enabled = "1"
+	check("video: motion blur on still counts as Quality (Quality doesn't name it)", M.videoPresetNow(read), "quality")
+	check("video: Performance turns it off", (function()
+		for _, x in ipairs(M.videoChanges("performance", read)) do if x.cvar == "mat_motion_blur_enabled" then return x.from .. ">" .. x.to end end
+	end)(), "on>off")
+	have.mat_picmip = "2"
+	check("video: your own mix matches no preset", M.videoPresetNow(read), nil)
+	check("video: a value that reads the same isn't a change", #M.videoChanges("quality", function(n) return n == "mat_picmip" and "-1.0" or have[n] end), 0)
+	check("video: a setting the game doesn't have is left out", #M.videoChanges("performance", function() return "" end), 0)
+	check("video: an unknown preset", M.videoChanges("ultra", read), nil)
+	check("video: no reader", M.videoChanges("quality", nil), nil)
+end
 -- Meowy settings' search.
 check("search: a word of the title", M.settingMatches("Stay connected through drops Waits through short drops", "drops"), true)
 check("search: any case, every word", M.settingMatches("Discord status on other servers", "DISCORD other"), true)

@@ -298,6 +298,53 @@ end
 -- unknown), kept apart so a long name never hides the time. address: the
 -- engine's (checked natively); name: the server's own (cleaned natively, may
 -- be empty); since, now: unix times.
+-- Video presets (Meowy settings, Video): three sets of the game's own graphics
+-- settings. { convar, what it's called, performance, balanced, quality (nil:
+-- that preset leaves it alone), how a value reads }. Only settings the game
+-- changes safely at the main menu; nothing the pack manages itself (multicore).
+local function onOff(v) return (tonumber(v) or 0) ~= 0 and "on" or "off" end
+local function level(names)
+	return function(v) return names[math.floor(tonumber(v) or 0)] or tostring(v) end
+end
+M.VIDEO_PRESETS = { "performance", "balanced", "quality" }
+M.VIDEO_NAMES = { performance = "Performance", balanced = "Balanced", quality = "Quality" }
+M.VIDEO = {
+	{ "mat_antialias", "Anti-aliasing", "0", "4", "8", function(v) local n = tonumber(v) or 0 return n <= 1 and "off" or (math.floor(n) .. "x") end },
+	{ "mat_forceaniso", "Texture filtering", "1", "8", "16", function(v) local n = tonumber(v) or 0 return n <= 1 and "trilinear" or (math.floor(n) .. "x anisotropic") end },
+	{ "mat_picmip", "Texture detail", "1", "0", "-1", level({ [-1] = "very high", [0] = "high", [1] = "medium", [2] = "low" }) },
+	{ "r_rootlod", "Model detail", "1", "0", "0", level({ [0] = "high", [1] = "medium", [2] = "low" }) },
+	{ "r_shadowrendertotexture", "Shadows", "0", "1", "1", level({ [0] = "simple", [1] = "detailed" }) },
+	{ "mat_hdr_level", "HDR", "0", "2", "2", level({ [0] = "off", [1] = "bloom only", [2] = "full" }) },
+	{ "r_waterforceexpensive", "Water reflections", "0", "0", "1", level({ [0] = "simple", [1] = "full" }) },
+	{ "mat_specular", "Reflections on surfaces", "0", "1", "1", onOff },
+	{ "mat_colorcorrection", "Colour correction", "0", "1", "1", onOff },
+	{ "mat_motion_blur_enabled", "Motion blur", "0", nil, nil, onOff },
+}
+local VIDEO_COLUMN = { performance = 3, balanced = 4, quality = 5 }
+-- What a preset would change: { { cvar, label, from, to, value }, ... }, for the
+-- settings this game has (read(cvar) gives its value now, "" or nil when it
+-- doesn't exist) whose value isn't the preset's already. nil for an unknown preset.
+function M.videoChanges(preset, read)
+	local col = VIDEO_COLUMN[preset]
+	if not col or type(read) ~= "function" then return nil end
+	local out = {}
+	for _, s in ipairs(M.VIDEO) do
+		local want, now = s[col], read(s[1])
+		if want ~= nil and now ~= nil and now ~= "" and tonumber(now) ~= tonumber(want) then
+			out[#out + 1] = { cvar = s[1], label = s[2], from = s[6](now), to = s[6](want), value = want }
+		end
+	end
+	return out
+end
+-- The preset the settings match now (the first that would change nothing), or nil.
+function M.videoPresetNow(read)
+	for _, preset in ipairs(M.VIDEO_PRESETS) do
+		local changes = M.videoChanges(preset, read)
+		if changes and #changes == 0 then return preset end
+	end
+	return nil
+end
+
 -- Meowy settings' search: every word of the query is somewhere in a setting's
 -- title or description, any case. An empty query matches nothing.
 function M.settingMatches(text, query)

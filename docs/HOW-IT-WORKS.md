@@ -153,6 +153,16 @@ Its other tab is the PC doctor.
 page becomes every switch and choice from General, Privacy and Performance whose title or description
 has all of them, under its tab's name. Picking a tab or emptying the box ends the search.
 
+**Video presets.** The Video tab has three presets of the game's own graphics settings: Performance,
+Balanced and Quality. Picking one only shows what it would change on this PC, in words ("Anti-aliasing:
+off to 4x"); nothing happens until **Apply**. Applying first has the game save your settings and copies
+them (the newest copy under Settings guard, so Put back undoes it), then sets each one through the
+console and has the game save again. Only at the main menu: on a server the tab says to leave first.
+The settings are anti-aliasing, texture filtering, texture detail, model detail, shadows, HDR, water
+reflections, reflections on surfaces, colour correction and, for Performance only, motion blur. The
+pack's own multicore setting, the frame limit and the resolution are never touched. The game may
+pause for a few seconds while it reloads its materials.
+
 **Copies of your settings and binds.** Under "Settings guard" on General, the five newest copies of
 `config.cfg` (one is kept per start, when it changed) are listed with the time each was
 made and a **Put back** button. It asks first, copies the settings and binds you have now, and then
