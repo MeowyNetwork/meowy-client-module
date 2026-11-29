@@ -160,6 +160,39 @@ int main()
 			noSystem = noSystem && s.module != "ntdll.dll";
 		Check(noSystem && r.sites.size() <= kTopSites, "tally: Windows' own frames aren't listed");
 		Check(Tally({}, mods).samples == 0 && Tally({}, mods).kinds.empty(), "tally: nothing from nothing");
+		Check(r.throughPack == 0, "tally: nothing went through the pack");
+		{
+			// The pack's hooks: a call on its way through one is the caller's work.
+			std::vector<Module> withPack = mods;
+			Module pack;
+			pack.base = pack.textStart = 0x50000;
+			pack.size = 0x1000;
+			pack.textEnd = 0x51000;
+			pack.name = "gmcl_meowy_win64.dll";
+			withPack.push_back(pack);
+			std::vector<Sample> hooked;
+			auto hook = [&hooked](std::initializer_list<uintptr_t> frames) {
+				Sample s;
+				for (uintptr_t f : frames)
+					s.frames[s.count++] = f;
+				hooked.push_back(s);
+			};
+			hook({ 0x10010, 0x50100, 0x40300, 0x30200 });   // in Windows, through the pack's hook, asked by the filesystem
+			hook({ 0x10010, 0x50100, 0x40300, 0x30200 });
+			hook({ 0x50200, 0x40300, 0x30200 });            // running the pack's own code
+			hook({ 0x10010, 0x50100 });                     // the pack asking Windows, nobody else there
+			const Report rp = Tally(hooked, withPack);
+			unsigned filesN = 0, packN = 0;
+			for (const Kind& k : rp.kinds)
+			{
+				if (k.name == "files")
+					filesN = k.samples;
+				if (k.name == "this pack")
+					packN = k.samples;
+			}
+			Check(filesN == 2 && rp.throughPack == 2, "tally: a call going through the pack's hook is the caller's, and counted as through");
+			Check(packN == 2, "tally: the pack's own code, and the pack with nobody else there, are the pack's");
+		}
 
 		// The game's own helpers don't decide the kind, an unknown DLL is named, and a
 		// thread inside one of Windows' waits is "waiting in" whoever asked.

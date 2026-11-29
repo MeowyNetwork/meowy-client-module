@@ -200,6 +200,13 @@ the game's window has to be in front.
 2 seconds as "not a frame" (a sleeping PC, a debugger), which threw away exactly the worst freezes: a
 3.2 second one was measured that it had never reported. The cut-off is now 30 seconds.
 
+**"This pack" means the pack's own code (after 1.10.0).** The sampler names who was working by the
+innermost module on the stack that isn't Windows. The pack's file hooks sit between the game and
+Windows, so every sample of the game's own `CreateFile` or `ReadFile` was counted as "this pack":
+39% of a model frame, when the pack's own code was 11%. A pack frame further out than where the
+thread was running is now a call on its way through: it counts for whoever called the hook, and the
+line says how much went through ("26% through the pack's hooks").
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the
@@ -487,7 +494,9 @@ on Meowy Network's servers.
     down, stopping where the next name is missing), so the next missing folder beside it is answered
     without a call. The game asks for one texture in a dozen search folders, each time in a model
     folder that search folder doesn't have: 2,280 such folders cost 333 ms in a benchmark of that
-    shape before this and 61 ms after (45,600 checks, `file_probes_bench`). A folder it
+    shape before this and 61 ms after (45,600 checks, `file_probes_bench`). In the game's own
+    18-model test the frame did not get shorter (648 and 650 ms, inside the 619 to 833 ms measured
+    before): there the folders were already answered from the folder above. A folder it
     can't read is asked about once per join, and a list read while the game was writing a file is
     not kept. An answer for a folder it already knows costs no memory allocation.
   - If the pack itself runs out of memory while reading a folder (32-bit, mostly), nothing reaches

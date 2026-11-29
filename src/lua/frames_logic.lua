@@ -64,6 +64,10 @@ function M.work(report)
 	local samples = math.floor(tonumber(report.samples) or 0)
 	if samples <= 0 then return nil end
 	local out = { samples = samples, kinds = {}, sites = {}, leaves = {} }
+	-- Samples that went through one of the pack's hooks while something else was
+	-- working (counted under that, not under "this pack").
+	local through = math.floor(tonumber(report.through) or 0)
+	if through > 0 then out.through = math.min(1, through / samples) end
 	-- Which of Windows' own calls it was inside (reading, asking about a file, waiting).
 	for _, k in ipairs(type(report.leaves) == "table" and report.leaves or {}) do
 		local n = tonumber(type(k) == "table" and k.samples or nil) or 0
@@ -213,7 +217,9 @@ function M.workLine(w)
 	if type(w) ~= "table" or #w.kinds == 0 then return nil end
 	local parts = {}
 	for i, k in ipairs(w.kinds) do parts[i] = string.format("%s %d%%", k.name, math.floor(k.share * 100 + 0.5)) end
-	return table.concat(parts, ", ")
+	local text = table.concat(parts, ", ")
+	if w.through then text = text .. string.format("; %d%% through the pack's hooks", math.floor(w.through * 100 + 0.5)) end
+	return text
 end
 
 -- Which of Windows' calls a hitch sat in: "NtReadFile 40%, NtQueryAttributesFile 12%".

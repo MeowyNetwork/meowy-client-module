@@ -960,6 +960,8 @@ namespace
 		LUA->SetField(-2, "samples");
 		LUA->PushNumber(r.missed);
 		LUA->SetField(-2, "missed");
+		LUA->PushNumber(r.throughPack);
+		LUA->SetField(-2, "through");
 		LUA->CreateTable();
 		double i = 0;
 		for (const hitch_sampler::Kind& k : r.kinds)
