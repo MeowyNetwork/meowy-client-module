@@ -225,6 +225,38 @@ int main(int argc, char** argv)
 		&& GetFileAttributesW((game + L"\\crashes\\crash5.mdmp").c_str()) != INVALID_FILE_ATTRIBUTES);
 	Check("clean: a subfolder of crashes is left alone", GetFileAttributesW((game + L"\\crashes\\sub\\inner.mdmp").c_str()) != INVALID_FILE_ATTRIBUTES);
 
+	// Where the game really writes them: crashes\ next to garrysmod\, a dump and a
+	// report per crash. They're found there, and the three newest crashes stay whole.
+	{
+		const std::wstring top = game.substr(0, game.find_last_of(L'\\')) + L"\\crashes";
+		MakeDirs(top);
+		for (int i = 1; i <= 5; ++i)
+		{
+			for (const wchar_t* ext : { L".dmp", L".txt" })
+			{
+				const std::wstring file = top + L"\\gmod_" + std::to_wstring(i) + ext;
+				WriteFileOf(file, 10 * i);
+				HANDLE d = CreateFileW(file.c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+				if (d != INVALID_HANDLE_VALUE)
+				{
+					// The report a moment after its dump; crash 1 the oldest.
+					ULARGE_INTEGER t;
+					t.QuadPart = 132000000000000000ULL + static_cast<unsigned long long>(i) * 600000000ULL + (ext[1] == L't' ? 10000000ULL : 0ULL);
+					FILETIME ft{ t.LowPart, t.HighPart };
+					SetFileTime(d, nullptr, nullptr, &ft);
+					CloseHandle(d);
+				}
+			}
+		}
+		const Result found = detail::Scan(game, pack);
+		const Item* c = Find(found, "crashes");
+		Check("scan: crash dumps next to garrysmod are found", c && c->present && c->files >= 10);
+		const CleanResult top5 = detail::Clean(game, "crashes");
+		auto there = [&](int i, const wchar_t* ext) { return GetFileAttributesW((top + L"\\gmod_" + std::to_wstring(i) + ext).c_str()) != INVALID_FILE_ATTRIBUTES; };
+		Check("clean: the two oldest crashes go, dump and report", top5.files == 4 && top5.bytes == 60 && !there(1, L".dmp") && !there(1, L".txt") && !there(2, L".dmp") && !there(2, L".txt"));
+		Check("clean: the three newest crashes stay whole", there(3, L".dmp") && there(3, L".txt") && there(4, L".dmp") && there(5, L".dmp") && there(5, L".txt"));
+	}
+
 	Check("clean state: nothing before one is started", !CleanState().done && !CleanState().running);
 	Check("start clean: an unknown id is refused", !StartClean(game, "data") && !StartClean(game, ""));
 	Check("start clean: not the game's folder is refused", !StartClean(root + L"\\elsewhere\\garrysmod", "cache"));

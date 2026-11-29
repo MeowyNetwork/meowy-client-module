@@ -998,7 +998,7 @@ on Meowy Network's servers.
     by itself when the measuring is done. Nothing is
     opened, moved or deleted by the measuring: it only tells you where the space went.
   - **Clearing what refills by itself.** Under the storage list, a button each for the game cache,
-    server downloads (`download` and `downloads`) and old crash dumps (all but the three newest), with
+    server downloads (`download` and `downloads`) and old crash dumps (all but the three newest crashes, each a dump and its report, in `crashes` next to `garrysmod`), with
     the size it would free. The first click only arms the button ("Click again to delete 8.3 GB", for
     eight seconds); the second deletes. Files go for good, not to the recycle bin. A file the game has
     open stays and is counted, links and junctions are never followed or removed, and nothing outside

@@ -319,7 +319,7 @@ function M.cleanedText(r)
 	if kept > 0 and r.id ~= "crashes" then
 		out = out .. " " .. (kept == 1 and T("1 file was in use and stayed.") or T("{0} files were in use and stayed.", thousands(kept)))
 	elseif r.id == "crashes" and kept > 0 then
-		out = out .. " " .. (kept == 1 and T("The newest one stayed.") or T("The {0} newest stayed.", kept))
+		out = out .. " " .. T("The three newest crashes stayed.")   -- each a dump and its report: `kept` counts files
 	end
 	return out
 end

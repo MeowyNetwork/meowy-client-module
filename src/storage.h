@@ -54,7 +54,8 @@ namespace storage
 	// game or its servers when needed:
 	//   "cache"      every file under garrysmod\cache
 	//   "downloads"  every file under garrysmod\download and garrysmod\downloads
-	//   "crashes"    the files in garrysmod\crashes, except the kCrashesKept newest
+	//   "crashes"    the game's crash dumps (crashes\ next to garrysmod\), except the
+	//                kCrashesKept newest crashes, each a .dmp with its .txt
 	// Files are deleted one by one (not to the recycle bin); a file in use, or
 	// one that can't be deleted, stays and is counted. Links and junctions are
 	// never followed or removed. Emptied subfolders are removed; the three

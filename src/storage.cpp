@@ -84,6 +84,22 @@ namespace storage
 			return s + L"\\workshop\\content\\4000";
 		}
 
+		// Where the game writes its crash dumps: "crashes" next to garrysmod\ (the
+		// game's root folder), which is where they have always been; and inside
+		// garrysmod\ too, in case a build puts them there.
+		std::vector<std::wstring> CrashDirsOf(const std::wstring& gameDir)
+		{
+			std::wstring s = gameDir;
+			while (!s.empty() && (s.back() == L'\\' || s.back() == L'/'))
+				s.pop_back();
+			std::vector<std::wstring> out;
+			const size_t slash = s.find_last_of(L"\\/");
+			if (slash != std::wstring::npos && slash > 0)
+				out.push_back(s.substr(0, slash) + L"\\crashes");
+			out.push_back(s + L"\\crashes");
+			return out;
+		}
+
 		Result Scan(const std::wstring& gameDir, const std::wstring& packDir)
 		{
 			Result r;
@@ -95,7 +111,7 @@ namespace storage
 				{ "workshop", { WorkshopDirOf(gameDir) } },
 				{ "addons", { gameDir + L"\\addons" } },
 				{ "data", { gameDir + L"\\data" } },
-				{ "crashes", { gameDir + L"\\crashes" } },
+				{ "crashes", CrashDirsOf(gameDir) },
 				{ "pack", { packDir } },
 			};
 			for (const Folder& f : folders)
@@ -191,7 +207,8 @@ namespace storage
 			}
 		}
 
-		// The files right in `dir`, all but the `keep` newest.
+		// The files right in `dir`, all but the `keep` newest crashes. A crash is
+		// its dump and its report (the same name, .dmp and .txt): they stay or go together.
 		void ClearOldFiles(const std::wstring& dir, size_t keep, storage::CleanResult& r)
 		{
 			const DWORD attrs = GetFileAttributesW(dir.c_str());
@@ -213,9 +230,19 @@ namespace storage
 			} while (FindNextFileW(h, &f));
 			FindClose(h);
 			std::sort(files.begin(), files.end(), [](const Entry& a, const Entry& b) { return a.time != b.time ? a.time > b.time : a.path < b.path; });
+			auto stem = [](const std::wstring& path) {
+				const size_t slash = path.find_last_of(L"\\/");
+				const size_t dot = path.find_last_of(L'.');
+				return dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash) ? path.substr(0, dot) : path;
+			};
+			std::vector<std::wstring> kept;   // the newest `keep` names
 			for (size_t i = 0; i < files.size(); ++i)
 			{
-				if (i < keep)
+				const std::wstring name = stem(files[i].path);
+				const bool known = std::find(kept.begin(), kept.end(), name) != kept.end();
+				if (!known && kept.size() < keep)
+					kept.push_back(name);
+				if (known || std::find(kept.begin(), kept.end(), name) != kept.end())
 				{
 					++r.kept;
 					continue;
@@ -270,7 +297,10 @@ namespace storage
 				ClearTree(dir + L"\\downloads", r);
 			}
 			else if (id == "crashes")
-				ClearOldFiles(dir + L"\\crashes", kCrashesKept, r);
+			{
+				for (const std::wstring& crashes : CrashDirsOf(dir))
+					ClearOldFiles(crashes, kCrashesKept, r);
+			}
 			return r;
 		}
 	}
