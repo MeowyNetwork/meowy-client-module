@@ -850,6 +850,7 @@ local function tick()
 		html.OnDocumentReady = function(self, url, ...)
 			sent, zoomSent, nextLook, addonsSent, loaded = nil, nil, 0, nil, nil
 			browse.prepSent = nil
+			browse.colourSent = nil
 			queueSent = nil   -- the new page is told again
 			rulesAsked = {}   -- and has no server's settings yet
 			friendsSent = nil
@@ -932,6 +933,15 @@ local function tick()
 		end
 		if zoom ~= zoomSent then log("menu page: zoom %s", string.format("%.2f", zoom)) end
 		zoomSent = zoom
+	end
+	-- Colour-blind-safe colours (meowy_menu_colourblind): a class on the page,
+	-- sent the same way (when it changes or the page has reloaded).
+	local safe = colourSafeOn()
+	if safe ~= browse.colourSent and not away and menuVisible() then
+		if safe or browse.colourSent ~= nil then
+			pnlMainMenu:Call("document.documentElement.classList." .. (safe and "add" or "remove") .. "('meowy-cb');")
+		end
+		browse.colourSent = safe
 	end
 	if want ~= sent or (want and now - sentAt >= REFRESH) or (not loaded and shellJs() ~= "") then
 		-- Sent to every page once, the home off too: the script also adds Find

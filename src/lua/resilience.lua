@@ -103,6 +103,11 @@ local function setMenuScale(v)
 	-- Through the console: Garry's Mod refuses ConVar setters on these menu convars.
 	RunConsoleCommand("meowy_menu_scale", tostring(v))
 end
+-- Colours that don't lean on telling red from green (menu_page.lua puts a
+-- class on the page; browser.js has the blue and orange set). Off by default.
+local colourSafeSetting = meowy.Setting and meowy.Setting("meowy_menu_colourblind", "0",
+	"Meowy Client Pack: in Find servers, blue and orange in place of green and red (1 = on)")
+local function colourSafeOn() return colourSafeSetting ~= nil and colourSafeSetting:GetBool() end
 
 -- Join pre-warm (home.lua, prewarm.h): read a server's files into memory
 -- before you join it.
@@ -314,6 +319,16 @@ local function openSettings(startTab)
 			sc.meowyChoice = "menu_scale"
 			sc.gapBefore = S(10)
 			blocks[#blocks + 1] = sc
+		end
+		if colourSafeSetting then
+			local cb = UI.Toggle(nil, "Colour-blind-safe colours",
+				"In Find servers, blue and orange take the place of green and red (verified and fake servers, the "
+				.. "ranking bars, maps you don't have, filters set to leave something out), so nothing depends on "
+				.. "telling red from green.",
+				colourSafeOn(), function(on) RunConsoleCommand("meowy_menu_colourblind", on and "1" or "0") end)
+			cb.meowyToggle = "menu_colourblind"
+			cb.gapBefore = S(10)
+			blocks[#blocks + 1] = cb
 		end
 		if meowy.LastServer then
 			local ct = UI.Toggle(nil, "Continue where you left off",

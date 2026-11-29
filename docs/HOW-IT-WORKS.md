@@ -627,6 +627,11 @@ on Meowy Network's servers.
     address. **Save these filters** keeps the filters and regions as they are under a name (up to 8); a
     click on a preset puts them back. Both are kept on this PC only (the game's cookies,
     `meowy_browser_hidden` and `meowy_browser_presets`).
+  - **Colour-blind-safe colours** (Meowy settings, General; `meowy_menu_colourblind 1`; off by default).
+    Blue and orange take the place of green and red in Find servers: VERIFIED and FAKE or outdated
+    tags, the ranking bars, the Join button, filters set to leave something out, and maps you don't
+    have. With it on or off, a map you don't have also carries an arrow (↓) and a tooltip, so it never
+    depends on colour alone.
   - **The keyboard works without clicking into a box first.** On the gamemodes page the arrows move a
     marked tile and Enter opens it. In a list of servers, Up and Down move through it, Page Up and Page
     Down ten at a time, Home and End to its ends, Enter joins the picked server, and Esc closes the

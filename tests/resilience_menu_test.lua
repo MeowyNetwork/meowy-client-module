@@ -1767,6 +1767,35 @@ w = world({ settings = ON, menu = true, convars = { meowy_discord = "0" } })
 w.run(0.1)
 check("discord: saved off, off at start", w.discord, false)
 
+-- Colour-blind-safe colours: a class on the page, on and off, and again on a new page.
+do
+	local function classCalls(ww)
+		local out = {}
+		for _, js in ipairs(ww.pageCallsAll or {}) do
+			local how = js:match("classList%.(%a+)%('meowy%-cb'%)")
+			if how then out[#out + 1] = how end
+		end
+		return table.concat(out, ",")
+	end
+	local ww = world({ settings = ON, menu = true })
+	local real = ww.env.pnlMainMenu.Call
+	ww.env.pnlMainMenu.Call = function(self, js) ww.pageCallsAll = ww.pageCallsAll or {} ww.pageCallsAll[#ww.pageCallsAll + 1] = js return real(self, js) end
+	ww.run(2)
+	check("colours: off by default, the page isn't touched", classCalls(ww), "")
+	ww.env.RunConsoleCommand("meowy_menu_colourblind", "1")
+	ww.run(2)
+	check("colours: on, the page gets the class", classCalls(ww), "add")
+	ww.run(3)
+	check("colours: said once", classCalls(ww), "add")
+	ww.env.RunConsoleCommand("meowy_menu_colourblind", "0")
+	ww.run(2)
+	check("colours: off again, the class goes", classCalls(ww), "add,remove")
+	ww.concommands.meowy_settings()
+	local saved = w
+	w = ww
+	check("colours: a switch in settings", find(function(p) return p.meowyToggle == "menu_colourblind" end) ~= nil, true)
+	w = saved
+end
 -- Steam's recording timeline: the menu, a join and playing, told once each.
 do
 	local ww = world({ settings = ON, menu = true })
