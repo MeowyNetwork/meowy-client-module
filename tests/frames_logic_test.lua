@@ -253,8 +253,8 @@ do
 	check("glue: the first frame back isn't one", w.meowy.FramesNow().frames, before)
 	w.frames(1, 10)
 	check("glue: the next is", w.meowy.FramesNow().frames, before + 1)
-	w.frames(1, 5000)
-	check("glue: a gap of seconds isn't a frame", w.meowy.FramesNow().hitches, 1)
+	w.frames(1, 60000)
+	check("glue: a gap of a minute isn't a frame", w.meowy.FramesNow().hitches, 1)
 	w.frames(2, 10)
 
 	-- A loading screen ends the session; it's kept and logged.
@@ -357,6 +357,10 @@ do
 	check("hitch: one file check", M.hitchLine(s.hitches[#s.hitches]), "1:16  300 ms  1 file check (0 not there, 1 answered by the pack), 0 ms in Windows")
 	M.add(s, 300, 77, nil, nil, { calls = 0, missed = 0, answered = 0, ms = 0 })
 	check("hitch: none made says nothing", M.hitchLine(s.hitches[#s.hitches]), "1:17  300 ms")
+	M.add(s, 300, 79, nil, nil, { calls = 2, missed = 2, answered = 0, ms = 1, reads = 160, bytes = 117.4 * 1048576, readMs = 61.2, seeks = 230, seekMs = 1,
+		sizeAsks = 32, sizeAskMs = 4, allCalls = 9 })
+	check("hitch: what it read, and what other threads asked", M.hitchLine(s.hitches[#s.hitches]),
+		"1:19  300 ms  2 file checks (2 not there, 0 answered by the pack), 1 ms in Windows  7 file checks on other threads  160 reads (117.4 MB, 61 ms), 230 seeks (1 ms), 32 disk-size asks (4 ms)")
 	M.add(s, 300, 78, nil, nil, "junk")
 	check("hitch: junk for the checks says nothing", M.hitchLine(s.hitches[#s.hitches]), "1:18  300 ms")
 	M.add(s, 300, 80, nil, function() return nil end)
@@ -364,7 +368,7 @@ do
 
 	-- hitches.txt: the newest session first, whole sessions only.
 	local text = M.dump(s, 1800000000, "5.6.7.8:27015", "1.10.0", "")
-	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=6")
+	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=7")
 	check("dump: the hitch and what it was doing", text:find("  1:11  300 ms  [lua 62%, materials 30%, windows 8%]  (50 samples)\n", 1, true) ~= nil, true)
 	check("dump: its code sites", text:find("\n       60%  lua_shared.dll+0x1c2a4 lua_pcall+0x1c\n", 1, true) ~= nil, true)
 	check("dump: a hitch the sampler didn't see isn't listed", text:find("1:20", 1, true), nil)
@@ -412,6 +416,17 @@ do
 	check("sampler glue: stopped when the session ends", tostring(w.sampling), "false")
 	check("sampler glue: the session's hitches kept as text", (w.hitchFile or ""):find("[models 100%]", 1, true) ~= nil, true)
 	check("sampler glue: the sessions file is its own", w.writeKind, "frames")
+end
+
+-- A freeze of a few seconds is a frame, and a hitch: it used to be thrown away as a gap.
+do
+	local w = world()
+	w.inGame = true
+	w.frames(1500, 5)
+	local before = w.meowy.FramesNow().hitches
+	w.frames(1, 5000)
+	check("glue: a freeze of seconds is a hitch", w.meowy.FramesNow().hitches, before + 1)
+	check("glue: and the worst frame", w.meowy.FramesNow().worst >= 5000, true)
 end
 
 print(("%d checks, %d failures"):format(count, failures))

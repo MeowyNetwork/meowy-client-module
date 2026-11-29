@@ -90,6 +90,19 @@ int wmain(int argc, wchar_t** argv)
 	Check(!detail::AnswerAbsent((mats + "there.vmt").c_str(), GENERIC_READ, OPEN_EXISTING, &writes), "answer: a name it has goes to Windows");
 	Check(!detail::AnswerAbsent((mats + "THERE.VMT").c_str(), GENERIC_READ, OPEN_EXISTING, &writes), "answer: whatever its case");
 	Check(detail::AnswerAbsent((mats + "nofolder\\x.vmt").c_str(), 0, OPEN_EXISTING, &writes), "answer: a folder that isn't there has nothing");
+	// Which of the two Windows would have said: the game stops asking about a folder it is told isn't there.
+	bool noFolder = false;
+	Check(detail::AnswerAbsent((mats + "nofolder\\x.vmt").c_str(), 0, OPEN_EXISTING, &writes, &noFolder) && noFolder, "answer: a missing folder is \"path not found\"");
+	Check(detail::AnswerAbsent((mats + "nofolder\\deeper\\x.vmt").c_str(), 0, OPEN_EXISTING, &writes, &noFolder) && noFolder, "answer: so is anything below it");
+	Check(detail::AnswerAbsent((mats + "missing.vmt").c_str(), 0, OPEN_EXISTING, &writes, &noFolder) && !noFolder, "answer: a missing file in a folder that is there is \"file not found\"");
+	{
+		// And it is what Windows says for the same two.
+		SetLastError(0);
+		const bool a1 = GetFileAttributesA((mats + "nofolder\\x.vmt").c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_PATH_NOT_FOUND;
+		SetLastError(0);
+		const bool a2 = GetFileAttributesA((mats + "missing.vmt").c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+		Check(a1 && a2, "answer: the same two errors Windows gives");
+	}
 	Check(!detail::AnswerAbsent((Narrowed(game) + "\\data\\stuff\\missing.txt").c_str(), GENERIC_READ, OPEN_EXISTING, &writes),
 		"answer: never for a folder the game writes to while you play");
 	Check(!detail::AnswerAbsent("materials\\models\\missing.vmt", GENERIC_READ, OPEN_EXISTING, &writes), "answer: never for a path that isn't a full one");

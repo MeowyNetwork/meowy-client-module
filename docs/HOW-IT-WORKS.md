@@ -179,15 +179,26 @@ folder and those above it, before and after. The folders the game writes to whil
 loads or is being played. Measured on one PC in singleplayer, 160 materials first used in one frame:
 7,826 file checks of which 7,774 were for files that aren't there, 381 ms in Windows, in a hitch of
 1,029 ms; with it on, 7,762 answered, 10 ms in Windows, and the hitch 618 ms. A warm join of Meowy's
-dev server took 15.5 s with it on and 16.6 s off (one run each). The hooks are in place whether it is
-on or not, so the frame recorder can count: each hitch says how many file checks it made and how many
-were misses. `meowy_fast_file_probes_status` prints the totals. What it can get wrong: a file another
+dev server took 15.5 s with it on and 16.6 s off (one run each). The same PC and map, 18 models first shown
+in one frame: 47,350 file checks, 47,310 for files that aren't there (the same texture and shader
+asked for in a dozen search folders, twice each, every one in a folder that doesn't exist), 2,301 ms
+in Windows and a freeze of 3,174 ms; with it on, 45,016 answered and the frame 619 to 833 ms over
+three runs. A missing folder is answered "path not found" and a missing file "file not found", as
+Windows says them. The hooks are in place whether it is on or not, so the frame recorder can count:
+each hitch says how many file checks it made, how many were misses, what it read (reads, megabytes,
+seeks, time in Windows), and how many checks other threads made meanwhile.
+`meowy_fast_file_probes_status` prints the totals and `meowy_fast_file_probes_recent` the last 96
+checks with how each ended. What it can get wrong: a file another
 program puts into the game's folders while you play isn't seen until the next join.
 
 **Safe mode only from the game's own window (after 1.10.0).** Holding Shift while the game starts
 skips the pack for that start. The key's state is the whole keyboard's, so Shift held in another
 program while Garry's Mod started in the background (sprinting in another game) used to count; now
 the game's window has to be in front.
+
+**Freezes of a few seconds count (after 1.10.0).** The frame recorder used to treat any gap over
+2 seconds as "not a frame" (a sleeping PC, a debugger), which threw away exactly the worst freezes: a
+3.2 second one was measured that it had never reported. The cut-off is now 30 seconds.
 
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
