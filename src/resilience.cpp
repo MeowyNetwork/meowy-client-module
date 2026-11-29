@@ -1,5 +1,7 @@
 #include "resilience.h"
 
+#include <mutex>
+
 #include "crash_reports.h"
 #include "file_util.h"
 #include "server_gate.h"
@@ -20,6 +22,8 @@ namespace
 	constexpr size_t kMaxSettings = 512;
 
 	std::atomic<unsigned long long> g_restartUntil{ 0 };   // GetTickCount64 ms; 0: none
+	std::mutex g_restartLock;
+	std::string g_restartAddress;   // the server the notice came from (g_restartLock)
 
 	unsigned long long NowMs()
 	{
@@ -50,14 +54,18 @@ namespace
 
 namespace resilience
 {
-	int ExpectRestart(double seconds)
+	int ExpectRestart(double seconds, const std::string& address)
 	{
 		int s = !(seconds >= 30) ? 30 : seconds > 600 ? 600 : static_cast<int>(seconds);
+		{
+			std::lock_guard<std::mutex> lock(g_restartLock);
+			g_restartAddress = address;
+		}
 		g_restartUntil = NowMs() + static_cast<unsigned long long>(s) * 1000ULL;
 		return s;
 	}
 
-	bool RestartExpected()
+	bool RestartExpected(std::string* address)
 	{
 		unsigned long long until = g_restartUntil;
 		if (until == 0)
@@ -66,6 +74,11 @@ namespace resilience
 		{
 			g_restartUntil = 0;   // run out
 			return false;
+		}
+		if (address)
+		{
+			std::lock_guard<std::mutex> lock(g_restartLock);
+			*address = g_restartAddress;
 		}
 		return true;
 	}

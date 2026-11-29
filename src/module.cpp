@@ -108,6 +108,7 @@
 #include "loading_screen.h"
 #include "server_gate.h"
 #include "data_sandbox.h"
+#include "server_grants.h"
 #include "server_rep.h"
 #include "net_http.h"
 #include "steam_ticket.h"
@@ -145,6 +146,7 @@
 #include <cstring>
 #include <ctime>
 #include <exception>
+#include <mutex>
 #include <string>
 #include <algorithm>
 #include <vector>
@@ -1922,11 +1924,15 @@ namespace
 		return 2;
 	}
 
-	// Menu: our server said it restarts soon (meowy.ExpectRestart), still in force.
+	// Menu: meowy.ResilienceRestartExpected() -> bool, address: a server said it
+	// restarts soon (meowy.ExpectRestart), still in force, and which server.
 	int ResilienceRestartExpected(lua_State* L)
 	{
-		L->luabase->PushBool(resilience::RestartExpected());
-		return 1;
+		std::string address;
+		const bool expected = resilience::RestartExpected(&address);
+		L->luabase->PushBool(expected);
+		L->luabase->PushString(expected ? address.c_str() : "");
+		return 2;
 	}
 
 	int ResilienceClearRestart(lua_State*)
@@ -1971,23 +1977,320 @@ namespace
 	}
 
 	// Client: meowy.ExpectRestart(seconds) -> true, seconds | false, reason.
-	// Our server, about to restart, says so: if the connection ends within
-	// `seconds` (30..600), the menu waits for the server to come back and
-	// rejoins (for players who opted in). Only while connected to our server.
+	// The server, about to restart, says so: if the connection ends within
+	// `seconds` (30..600), the menu waits for that server to go down and come
+	// back, and rejoins (for players who left "Stay connected" on). Any public
+	// server may say it (after 1.10.0; ours only before): all it can do is bring the
+	// player back to the server they were on, after it really went down, and
+	// other servers get a few automatic rejoins an hour at most (resilience.lua).
 	int ExpectRestart(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
-		int results = 0;
-		if (Refuse(LUA, results))
-			return results;
+		std::string address;
+		const server_gate::Result gate = server_gate::Check(&address);
+		const bool other = gate == server_gate::Result::OtherServer && server_rep::IsPublicAddress(address);
+		if (gate != server_gate::Result::Allowed && !other)
+		{
+			LUA->PushBool(false);
+			LUA->PushString(gate == server_gate::Result::OtherServer ? "only works on a public server" : server_gate::Describe(gate));
+			return 2;
+		}
 		double seconds = LUA->CheckNumber(1);
-		int used = resilience::ExpectRestart(seconds);
+		int used = resilience::ExpectRestart(seconds, address);
 		LUA->PushBool(true);
 		LUA->PushNumber(used);
 		return 2;
 	}
 
 #ifdef _WIN32
+	// --- What a player allowed other servers (the open server SDK; server_grants.h) ---
+	// One store for the process, read from server_grants.txt the first time it's
+	// needed. Both Lua states run on the game's main thread; the lock is there
+	// so that stays an assumption nothing depends on.
+	std::mutex g_grantsLock;
+	server_grants::Store g_grants;
+	bool g_grantsLoaded = false;
+	// This game start: what each server's Lua asked for (meowy.Request), once
+	// per server. `dismissed`: the player said "not now", so it isn't shown
+	// again until the next start.
+	struct GrantAsk
+	{
+		std::string address;
+		bool caps[server_grants::kCaps] = { false, false, false };
+		bool dismissed = false;
+	};
+	std::vector<GrantAsk> g_grantAsks;
+	constexpr size_t kMaxGrantAsks = 64;
+
+	std::wstring GrantsPath() { return DataDir() + L"\\server_grants.txt"; }
+
+	void SaveGrantsLocked()
+	{
+		const std::string text = server_grants::Serialize(g_grants);
+		const std::wstring path = GrantsPath();
+		if (text.empty())
+			DeleteFileW(path.c_str());
+		else
+			file_util::WriteAtomic(path, text, file_util::Durability::Relaxed);
+	}
+
+	void LoadGrantsLocked()
+	{
+		if (g_grantsLoaded)
+			return;
+		g_grantsLoaded = true;
+		g_grants = server_grants::Parse(file_util::ReadSmall(GrantsPath(), server_grants::kMaxText));
+		if (server_grants::Prune(g_grants, static_cast<long long>(std::time(nullptr))))
+			SaveGrantsLocked();
+	}
+
+	GrantAsk* FindAskLocked(const std::string& address)
+	{
+		for (GrantAsk& a : g_grantAsks)
+			if (a.address == address)
+				return &a;
+		return nullptr;
+	}
+
+	// Where this game is, for a grant: on one of ours (everything allowed), on
+	// another public server (`address` is the engine's), or neither (`why`).
+	enum class GrantWhere { Ours, Other, No };
+	GrantWhere WhereForGrants(std::string& address, const char*& why)
+	{
+		const server_gate::Result r = server_gate::Check(&address);
+		if (r == server_gate::Result::Allowed)
+			return GrantWhere::Ours;
+		if (r != server_gate::Result::OtherServer)
+		{
+			why = server_gate::Describe(r);
+			return GrantWhere::No;
+		}
+		// Singleplayer, a listen server on this PC or a LAN address: nothing to grant to.
+		if (!server_grants::ValidAddress(address) || !server_rep::IsPublicAddress(address))
+		{
+			why = "only works on a public server";
+			return GrantWhere::No;
+		}
+		return GrantWhere::Other;
+	}
+
+	// "granted" | "denied" | "asked" (waiting for the player) | "none".
+	const char* GrantTextLocked(const std::string& address, server_grants::Cap cap)
+	{
+		const server_grants::State s = server_grants::Get(g_grants, address, cap, static_cast<long long>(std::time(nullptr)));
+		if (s != server_grants::State::None)
+			return server_grants::Name(s);
+		const GrantAsk* ask = FindAskLocked(address);
+		return ask && ask->caps[static_cast<int>(cap)] ? "asked" : "none";
+	}
+
+	// Whether the server this game is on may use `cap` now: ours, or another
+	// the player granted it to (its "last used" moves on). For the functions a
+	// grant opens.
+	bool GrantedHere(server_grants::Cap cap)
+	{
+		std::string address;
+		const char* why = nullptr;
+		const GrantWhere where = WhereForGrants(address, why);
+		if (where == GrantWhere::Ours)
+			return true;
+		if (where != GrantWhere::Other)
+			return false;
+		std::lock_guard<std::mutex> lock(g_grantsLock);
+		LoadGrantsLocked();
+		const long long now = static_cast<long long>(std::time(nullptr));
+		if (server_grants::Get(g_grants, address, cap, now) != server_grants::State::Granted)
+			return false;
+		if (server_grants::Touch(g_grants, address, now))
+			SaveGrantsLocked();
+		return true;
+	}
+
+	// Pushes { version, restart = true, discord, notify, timeline } for `address`
+	// ("" on ours: all granted).
+	void PushCapabilitiesLocked(ILuaBase* LUA, const std::string& address)
+	{
+		LUA->CreateTable();
+		LUA->PushString(VERSION);
+		LUA->SetField(-2, "version");
+		LUA->PushBool(true);
+		LUA->SetField(-2, "restart");
+		for (int i = 0; i < server_grants::kCaps; ++i)
+		{
+			const server_grants::Cap cap = static_cast<server_grants::Cap>(i);
+			LUA->PushString(address.empty() ? "granted" : GrantTextLocked(address, cap));
+			LUA->SetField(-2, server_grants::Name(cap));
+		}
+	}
+
+	// Client: meowy.Capabilities() -> { version = "1.x", restart = true,
+	//   discord = s, notify = s, timeline = s } | false, reason
+	// What this build offers the server this game is on, and what the player
+	// allowed it: s is "granted", "denied" (asked and refused: don't ask again),
+	// "asked" (waiting for the player) or "none". Only ever about this server.
+	int Capabilities(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		std::string address;
+		const char* why = nullptr;
+		const GrantWhere where = WhereForGrants(address, why);
+		if (where == GrantWhere::No)
+		{
+			LUA->PushBool(false);
+			LUA->PushString(why);
+			return 2;
+		}
+		std::lock_guard<std::mutex> lock(g_grantsLock);
+		LoadGrantsLocked();
+		PushCapabilitiesLocked(LUA, where == GrantWhere::Ours ? std::string() : address);
+		return 1;
+	}
+
+	// Client: meowy.Request({ "discord", "notify", "timeline" }) -> the same
+	// table as meowy.Capabilities() | false, reason
+	// Asks the player to allow this server those. Nothing is allowed by the
+	// call: the player answers in the pack's own menu, and the answer shows in
+	// meowy.Capabilities() later. Counted once per server per game start;
+	// names the pack doesn't know and ones already answered are skipped.
+	int Request(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		LUA->CheckType(1, Type::Table);
+		bool want[server_grants::kCaps] = { false, false, false };
+		for (int i = 1; i <= 8; ++i)
+		{
+			LUA->PushNumber(i);
+			LUA->GetTable(1);
+			if (LUA->IsType(-1, Type::String))
+			{
+				server_grants::Cap cap = server_grants::Cap::Discord;
+				if (server_grants::CapOf(LUA->GetString(-1), &cap))
+					want[static_cast<int>(cap)] = true;
+			}
+			LUA->Pop();
+		}
+		std::string address;
+		const char* why = nullptr;
+		const GrantWhere where = WhereForGrants(address, why);
+		if (where == GrantWhere::No)
+		{
+			LUA->PushBool(false);
+			LUA->PushString(why);
+			return 2;
+		}
+		std::lock_guard<std::mutex> lock(g_grantsLock);
+		LoadGrantsLocked();
+		if (where == GrantWhere::Other && !FindAskLocked(address) && g_grantAsks.size() < kMaxGrantAsks)
+		{
+			const long long now = static_cast<long long>(std::time(nullptr));
+			GrantAsk ask;
+			ask.address = address;
+			bool any = false;
+			for (int i = 0; i < server_grants::kCaps; ++i)
+			{
+				ask.caps[i] = want[i] && server_grants::Get(g_grants, address, static_cast<server_grants::Cap>(i), now) == server_grants::State::None;
+				any = any || ask.caps[i];
+			}
+			// Recorded even with nothing left to ask: this start's one request is used.
+			ask.dismissed = !any;
+			g_grantAsks.push_back(ask);
+		}
+		PushCapabilitiesLocked(LUA, where == GrantWhere::Ours ? std::string() : address);
+		return 1;
+	}
+
+	// Menu: meowy.ServerGrants() -> { { address, discord = s, notify = s,
+	//   timeline = s, used = unix, asked = { "discord", ... } | nil }, ... }
+	// Every server with an answer, and every one waiting for one (asked this
+	// start and not put off). s: "granted" | "denied" | "none".
+	int ServerGrants(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		std::lock_guard<std::mutex> lock(g_grantsLock);
+		LoadGrantsLocked();
+		const long long now = static_cast<long long>(std::time(nullptr));
+		std::vector<std::string> addresses;
+		for (const server_grants::Entry& e : g_grants.entries)
+			addresses.push_back(e.address);
+		for (const GrantAsk& a : g_grantAsks)
+			if (!a.dismissed && std::find(addresses.begin(), addresses.end(), a.address) == addresses.end())
+				addresses.push_back(a.address);
+		LUA->CreateTable();
+		double n = 0;
+		for (const std::string& address : addresses)
+		{
+			LUA->PushNumber(++n);
+			LUA->CreateTable();
+			LUA->PushString(address.c_str());
+			LUA->SetField(-2, "address");
+			long long used = 0;
+			for (const server_grants::Entry& e : g_grants.entries)
+				if (e.address == address)
+					used = e.used;
+			LUA->PushNumber(static_cast<double>(used));
+			LUA->SetField(-2, "used");
+			for (int i = 0; i < server_grants::kCaps; ++i)
+			{
+				const server_grants::Cap cap = static_cast<server_grants::Cap>(i);
+				LUA->PushString(server_grants::Name(server_grants::Get(g_grants, address, cap, now)));
+				LUA->SetField(-2, server_grants::Name(cap));
+			}
+			const GrantAsk* ask = FindAskLocked(address);
+			if (ask && !ask->dismissed)
+			{
+				LUA->CreateTable();
+				double k = 0;
+				for (int i = 0; i < server_grants::kCaps; ++i)
+				{
+					const server_grants::Cap cap = static_cast<server_grants::Cap>(i);
+					if (!ask->caps[i] || server_grants::Get(g_grants, address, cap, now) != server_grants::State::None)
+						continue;
+					LUA->PushNumber(++k);
+					LUA->PushString(server_grants::Name(cap));
+					LUA->SetTable(-3);
+				}
+				LUA->SetField(-2, "asked");
+			}
+			LUA->SetTable(-3);
+		}
+		return 1;
+	}
+
+	// Menu: meowy.ServerGrantSet(address, capability, "granted" | "denied" | "none") -> ok.
+	// The player's answer; "none" forgets it (the server may ask again).
+	int ServerGrantSet(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		server_grants::Cap cap = server_grants::Cap::Discord;
+		server_grants::State state = server_grants::State::None;
+		bool ok = LUA->IsType(1, Type::String) && LUA->IsType(2, Type::String) && LUA->IsType(3, Type::String)
+			&& server_grants::CapOf(LUA->GetString(2), &cap) && server_grants::StateOf(LUA->GetString(3), &state);
+		if (ok)
+		{
+			std::lock_guard<std::mutex> lock(g_grantsLock);
+			LoadGrantsLocked();
+			ok = server_grants::Set(g_grants, LUA->GetString(1), cap, state, static_cast<long long>(std::time(nullptr)));
+			if (ok)
+				SaveGrantsLocked();
+		}
+		LUA->PushBool(ok);
+		return 1;
+	}
+
+	// Menu: meowy.ServerGrantDismiss(address): "not now". What the server asked
+	// this start isn't shown again until the next one; nothing is remembered.
+	int ServerGrantDismiss(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		if (LUA->IsType(1, Type::String))
+		{
+			std::lock_guard<std::mutex> lock(g_grantsLock);
+			if (GrantAsk* ask = FindAskLocked(LUA->GetString(1)))
+				ask->dismissed = true;
+		}
+		return 0;
+	}
+
 	int ResilienceSettingsRead(lua_State* L)
 	{
 		std::string text = resilience::ReadSettings(DataDir());
@@ -4507,6 +4810,8 @@ int ClientOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "NotifyCatalogue", Guarded<NotifyCatalogue>);
 	SetFunction(LUA, "TimelineEvent", Guarded<TimelineEvent>);
 	SetFunction(LUA, "ExpectRestart", Guarded<ExpectRestart>);
+	SetFunction(LUA, "Capabilities", Guarded<Capabilities>);
+	SetFunction(LUA, "Request", Guarded<Request>);
 	SetFunction(LUA, "MulticoreManaged", Guarded<MulticoreManaged>);
 
 	LUA->SetField(-2, "meowy");
@@ -4668,6 +4973,9 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "QueryPlayers", Guarded<QueryPlayers>);
 	SetFunction(LUA, "TakePlayers", Guarded<TakePlayers>);
 	SetFunction(LUA, "IsOurServer", Guarded<IsOurServer>);
+	SetFunction(LUA, "ServerGrants", Guarded<ServerGrants>);
+	SetFunction(LUA, "ServerGrantSet", Guarded<ServerGrantSet>);
+	SetFunction(LUA, "ServerGrantDismiss", Guarded<ServerGrantDismiss>);
 	SetFunction(LUA, "OurServerAddress", Guarded<OurServerAddress>);
 	SetFunction(LUA, "ServerNow", Guarded<ServerNow>);
 	SetFunction(LUA, "MenuShellJs", Guarded<MenuShellJs>);

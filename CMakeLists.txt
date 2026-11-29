@@ -37,6 +37,7 @@ add_library(meowy SHARED
 	src/loading_screen.cpp
 	src/loading_webview.cpp
 	src/connect_watch.cpp
+	src/server_grants.cpp
 	src/server_rep.cpp
 	src/steam_ticket.cpp
 	src/data_sandbox.cpp
@@ -170,6 +171,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/server_gate.cpp
 		src/server_index.cpp
 		src/server_query.cpp
+		src/server_grants.cpp
 		src/server_rep.cpp
 		src/storage.cpp
 		src/startup_hook.cpp
@@ -236,6 +238,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(prewarm_smoke SCRATCH)            # join pre-warm: lists, recording, a warm run on scratch files
 	meowy_smoke(probe_smoke)                      # connection resilience's A2S probe [a.b.c.d:port]
 	meowy_smoke(sandbox_smoke SCRATCH)            # the per-server data folder, against a throwaway GarrysMod folder
+	meowy_smoke(server_grants_smoke)            # a player's per-server grants: the rules and the file's text
 	meowy_smoke(server_query_smoke)               # server lists from Steam: the filters passed on
 	meowy_smoke(session_smoke SCRATCH)            # the rejoin-after-a-crash session file
 	meowy_smoke(startup_hook_smoke)               # the start-up line in menu.lua

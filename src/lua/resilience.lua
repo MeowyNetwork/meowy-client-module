@@ -1670,10 +1670,12 @@ hook.Add("Think", "MeowyClientPack.Resilience", function()
 		-- Only a sample from just before counts (the menu runs every frame;
 		-- a few "unknown" frames while the engine tears the connection down are fine).
 		local fresh = last and now - last.at < 3 or false
-		-- A restart notice only ever comes from our own server.
-		ended = { connectionEnded = state == "none", restartExpected = wasOurs and meowy.ResilienceRestartExpected() or false }
+		-- A restart notice counts for the server that gave it (meowy.ExpectRestart:
+		-- ours, or after 1.10.0 any public server the player was on).
+		local expected, expectedOn = meowy.ResilienceRestartExpected()
+		ended = { connectionEnded = state == "none", restartExpected = expected == true and (wasOurs or expectedOn == trackedAddress) or false }
 		if fresh then ended.timingOut, ended.silence = last.timingOut, last.silence end   -- false stays false
-		if wasOurs then meowy.ResilienceClearRestart() end   -- used (or not): either way it's spent
+		meowy.ResilienceClearRestart()   -- used (or not): either way it's spent, and never carried to another server
 		ended.fresh, ended.state, ended.sampleAge = fresh, state, last and (now - last.at) or nil
 		ended.address, ended.kind = trackedAddress, trackedKind
 		onTracked, trackedAddress, trackedKind, last = false, nil, nil, nil
