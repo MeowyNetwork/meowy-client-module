@@ -6,6 +6,7 @@
 - **Search your settings.** Meowy settings has a search box: type "discord" or "loading" and see every setting about it, whichever tab it lives on.
 - **Take your settings with you.** Copy all pack settings as text and paste them back on another PC or after a reinstall.
 - **Put your settings and binds back with a click.** The copies the pack keeps of your game settings are now listed in Meowy settings, each with a Put back button. Until now that needed a console command.
+- **Older settings copies last longer.** Besides the ten newest copies of your game settings, the pack now keeps one from each of the last 14 days it has, so a busy day can't push out last week's copy.
 
 **New in 1.10.0:** Find servers grows up, and the pack looks after more of your PC.
 

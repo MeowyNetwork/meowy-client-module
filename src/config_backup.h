@@ -2,8 +2,10 @@
 // Copies of config.cfg, the game's saved settings and binds (Windows). The game
 // rewrites it at every quit with whatever is set by then, including what a
 // server's Lua changed, so the pack keeps the last few versions: one copy per
-// start when it changed since the newest copy, the newest kKeep kept, named
-// config-YYYYMMDD-HHMMSS.cfg. A copy goes back through the game's own exec: it's
+// start when it changed since the newest copy, named config-YYYYMMDD-HHMMSS.cfg.
+// Kept: the newest kKeep whatever their dates, and the newest copy of each of
+// up to kKeepDays earlier days, so a day of many starts (each changing a
+// setting) doesn't push out last week's copy. A copy goes back through the game's own exec: it's
 // written to the game's cfg folder as meowy_restore.cfg (unbindall, binds,
 // settings), the menu runs "exec meowy_restore.cfg", and the file is removed
 // again once the game has run it: its last line is kRestoreDoneCommand, which
@@ -14,6 +16,7 @@
 namespace config_backup
 {
 	constexpr size_t kKeep = 10;
+	constexpr size_t kKeepDays = 14;
 	constexpr size_t kMaxBytes = 1024 * 1024;   // config.cfg is tens of KB
 	extern const char* const kRestoreName;      // "meowy_restore.cfg"
 	extern const char* const kRestoreDoneCommand;   // "meowy_restore_done", the file's last line
@@ -29,7 +32,7 @@ namespace config_backup
 	bool ValidName(const std::string& name);
 
 	// Copies `cfgFile` into `dir` as config-<stamp>.cfg (stamp YYYYMMDD-HHMMSS)
-	// unless it's the same as the newest copy; then keeps the newest kKeep.
+	// unless it's the same as the newest copy; then drops the copies Keep doesn't keep.
 	// `result` is "copied" or "unchanged", or why not (returns false).
 	bool Backup(const std::wstring& cfgFile, const std::wstring& dir, const std::string& stamp, std::string& result);
 
@@ -49,4 +52,12 @@ namespace config_backup
 	// module anywhere else: an update runs from
 	// %LOCALAPPDATA%\MeowyClientPack\bin\<version> (pack_versions.h).
 	std::wstring GameDirOf(const std::wstring& modulePath);
+
+	namespace detail
+	{
+		// Which copies stay, for their names newest first: true for the newest
+		// kKeep, and for the newest copy of each earlier day (the name's
+		// YYYYMMDD) that no kept copy is from, kKeepDays such days at most.
+		std::vector<bool> Keep(const std::vector<std::string>& newestFirst);
+	}
 }

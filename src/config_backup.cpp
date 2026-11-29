@@ -104,10 +104,46 @@ namespace config_backup
 			return false;
 		}
 		const std::vector<Entry> after = List(dir);
-		for (size_t i = kKeep; i < after.size(); ++i)
-			DeleteFileW((dir + L"\\" + Widen(after[i].name)).c_str());
+		std::vector<std::string> names;
+		for (const Entry& e : after)
+			names.push_back(e.name);
+		const std::vector<bool> keep = detail::Keep(names);
+		for (size_t i = 0; i < after.size(); ++i)
+			if (!keep[i])
+				DeleteFileW((dir + L"\\" + Widen(after[i].name)).c_str());
 		result = "copied";
 		return true;
+	}
+
+	namespace detail
+	{
+		std::vector<bool> Keep(const std::vector<std::string>& newestFirst)
+		{
+			std::vector<bool> keep(newestFirst.size(), false);
+			std::vector<std::string> days;   // the days a kept copy is from
+			const auto dayOf = [](const std::string& name) { return name.size() >= 15 ? name.substr(7, 8) : std::string(); };
+			const auto seen = [&days](const std::string& day) {
+				for (const std::string& d : days)
+					if (d == day)
+						return true;
+				return false;
+			};
+			size_t extraDays = 0;
+			for (size_t i = 0; i < newestFirst.size(); ++i)
+			{
+				const std::string day = dayOf(newestFirst[i]);
+				if (i < kKeep)
+					keep[i] = true;
+				else if (!day.empty() && !seen(day) && extraDays < kKeepDays)
+				{
+					keep[i] = true;
+					++extraDays;
+				}
+				if (keep[i] && !day.empty() && !seen(day))
+					days.push_back(day);
+			}
+			return keep;
+		}
 	}
 
 	bool Restore(const std::wstring& dir, const std::string& name, const std::wstring& cfgDir, std::string& why)
