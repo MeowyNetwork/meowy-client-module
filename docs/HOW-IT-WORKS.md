@@ -165,14 +165,18 @@ pack's own multicore setting, the frame limit and the resolution are never touch
 pause for a few seconds while it reloads its materials.
 
 **Languages (groundwork; English only so far).** The home screen's own text (its menu entries, the
-search box, News, Maps, Addons, the party card, the slot banner) goes through one function, `T`, in
-`src/menu/shell.js`. The English text is the key: `T('Find servers')`, `T('{0} days ago', days)`. The
-menu tells the page the game's language (`gmod_language`) and that language's table, and a text
-without a translation stays English, so a table can be partial. No table ships yet, so every language
-reads as English and nothing looks different. To add one: a `STRINGS["de"] = { ["Find servers"] =
-"..." }` table in `src/lua/menu_page.lua`. `meowy_menu_english 1` keeps the home in English whatever
-the game's language is (no switch in Meowy settings until a translation exists). Not through `T` yet:
-Find servers itself (`browser.js`), the rows the menu's Lua writes (section titles, "Checking..."),
+search box, News, Maps, Addons, the party card, the slot banner) and all of Find servers (`browser.js`:
+tabs, filters, columns, the details, status lines) go through one function, `T`, in `src/menu/shell.js`
+(`window.MeowyT`; `browser.js` has a small `T` that hands over to it). The English text is the key:
+`T('Find servers')`, `T('{0} days ago', days)`. Words counted with a number are looked up on their own
+("player", "players"), then placed in a sentence like `{0} on {1}`. The menu tells the page the game's
+language (`gmod_language`) and that language's table, and a text without a translation stays English,
+so a table can be partial. When the language changes, the home is drawn again and Find servers redraws
+itself (`MeowyBrowser.relang`). No table ships yet, so every language reads as English and nothing
+looks different. To add one: a `STRINGS["de"] = { ["Find servers"] = "..." }` table in
+`src/lua/menu_page.lua`. `meowy_menu_english 1` keeps the page in English whatever the game's language
+is (no switch in Meowy settings until a translation exists). Not through `T` yet: the text the menu's
+Lua writes for the page (section titles, "Checking...", a server's last-visit text, the content line),
 Meowy settings and the console.
 
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`

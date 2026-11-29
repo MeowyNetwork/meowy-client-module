@@ -498,7 +498,9 @@
 		var same = window.MeowyLang === lang && JSON.stringify(next) === JSON.stringify(STR);
 		STR = next;
 		window.MeowyLang = typeof lang === 'string' && lang ? lang : 'en';
-		if (same || !on) return;
+		if (same) return;
+		if (browser() && browser().relang) browser().relang();   // Find servers' own text
+		if (!on) return;
 		var s = shell();
 		if (s && s.parentNode) s.parentNode.removeChild(s);
 		newsShown = null;

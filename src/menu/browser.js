@@ -26,6 +26,14 @@
 	// A map keyed by text a server chose (its gamemode, title, category, Workshop
 	// ID, flag): no prototype, so "constructor" or "__proto__" is just a key.
 	function dict() { return Object.create(null); }
+	// Text for the page: shell.js's T (window.MeowyT) once it's there; it has the
+	// language's table. The English text is the key, {0} {1} are filled in.
+	function T(text) {
+		if (typeof window !== 'undefined' && typeof window.MeowyT === 'function') return window.MeowyT.apply(null, arguments);
+		if (arguments.length < 2) return text;
+		var args = arguments;
+		return String(text).replace(/[{]([0-9])[}]/g, function (m, n) { var v = args[Number(n) + 1]; return v === undefined ? m : String(v); });
+	}
 
 	// Garry's Mod's own ranking (control.Servers.js CalculateRank): lower is better.
 	function rank(s) {
@@ -45,7 +53,7 @@
 
 	// 250107 -> "2025.01.07" (Garry's Mod's FormatVersion).
 	function formatVersion(v) {
-		if (!v) return 'unknown version';
+		if (!v) return T('unknown version');
 		var y = Math.floor(v / 10000), m = Math.floor((v - y * 10000) / 100), d = v - y * 10000 - m * 100;
 		var pad = function (n) { return (n < 10 ? '0' : '') + n; };
 		return (y > 99 ? pad(y) : '20' + pad(y)) + '.' + pad(m) + '.' + pad(d);
@@ -346,7 +354,7 @@
 		+ '#meowy-browser .mb-prow.head { font-weight: bold; opacity: 0.6; }'
 		+ '#meowy-browser .mb-found { font-size: 13px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }';
 
-	function everyGamemode() { var g = gamemode(ALL); g.title = 'Every gamemode'; g.fixed = true; return g; }
+	function everyGamemode() { var g = gamemode(ALL); g.title = T('Every gamemode'); g.fixed = true; return g; }
 	function newList(gen) {
 		return { gen: gen, ok: true, done: false, complete: false, stopped: false, stage: 1, secs: 0, at: 0,
 			servers: [], byI: dict(), gms: dict(), gmOrder: [], all: everyGamemode(), src: null };
@@ -416,7 +424,7 @@
 		return b;
 	}
 	function stop(e) { if (e && e.stopPropagation) e.stopPropagation(); }
-	function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+	function plural(n, one, many) { return n + ' ' + T(n === 1 ? one : many); }
 	function clampInt(v, lo, hi) { v = Math.floor(Number(v)); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo; }
 	function ours() { var v = window.GMOD_VERSION_INT; return typeof v === 'number' && v > 0 ? v : 0; }
 	function haveMap(map) { return typeof window.DoWeHaveMap === 'function' ? window.DoWeHaveMap(map) : true; }
@@ -438,11 +446,11 @@
 	}
 	function installButton(g, cls) {
 		if (!g.ws || subscribed(g.ws)) return null;
-		var b = node('span', cls, 'Install');
-		b.title = 'Subscribe to this gamemode on the Workshop';
+		var b = node('span', cls, T('Install'));
+		b.title = T('Subscribe to this gamemode on the Workshop');
 		b.onclick = function (e) {
 			post('browse_install', g.ws);
-			b.textContent = 'Installing';
+			b.textContent = T('Installing');
 			b.onclick = null;
 			stop(e);
 		};
@@ -452,18 +460,18 @@
 	function friendsOn(s) { return st.friends[s.address] || null; }
 	function friendsTag(names) {
 		var t = node('span', 'mb-tag friend', names[0] + (names.length > 1 ? ' +' + (names.length - 1) : ''));
-		t.title = (names.length === 1 ? 'A Steam friend is playing here: ' : 'Steam friends playing here: ') + names.join(', ');
+		t.title = T(names.length === 1 ? 'A Steam friend is playing here: {0}' : 'Steam friends playing here: {0}', names.join(', '));
 		return t;
 	}
 	function honestTag(s) {
 		var h = s.honest, cls = h.indexOf('VERIFIED') === 0 ? 'good' : h.indexOf('FAKE') === 0 ? 'bad' : '';
 		var t = node('span', 'mb-tag' + (cls ? ' ' + cls : ''), h);
-		t.title = cls === 'good' ? "Meowy Network's observer joined it and found nothing fake"
-			: cls === 'bad' ? 'Its player count is faked: the real number is shown' : 'Its player list could not be checked';
+		t.title = T(cls === 'good' ? "Meowy Network's observer joined it and found nothing fake"
+			: cls === 'bad' ? 'Its player count is faked: the real number is shown' : 'Its player list could not be checked');
 		return t;
 	}
 	function versionTag(s) {
-		return node('span', 'mb-tag ' + (s.verC > 0 ? 'future' : 'old'), (s.verC > 0 ? 'newer: ' : 'outdated: ') + formatVersion(s.ver));
+		return node('span', 'mb-tag ' + (s.verC > 0 ? 'future' : 'old'), T(s.verC > 0 ? 'newer: {0}' : 'outdated: {0}', formatVersion(s.ver)));
 	}
 
 	// Sort, categories and filters, kept between starts: menu_page.lua stores the
@@ -599,15 +607,15 @@
 	function drawPresets(side) {
 		var on = filtersOn(), saved = false;
 		if (!st.presets.length && !on) return;
-		side.appendChild(node('div', 'mb-label', 'Presets'));
+		side.appendChild(node('div', 'mb-label', T('Presets')));
 		for (var i = 0; i < st.presets.length; i++) {
 			var p = st.presets[i], is = presetIsNow(p), row = node('div', 'mb-preset');
 			if (is) saved = true;
 			var b = button(p.n, is ? 'on' : '', (function (pr) { return function () { applyPreset(pr); }; })(p));
-			b.title = 'Use these filters';
+			b.title = T('Use these filters');
 			row.appendChild(b);
 			var x = node('span', 'mb-px', '\u00d7');
-			x.title = 'Delete this preset';
+			x.title = T('Delete this preset');
 			x.onclick = (function (at) { return function () { st.presets.splice(at, 1); savePresets(); drawSide(); }; })(i);
 			row.appendChild(x);
 			side.appendChild(row);
@@ -616,21 +624,21 @@
 		if (st.presetAsk) {
 			side.appendChild(ui.presetName);
 			var save = node('div');
-			save.appendChild(button('Save', '', addPreset));
-			save.appendChild(button('Cancel', '', function () { st.presetAsk = false; drawSide(); }));
+			save.appendChild(button(T('Save'), '', addPreset));
+			save.appendChild(button(T('Cancel'), '', function () { st.presetAsk = false; drawSide(); }));
 			side.appendChild(save);
 		} else {
-			var ask = node('div', 'mb-link', 'Save these filters');
+			var ask = node('div', 'mb-link', T('Save these filters'));
 			ask.onclick = function () { st.presetAsk = true; drawSide(); if (ui.presetName.focus) ui.presetName.focus(); };
 			side.appendChild(ask);
 		}
 	}
 	function drawHidden(side) {
 		if (!hiddenApplies() || !st.hiddenList.length) return;
-		side.appendChild(node('div', 'mb-label', 'Hidden servers'));
+		side.appendChild(node('div', 'mb-label', T('Hidden servers')));
 		var n = st.hiddenList.length;
-		var link = node('div', 'mb-link mb-hidden', st.showHidden ? 'Showing ' + n + ' hidden \u00b7 leave them out' : n + ' hidden \u00b7 show');
-		link.title = 'Servers you hid stay out of the Internet list. Show them to unhide one.';
+		var link = node('div', 'mb-link mb-hidden', st.showHidden ? T('Showing {0} hidden \u00b7 leave them out', n) : T('{0} hidden \u00b7 show', n));
+		link.title = T('Servers you hid stay out of the Internet list. Show them to unhide one.');
 		link.onclick = function () { st.showHidden = !st.showHidden; st.viewFor = null; drawSide(); drawRows(true); };
 		side.appendChild(link);
 	}
@@ -662,22 +670,22 @@
 		ui.count.textContent = plural(l.servers.length, 'server', 'servers') + (st.tab === 'internet' ? ' \u00b7 ' + plural(l.gmOrder.length, 'gamemode', 'gamemodes') : '');
 		var status, src = l.src || {};
 		if (!l.ok) status = st.tab === 'internet' || st.tab === 'friends'
-			? "Steam's server list isn't available here: use Garry's Mod's list." : "Garry's Mod's list isn't available here.";
+			? T("Steam's server list isn't available here: use Garry's Mod's list.") : T("Garry's Mod's list isn't available here.");
 		else if (l.gen < 0) status = '';
 		else if (src.idx === 'shown') {
 			// Meowy's index first, then Steam's own answers update the rows.
-			status = "From Meowy's index (" + (src.age >= 0 ? src.age + ' s old' : 'fresh') + ') \u00b7 '
-				+ (l.stopped ? 'Steam stopped after ' + l.secs + ' s' : l.done ? 'checked with Steam in ' + l.secs + ' s' : 'checking with Steam\u2026 ' + l.secs + ' s');
+			status = T("From Meowy's index ({0})", src.age >= 0 ? T('{0} s old', src.age) : T('fresh')) + ' \u00b7 '
+				+ (l.stopped ? T('Steam stopped after {0} s', l.secs) : l.done ? T('checked with Steam in {0} s', l.secs) : T('checking with Steam\u2026 {0} s', l.secs));
 		}
-		else if (src.idx === 'waiting' && !l.servers.length) status = "Asking Meowy's index and Steam\u2026 " + l.secs + ' s';
-		else if (l.stopped) status = 'Stopped after ' + l.secs + ' s';
-		else if (l.done) status = 'Complete in ' + l.secs + ' s';
-		else status = (st.tab === 'internet' ? (l.stage === 2 ? 'Listing empty servers\u2026 ' : 'Listing servers with players\u2026 ') : 'Listing\u2026 ') + l.secs + ' s';
-		if (src.idx === 'failed' && st.tab === 'internet') status += " \u00b7 Meowy's index didn't answer: Steam's list alone";
+		else if (src.idx === 'waiting' && !l.servers.length) status = T("Asking Meowy's index and Steam\u2026 {0} s", l.secs);
+		else if (l.stopped) status = T('Stopped after {0} s', l.secs);
+		else if (l.done) status = T('Complete in {0} s', l.secs);
+		else status = T(st.tab === 'internet' ? (l.stage === 2 ? 'Listing empty servers\u2026 {0} s' : 'Listing servers with players\u2026 {0} s') : 'Listing\u2026 {0} s', l.secs);
+		if (src.idx === 'failed' && st.tab === 'internet') status += ' \u00b7 ' + T("Meowy's index didn't answer: Steam's list alone");
 		ui.status.textContent = status;
-		ui.status.title = src.idx === 'shown' && src.geo ? 'Ping estimates use IP Geolocation by DB-IP (db-ip.com)' : '';
+		ui.status.title = src.idx === 'shown' && src.geo ? T('Ping estimates use IP Geolocation by DB-IP (db-ip.com)') : '';
 		var listing = l.gen >= 0 && !l.done && l.ok;
-		ui.action.textContent = listing ? 'Stop' : 'Refresh';
+		ui.action.textContent = listing ? T('Stop') : T('Refresh');
 		ui.action.onclick = listing
 			? function () { l.stopped = l.done = true; post('browse_stop'); sideState(); }
 			: function () { post('browse', st.tab); };
@@ -686,10 +694,10 @@
 		var side = ui.side;
 		clear(side);
 		ui.sideFor = pageKey();
-		side.appendChild(node('div', 'mb-title', 'Find servers'));
+		side.appendChild(node('div', 'mb-title', T('Find servers')));
 		var tabs = node('div', 'mb-tabs');
 		for (var t = 0; t < TABS.length; t++) {
-			var a = node('div', 'mb-link' + (st.tab === TABS[t][0] ? ' on' : ''), TABS[t][1]);
+			var a = node('div', 'mb-link' + (st.tab === TABS[t][0] ? ' on' : ''), T(TABS[t][1]));
 			a.onclick = (function (tab) { return function () { switchTab(tab); }; })(TABS[t][0]);
 			tabs.appendChild(a);
 		}
@@ -697,77 +705,77 @@
 		ui.count = side.appendChild(node('div', 'mb-small'));
 		ui.status = side.appendChild(node('div', 'mb-small mb-status'));
 		var row = node('div');
-		ui.action = row.appendChild(button('Refresh', '', null));
+		ui.action = row.appendChild(button(T('Refresh'), '', null));
 		side.appendChild(row);
 		sideState();
 		var back = node('div');
 		back.style.marginTop = '8px';
 		if (st.tab === 'internet' && st.gm) {
-			var toGms = node('div', 'mb-link', '\u2039 All gamemodes');
+			var toGms = node('div', 'mb-link', T('\u2039 All gamemodes'));
 			toGms.onclick = function () { pickGamemode(null); };
 			back.appendChild(toGms);
 		}
-		var stock = node('div', 'mb-link', "Garry's Mod's list");
+		var stock = node('div', 'mb-link', T("Garry's Mod's list"));
 		stock.onclick = function () { window.MeowyBrowser.open(false); location.hash = '#/servers/'; };
 		back.appendChild(stock);
-		var home = node('div', 'mb-link', 'Back');
+		var home = node('div', 'mb-link', T('Back'));
 		home.onclick = function () { window.MeowyBrowser.open(false); };
 		back.appendChild(home);
 		side.appendChild(back);
 		if (st.tab === 'favorite') drawFind(side);
 		if (st.gm) { drawFilters(side); return; }
-		side.appendChild(node('div', 'mb-label', 'Sort gamemodes by'));
+		side.appendChild(node('div', 'mb-label', T('Sort gamemodes by')));
 		var sorts = [['players', 'Players'], ['servers', 'Servers'], ['name', 'Name']], box = node('div');
 		for (var i = 0; i < sorts.length; i++) {
-			box.appendChild(button(sorts[i][1], st.gmSort === sorts[i][0] ? 'on' : '', (function (by) {
+			box.appendChild(button(T(sorts[i][1]), st.gmSort === sorts[i][0] ? 'on' : '', (function (by) {
 				return function () { st.gmSort = by; savePrefsSoon(); drawSide(); drawGrid(); };
 			})(sorts[i][0])));
 		}
 		side.appendChild(box);
-		side.appendChild(node('div', 'mb-label', 'Categories'));
+		side.appendChild(node('div', 'mb-label', T('Categories')));
 		var cats = node('div');
 		for (var c = 0; c < CATS.length; c++) {
 			var mode = st.cats[CATS[c]];
-			var b = button(CAT_NAMES[CATS[c]], mode === 'only' ? 'on' : mode === 'hide' ? 'off' : '', (function (cat) {
+			var b = button(T(CAT_NAMES[CATS[c]]), mode === 'only' ? 'on' : mode === 'hide' ? 'off' : '', (function (cat) {
 				return function () { st.cats[cat] = cycle(st.cats[cat], 'only', 'hide'); savePrefsSoon(); drawSide(); drawGrid(); };
 			})(CATS[c]));
-			b.title = 'Click: only this, again: hide it, again: either';
+			b.title = T('Click: only this, again: hide it, again: either');
 			cats.appendChild(b);
 		}
 		side.appendChild(cats);
-		side.appendChild(node('div', 'mb-label', 'Find a gamemode'));
+		side.appendChild(node('div', 'mb-label', T('Find a gamemode')));
 		side.appendChild(ui.gmSearch);
 	}
 	function drawFilters(side) {
-		side.appendChild(node('div', 'mb-label', 'Filters'));
+		side.appendChild(node('div', 'mb-label', T('Filters')));
 		var box = node('div');
 		for (var i = 0; i < TOGGLES.length; i++) {
-			box.appendChild(button(TOGGLES[i][1], st.f[TOGGLES[i][0]] ? 'on' : '', (function (k) {
+			box.appendChild(button(T(TOGGLES[i][1]), st.f[TOGGLES[i][0]] ? 'on' : '', (function (k) {
 				return function () { st.f[k] = !st.f[k]; filtersChanged(true); };
 			})(TOGGLES[i][0])));
 		}
 		side.appendChild(box);
-		side.appendChild(node('div', 'mb-small', 'Players'));
+		side.appendChild(node('div', 'mb-small', T('Players')));
 		var ply = node('div');
 		ply.appendChild(ui.minP);
 		ply.appendChild(document.createTextNode('  to  '));
 		ply.appendChild(ui.maxP);
 		side.appendChild(ply);
-		side.appendChild(node('div', 'mb-small', 'Ping at most'));
+		side.appendChild(node('div', 'mb-small', T('Ping at most')));
 		side.appendChild(ui.maxPing);
 		// Regions: the flags this list's servers have, each preferred, avoided or either.
 		var g = current(), flags = g ? g.flagOrder.slice(0) : [];
 		for (var k in st.f.flags) if (st.f.flags[k] && flags.indexOf(k) < 0) flags.push(k);
 		if (flags.length) {
 			flags.sort();
-			side.appendChild(node('div', 'mb-label', 'Regions'));
+			side.appendChild(node('div', 'mb-label', T('Regions')));
 			var regions = node('div');
 			for (var r = 0; r < flags.length; r++) {
 				var mode = st.f.flags[flags[r]];
 				var chip = node('span', 'mb-flagchip' + (mode === 'prefer' ? ' on' : mode === 'avoid' ? ' off' : ''));
 				chip.appendChild(flagImg(flags[r]));
 				chip.appendChild(document.createTextNode(flags[r] === 'europeanunion' ? 'eu' : flags[r]));
-				chip.title = 'Click: only these, again: never these, again: either';
+				chip.title = T('Click: only these, again: never these, again: either');
 				chip.onclick = (function (fl) {
 					return function () { st.f.flags[fl] = cycle(st.f.flags[fl], 'prefer', 'avoid'); if (!st.f.flags[fl]) delete st.f.flags[fl]; filtersChanged(true); };
 				})(flags[r]);
@@ -776,7 +784,7 @@
 			side.appendChild(regions);
 		}
 		if (filtersOn()) {
-			var reset = node('div', 'mb-link', 'Clear filters');
+			var reset = node('div', 'mb-link', T('Clear filters'));
 			reset.style.marginTop = '8px';
 			reset.onclick = function () { st.f = freshFilters(); syncInputs(); filtersChanged(true); };
 			side.appendChild(reset);
@@ -787,9 +795,9 @@
 	// Favourites: a server by its address (with or without the port, as Garry's
 	// Mod's own find), answered by menu_page.lua's pings.
 	function drawFind(side) {
-		side.appendChild(node('div', 'mb-label', 'Add a server'));
+		side.appendChild(node('div', 'mb-label', T('Add a server')));
 		side.appendChild(ui.find);
-		var go = button('Find', '', function () { findServers(); });
+		var go = button(T('Find'), '', function () { findServers(); });
 		go.style.marginTop = '4px';
 		side.appendChild(go);
 		ui.foundBox = side.appendChild(node('div'));
@@ -810,17 +818,17 @@
 		clear(box);
 		if (!st.foundAsked) return;
 		if (!st.found.length) {
-			box.appendChild(node('div', 'mb-small', st.foundDone ? 'Nothing answered at ' + st.foundAsked + '.' : 'Asking ' + st.foundAsked + '\u2026'));
+			box.appendChild(node('div', 'mb-small', st.foundDone ? T('Nothing answered at {0}.', st.foundAsked) : T('Asking {0}\u2026', st.foundAsked)));
 			return;
 		}
 		for (var i = 0; i < st.found.length; i++) {
 			var s = st.found[i], el = node('div', 'mb-found');
 			el.appendChild(node('div', '', s.name));
-			el.appendChild(node('div', 'mb-small', s.address + ' \u00b7 ' + s.players + ' / ' + s.max + ' \u00b7 ' + s.ping + ' ms'));
-			el.appendChild(button(s.fav ? '\u2605 Favourite' : '\u2606 Add to favourites', s.fav ? 'on' : '', (function (sv) {
+			el.appendChild(node('div', 'mb-small', s.address + ' \u00b7 ' + s.players + ' / ' + s.max + ' \u00b7 ' + T('{0} ms', s.ping)));
+			el.appendChild(button(s.fav ? T('\u2605 Favourite') : T('\u2606 Add to favourites'), s.fav ? 'on' : '', (function (sv) {
 				return function () { sv.fav = !sv.fav; post('browse_fav', sv.i); drawFound(); post('browse', 'favorite'); };
 			})(s)));
-			el.appendChild(button('Join', '', (function (sv) { return function () { join(sv); }; })(s)));
+			el.appendChild(button(T('Join'), '', (function (sv) { return function () { join(sv); }; })(s)));
 			box.appendChild(el);
 		}
 	}
@@ -829,8 +837,8 @@
 		var main = ui.main;
 		clear(main);
 		var head = node('div', 'mb-head1');
-		head.appendChild(node('span', 'mb-title', 'Gamemodes'));
-		head.appendChild(node('span', 'mb-small', 'pick one to see its servers'));
+		head.appendChild(node('span', 'mb-title', T('Gamemodes')));
+		head.appendChild(node('span', 'mb-small', T('pick one to see its servers')));
 		main.appendChild(head);
 		ui.grid = main.appendChild(node('div', 'mb-grid'));
 		drawGrid();
@@ -847,7 +855,7 @@
 		}
 		sortGamemodes(list, st.gmSort);
 		if (list.length > 1 && !st.gmQuery && !anyCat) list.unshift(l.all);
-		if (!list.length) grid.appendChild(node('div', 'mb-empty', l.servers.length ? 'No gamemode matches.' : (l.ok ? 'Asking Steam for servers\u2026' : '')));
+		if (!list.length) grid.appendChild(node('div', 'mb-empty', l.servers.length ? T('No gamemode matches.') : (l.ok ? T('Asking Steam for servers\u2026') : '')));
 		// Two gamemodes by the same title (DarkRP and a fork of it, say): each says its folder name.
 		var titles = dict();
 		for (var t = 0; t < list.length; t++) titles[list[t].title] = (titles[list[t].title] || 0) + 1;
@@ -864,12 +872,12 @@
 		var el = node('div', 'mb-gm' + (g.players === 0 ? ' noplayers' : ''));
 		el.appendChild(gmIcon(g));
 		var name = node('div', 'mb-gmname', g.title);
-		if (g.cat) name.appendChild(node('span', 'mb-tag', CAT_NAMES[g.cat] || g.cat));
+		if (g.cat) name.appendChild(node('span', 'mb-tag', T(CAT_NAMES[g.cat] || g.cat)));
 		el.appendChild(name);
-		el.appendChild(node('div', 'mb-gmstats', plural(g.players, 'player', 'players') + ' on ' + plural(g.count, 'server', 'servers') + (sameTitle ? ' \u00b7 ' + g.key : '')));
+		el.appendChild(node('div', 'mb-gmstats', T('{0} on {1}', plural(g.players, 'player', 'players'), plural(g.count, 'server', 'servers')) + (sameTitle ? ' \u00b7 ' + g.key : '')));
 		var install = installButton(g, 'mb-install');
 		if (install) el.appendChild(install);
-		el.title = g.key === ALL ? 'Every server, of every gamemode' : g.title + ' (' + g.key + ')';
+		el.title = g.key === ALL ? T('Every server, of every gamemode') : g.title + ' (' + g.key + ')';
 		el.onclick = function () { pickGamemode(g.key); };
 		return el;
 	}
@@ -877,7 +885,7 @@
 	// A list of servers: the title (and Install), the search, the columns, and the
 	// picked server's details at the side.
 	function wide() { return st.gm === ALL; }
-	function pageTitle() { return st.gm === ALL ? (st.tab === 'internet' ? 'Every gamemode' : TAB_NAMES[st.tab]) : current().title; }
+	function pageTitle() { return st.gm === ALL ? (st.tab === 'internet' ? T('Every gamemode') : T(TAB_NAMES[st.tab])) : current().title; }
 	function drawServerPage() {
 		var g = current(), main = ui.main;
 		clear(main);
@@ -887,7 +895,7 @@
 		var install = g.key !== ALL ? installButton(g, 'mb-btn') : null;
 		if (install) head.appendChild(install);
 		if (g.key !== ALL && g.ws) {
-			var page = button('Workshop page', '', function () { post('browse_workshop', g.ws); });
+			var page = button(T('Workshop page'), '', function () { post('browse_workshop', g.ws); });
 			page.style.marginLeft = install ? '0' : '10px';
 			head.appendChild(page);
 		}
@@ -903,7 +911,7 @@
 		cols.push(['mb-c-map', 'map', 'Map'], ['mb-c-ply', 'players', 'Players'], ['mb-c-ping', 'ping', 'Ping'], ['mb-c-rank', 'rank', 'Ranking']);
 		if (st.tab === 'history' || st.sortKey === 'last') cols.push(['mb-lasthead', 'last', 'Last visit']);
 		for (var i = 0; i < cols.length; i++) {
-			var label = cols[i][2] + (st.sortKey === cols[i][1] ? (st.reverse ? ' \u25b4' : ' \u25be') : '');
+			var label = T(cols[i][2]) + (st.sortKey === cols[i][1] ? (st.reverse ? ' \u25b4' : ' \u25be') : '');
 			var h = node('span', cols[i][0], label);
 			h.onclick = (function (key) {
 				return function () {
@@ -937,8 +945,8 @@
 		if (!g || !head || !head.children || !st.gm) return;
 		var small = head.children[1];
 		updateView();
-		var shown = st.view.length !== g.count ? plural(st.view.length, 'server', 'servers') + ' shown of ' + g.count : plural(g.count, 'server', 'servers');
-		if (small) small.textContent = plural(g.players, 'player', 'players') + ' on ' + shown;
+		var shown = st.view.length !== g.count ? T('{0} shown of {1}', plural(st.view.length, 'server', 'servers'), g.count) : plural(g.count, 'server', 'servers');
+		if (small) small.textContent = T('{0} on {1}', plural(g.players, 'player', 'players'), shown);
 	}
 
 	// The servers that pass, sorted; worked out again only when something changed.
@@ -980,7 +988,7 @@
 		clear(ui.rows);
 		if (!st.view.length) {
 			var g = current();
-			ui.rows.appendChild(node('div', 'mb-empty', g && g.count ? 'No server matches the search or filters.' : (L().done ? 'No servers here.' : 'No servers yet.')));
+			ui.rows.appendChild(node('div', 'mb-empty', g && g.count ? T('No server matches the search or filters.') : (L().done ? T('No servers here.') : T('No servers yet.'))));
 			return;
 		}
 		for (var i = first; i < last; i++) ui.rows.appendChild(serverRow(st.view[i], i));
@@ -991,15 +999,15 @@
 		var el = node('div', cls);
 		var name = node('span', 'mb-c-name');
 		var fav = node('span', 'mb-fav' + (s.fav ? ' on' : ''), s.fav ? '\u2605' : '\u2606');
-		fav.title = s.fav ? 'Remove from favourites' : 'Add to favourites';
+		fav.title = s.fav ? T('Remove from favourites') : T('Add to favourites');
 		fav.onclick = function (e) { toggleFav(s); stop(e); };
 		name.appendChild(fav);
-		if (s.lastText) name.appendChild(node('span', 'mb-last', (st.tab === 'history' ? '' : 'last visit ') + s.lastText));
+		if (s.lastText) name.appendChild(node('span', 'mb-last', (st.tab === 'history' ? s.lastText : T('last visit {0}', s.lastText))));
 		if (s.flag) name.appendChild(flagImg(s.flag, 'mb-flag'));
 		if (s.pass) {
 			var lock = node('img', 'mb-lock');
 			lock.src = 'img/server-passworded.png';
-			lock.title = 'Needs a password';
+			lock.title = T('Needs a password');
 			name.appendChild(lock);
 		}
 		name.appendChild(document.createTextNode(s.name));
@@ -1010,11 +1018,11 @@
 		if (wide()) el.appendChild(node('span', 'mb-c-gm', s.gmName || s.gm));
 		// A map you don't have: an arrow and a tooltip as well as its colour.
 		var map = node('span', 'mb-c-map', (s.hasmap ? '' : '\u2193 ') + s.map);
-		if (!s.hasmap) map.title = "You don't have this map: it downloads when you join";
+		if (!s.hasmap) map.title = T("You don't have this map: it downloads when you join");
 		el.appendChild(map);
 		el.appendChild(node('span', 'mb-c-ply', s.players + ' / ' + s.max));
 		var ping = node('span', 'mb-c-ping' + (s.hint ? ' mb-hint' : ''), pingText(s));
-		if (s.hint) ping.title = HINT_TITLES[s.hint];
+		if (s.hint) ping.title = T(HINT_TITLES[s.hint]);
 		el.appendChild(ping);
 		var rk = node('span', 'mb-c-rank');
 		var bar = node('span', 'mb-bar');
@@ -1092,13 +1100,13 @@
 	// A server's settings (its A2S_RULES answer, sent by menu_page.lua): the few
 	// a player asks about in words, then all of them on request. Every name and
 	// value is the server's text and is only ever shown as text.
-	function onOff(v) { return v === '0' ? 'off' : 'on'; }
+	function onOff(v) { return v === '0' ? T('off') : T('on'); }
 	var NOTABLE = [
-		['sv_allowcslua', 'Own scripts', function (v) { return v === '0' ? 'not allowed' : 'allowed'; }],
+		['sv_allowcslua', 'Own scripts', function (v) { return v === '0' ? T('not allowed') : T('allowed'); }],
 		['sv_cheats', 'Cheats', onOff],
-		['sbox_noclip', 'Noclip', function (v) { return v === '0' ? 'off' : 'allowed'; }],
+		['sbox_noclip', 'Noclip', function (v) { return v === '0' ? T('off') : T('allowed'); }],
 		['sbox_godmode', 'God mode', onOff],
-		['sbox_playershurtplayers', 'PvP damage', function (v) { return v === '0' ? 'no' : 'yes'; }],
+		['sbox_playershurtplayers', 'PvP damage', function (v) { return v === '0' ? T('no') : T('yes'); }],
 		['sbox_maxprops', 'Prop limit', function (v) { return /^[0-9]{1,6}$/.test(v) ? v : null; }]
 	];
 	function drawRules(s) {
@@ -1107,16 +1115,16 @@
 		clear(box);
 		var list = st.rules[s.address];
 		if (!list || !list.length) return;
-		box.appendChild(node('div', 'mb-label', 'Server settings'));
+		box.appendChild(node('div', 'mb-label', T('Server settings')));
 		var by = dict();
 		for (var i = 0; i < list.length; i++) by[list[i][0]] = list[i][1];
 		for (var n = 0; n < NOTABLE.length; n++) {
 			var v = by[NOTABLE[n][0]];
 			var text = typeof v === 'string' ? NOTABLE[n][2](v) : null;
-			if (text) fact(box, NOTABLE[n][1], text);
+			if (text) fact(box, T(NOTABLE[n][1]), text);
 		}
-		var link = node('div', 'mb-link mb-rules', st.rulesOpen ? 'Hide the list' : 'All ' + list.length + ' settings it shows');
-		link.title = "The server's public settings (its convars marked to be shown), as it sent them";
+		var link = node('div', 'mb-link mb-rules', st.rulesOpen ? T('Hide the list') : T('All {0} settings it shows', list.length));
+		link.title = T("The server's public settings (its convars marked to be shown), as it sent them");
 		link.onclick = function () { st.rulesOpen = !st.rulesOpen; drawRules(s); };
 		box.appendChild(link);
 		if (!st.rulesOpen) return;
@@ -1139,20 +1147,20 @@
 		var max = 0, at = 0;
 		for (var i = 0; i < h.p.length; i++) if (h.p[i] >= max) { max = h.p[i]; at = i; }
 		if (max <= 0) return;
-		box.appendChild(node('div', 'mb-label', 'Players, last ' + h.p.length + ' hours'));
+		box.appendChild(node('div', 'mb-label', T('Players, last {0} hours', h.p.length)));
 		var chart = node('div', 'mb-hist');
 		for (var k = 0; k < h.p.length; k++) {
 			var bar = node('span', 'mb-hbar' + (h.p[k] > 0 ? '' : ' none'));
 			bar.style.height = Math.max(1, Math.round(h.p[k] / max * HIST_H)) + 'px';
 			var ago = h.p.length - 1 - k;
-			bar.title = plural(h.p[k], 'player', 'players') + ' at most, ' + (ago === 0 ? 'this hour' : ago === 1 ? 'an hour ago' : ago + ' hours ago');
+			bar.title = T('{0} at most, {1}', plural(h.p[k], 'player', 'players'), ago === 0 ? T('this hour') : ago === 1 ? T('an hour ago') : T('{0} hours ago', ago));
 			chart.appendChild(bar);
 		}
 		box.appendChild(chart);
 		var when = new Date((h.from + at * 3600) * 1000), hour = when.getHours();
 		var days = Math.floor((h.p.length - 1 - at) / 24);
-		box.appendChild(node('div', 'mb-small', 'Busiest: ' + plural(max, 'player', 'players') + ' around ' + (hour < 10 ? '0' : '') + hour + ':00'
-			+ (days === 0 ? '' : days === 1 ? ', a day ago' : ', ' + days + ' days ago')));
+		box.appendChild(node('div', 'mb-small', T('Busiest: {0} around {1}', plural(max, 'player', 'players'), (hour < 10 ? '0' : '') + hour + ':00')
+			+ (days === 0 ? '' : ', ' + (days === 1 ? T('a day ago') : T('{0} days ago', days)))));
 	}
 	function buildDetail() {
 		var d = ui.detail;
@@ -1163,7 +1171,7 @@
 		clear(d);
 		if (!s) return;
 		var x = node('span', 'mb-x', '\u00d7');
-		x.title = 'Close';
+		x.title = T('Close');
 		x.onclick = function () { select(null); };
 		d.appendChild(x);
 		d.appendChild(node('div', 'mb-dname', s.name));
@@ -1187,26 +1195,26 @@
 		ui.dActions = d.appendChild(node('div'));
 		var more = node('div');
 		ui.dFav = more.appendChild(button('', '', function () { toggleFav(s); }));
-		more.appendChild(button('Copy address', '', function () { post('browse_copy', s.i); }));
+		more.appendChild(button(T('Copy address'), '', function () { post('browse_copy', s.i); }));
 		if (hiddenApplies()) {
 			var hid = isHidden(s);
-			var hb = button(hid ? 'Unhide' : 'Hide this server', hid ? 'on' : '', function () { setHidden(s, !hid); });
-			hb.title = hid ? 'Back in the Internet list' : 'Never in the Internet list again (Favourites and History still show it); undo under Hidden servers';
+			var hb = button(hid ? T('Unhide') : T('Hide this server'), hid ? 'on' : '', function () { setHidden(s, !hid); });
+			hb.title = hid ? T('Back in the Internet list') : T('Never in the Internet list again (Favourites and History still show it); undo under Hidden servers');
 			more.appendChild(hb);
 		}
 		var g = L().gms[s.key];
-		if (g && g.ws) more.appendChild(button('Workshop page', '', function () { post('browse_workshop', g.ws); }));
+		if (g && g.ws) more.appendChild(button(T('Workshop page'), '', function () { post('browse_workshop', g.ws); }));
 		d.appendChild(more);
 		// What the pack keeps about this server on this PC, gone at a click (menu_page.lua's browse_forget).
-		var fg = node('div', 'mb-small mb-forget', 'Forget this server');
-		fg.title = "Removes what the pack keeps about this server on your PC: the files it learned to load early, its Workshop list, Continue if it was your last server. Steam's own History and Favourites aren't touched.";
+		var fg = node('div', 'mb-small mb-forget', T('Forget this server'));
+		fg.title = T("Removes what the pack keeps about this server on your PC: the files it learned to load early, its Workshop list, Continue if it was your last server. Steam's own History and Favourites aren't touched.");
 		fg.onclick = function () { post('browse_forget', s.i); };
 		d.appendChild(fg);
 		ui.dForgot = d.appendChild(node('div', 'mb-small'));
 		// A party's leader (party.lua): everyone comes along, after a countdown they can stay out of.
 		if (partyLeader()) {
-			var take = node('span', 'mb-join', 'Take the party here');
-			take.title = 'You join it, and your party follows after a 10-second countdown (each of them can stay)';
+			var take = node('span', 'mb-join', T('Take the party here'));
+			take.title = T('You join it, and your party follows after a 10-second countdown (each of them can stay)');
 			take.onclick = function () { post('party_go', s.i); };
 			d.appendChild(take);
 		}
@@ -1221,27 +1229,27 @@
 		clear(ui.dTags);
 		if (s.honest) ui.dTags.appendChild(honestTag(s));
 		if (s.verC) ui.dTags.appendChild(versionTag(s));
-		if (s.pass) ui.dTags.appendChild(node('span', 'mb-tag', 'password'));
-		if (s.listen) ui.dTags.appendChild(node('span', 'mb-tag', 'listen server'));
-		if (s.anon) ui.dTags.appendChild(node('span', 'mb-tag', 'anonymous'));
+		if (s.pass) ui.dTags.appendChild(node('span', 'mb-tag', T('password')));
+		if (s.listen) ui.dTags.appendChild(node('span', 'mb-tag', T('listen server')));
+		if (s.anon) ui.dTags.appendChild(node('span', 'mb-tag', T('anonymous')));
 		clear(ui.dFacts);
-		fact(ui.dFacts, 'Gamemode', (s.desc || s.gm) + (s.desc && s.desc.toLowerCase() !== s.key ? ' (' + s.key + ')' : ''));
-		fact(ui.dFacts, 'Map', s.map + (s.hasmap ? '' : "  (you don't have it: it downloads when you join)"));
-		fact(ui.dFacts, 'Players', s.players + ' / ' + s.max + (s.bots ? ' and ' + plural(s.bots, 'bot', 'bots') : '') + (s.honest.indexOf('FAKE') === 0 ? ' (the real count)' : ''));
-		fact(ui.dFacts, 'Ping', s.hint === 3 ? 'not measured yet' : pingText(s) + ' ms' + (s.hint === 1 ? ' (your last visit)' : s.hint === 2 ? ' (estimate)' : ''));
-		if (s.ver) fact(ui.dFacts, 'Version', formatVersion(s.ver) + (s.verC < 0 ? " (older than yours: you can't join)" : s.verC > 0 ? ' (newer than yours)' : ''));
-		if (s.flag) fact(ui.dFacts, 'Region', s.flag === 'europeanunion' ? 'EU' : s.flag.toUpperCase());
-		if (s.lastText) fact(ui.dFacts, 'Last visit', s.lastText);
-		if (friendsOn(s)) fact(ui.dFacts, 'Friends', friendsOn(s).join(', '));
+		fact(ui.dFacts, T('Gamemode'), (s.desc || s.gm) + (s.desc && s.desc.toLowerCase() !== s.key ? ' (' + s.key + ')' : ''));
+		fact(ui.dFacts, T('Map'), s.map + (s.hasmap ? '' : '  ' + T("(you don't have it: it downloads when you join)")));
+		fact(ui.dFacts, T('Players'), s.players + ' / ' + s.max + (s.bots ? ' ' + T('and {0}', plural(s.bots, 'bot', 'bots')) : '') + (s.honest.indexOf('FAKE') === 0 ? ' ' + T('(the real count)') : ''));
+		fact(ui.dFacts, T('Ping'), s.hint === 3 ? T('not measured yet') : T('{0} ms', pingText(s)) + (s.hint === 1 ? ' ' + T('(your last visit)') : s.hint === 2 ? ' ' + T('(estimate)') : ''));
+		if (s.ver) fact(ui.dFacts, T('Version'), formatVersion(s.ver) + (s.verC < 0 ? ' ' + T("(older than yours: you can't join)") : s.verC > 0 ? ' ' + T('(newer than yours)') : ''));
+		if (s.flag) fact(ui.dFacts, T('Region'), s.flag === 'europeanunion' ? 'EU' : s.flag.toUpperCase());
+		if (s.lastText) fact(ui.dFacts, T('Last visit'), s.lastText);
+		if (friendsOn(s)) fact(ui.dFacts, T('Friends'), friendsOn(s).join(', '));
 		// Its Workshop content, when the server says what it uses or you've joined it before (home.lua).
-		if (st.prep && st.prep.i === s.i && st.prep.ws) fact(ui.dFacts, 'Workshop', st.prep.ws);
+		if (st.prep && st.prep.i === s.i && st.prep.ws) fact(ui.dFacts, T('Workshop'), st.prep.ws);
 		// Why the server carries its mark: what it means, who says so and what
 		// they saw, with the page that says how servers are checked.
 		if (s.honest && s.why) {
 			var why = node('div', 'mb-small mb-why', s.why);
 			ui.dFacts.appendChild(why);
-			var how = button('How servers are checked', '', function () { post('browse_why', ''); });
-			how.title = "Opens Meowy Network's page: what is checked, what counts as fake, and the opt-out for server owners";
+			var how = button(T('How servers are checked'), '', function () { post('browse_why', ''); });
+			how.title = T("Opens Meowy Network's page: what is checked, what counts as fake, and the opt-out for server owners");
 			ui.dFacts.appendChild(how);
 		}
 		clear(ui.dActions);
@@ -1250,18 +1258,18 @@
 		// server is waited for ({ a: address, n: name }), if any.
 		var q = window.MeowyQueue;
 		var full = s.players >= s.max, waiting = !!(q && q.a === s.address);
-		var jb = node('span', 'mb-join' + (full ? ' full' : ''), full ? 'Join anyway' : 'Join');
-		jb.title = full ? 'It is full: the game will say so unless a slot opens' : '';
+		var jb = node('span', 'mb-join' + (full ? ' full' : ''), full ? T('Join anyway') : T('Join'));
+		jb.title = full ? T('It is full: the game will say so unless a slot opens') : '';
 		jb.onclick = function () { join(s); };
 		ui.dActions.appendChild(jb);
 		if (full || waiting) {
-			var w = button(waiting ? 'Waiting for a slot\u2026 (cancel)' : 'Join when a slot opens', waiting ? 'on' : '', function () {
+			var w = button(waiting ? T('Waiting for a slot\u2026 (cancel)') : T('Join when a slot opens'), waiting ? 'on' : '', function () {
 				if (waiting) { post('wait_cancel', ''); return; }
 				var pw = st.passwords[s.i] || '';
 				if (s.pass && pw) post('browse_pass', s.i + ':' + pw);
 				post('browse_wait', s.i);
 			});
-			w.title = waiting ? '' : 'Keeps asking the server and joins the moment there is room, also after you close Find servers';
+			w.title = waiting ? '' : T('Keeps asking the server and joins the moment there is room, also after you close Find servers');
 			ui.dActions.appendChild(w);
 		}
 		// Its Workshop content, prepared before the join (docs/CONTENT_PLATFORM.md):
@@ -1269,36 +1277,36 @@
 		var prep = st.prep && st.prep.i === s.i && st.prep.text ? st.prep : null;
 		if (prep && prep.ask) {
 			var gr = button(prep.text, '', function () { post('browse_prepare', s.i); });
-			gr.title = "Download this server's Workshop content now, so joining it is quick";
+			gr.title = T("Download this server's Workshop content now, so joining it is quick");
 			ui.dActions.appendChild(gr);
 		} else if (prep) {
 			ui.dActions.appendChild(node('div', 'mb-small', prep.text));
 		}
-		ui.dFav.textContent = s.fav ? '\u2605 Favourite' : '\u2606 Add to favourites';
+		ui.dFav.textContent = s.fav ? T('\u2605 Favourite') : T('\u2606 Add to favourites');
 		ui.dFav.className = 'mb-btn' + (s.fav ? ' on' : '');
 		if (ui.dForgot) ui.dForgot.textContent = st.forgot && st.forgot.i === s.i ? st.forgot.text : '';
 		drawHistory(s);
 		drawRules(s);
 		var box = ui.dPlayers;
 		clear(box);
-		box.appendChild(node('div', 'mb-label', 'Players'));
+		box.appendChild(node('div', 'mb-label', T('Players')));
 		if (st.playersFor !== s.address) {
-			box.appendChild(node('div', 'mb-small', 'Asking the server\u2026'));
+			box.appendChild(node('div', 'mb-small', T('Asking the server\u2026')));
 			return;
 		}
 		var list = st.players || [];
 		if (!list.length) {
-			box.appendChild(node('div', 'mb-small', s.players > 0 ? "The server didn't send its player list." : 'Nobody is playing.'));
+			box.appendChild(node('div', 'mb-small', s.players > 0 ? T("The server didn't send its player list.") : T('Nobody is playing.')));
 			return;
 		}
 		var head = node('div', 'mb-prow head');
 		head.appendChild(node('span', 'mb-pn', plural(list.length, 'player', 'players')));
-		head.appendChild(node('span', 'mb-ps', 'Score'));
-		head.appendChild(node('span', 'mb-pt', 'Time'));
+		head.appendChild(node('span', 'mb-ps', T('Score')));
+		head.appendChild(node('span', 'mb-pt', T('Time')));
 		box.appendChild(head);
 		for (var i = 0; i < list.length; i++) {
 			var row = node('div', 'mb-prow');
-			row.appendChild(node('span', 'mb-pn', list[i].name || '(no name)'));
+			row.appendChild(node('span', 'mb-pn', list[i].name || T('(no name)')));
 			row.appendChild(node('span', 'mb-ps', String(list[i].score)));
 			row.appendChild(node('span', 'mb-pt', duration(list[i].time)));
 			box.appendChild(row);
@@ -1306,10 +1314,10 @@
 	}
 	function duration(sec) {
 		sec = Math.max(0, Math.floor(sec));
-		if (sec < 60) return sec + ' s';
-		if (sec < 3600) return Math.floor(sec / 60) + ' min';
+		if (sec < 60) return T('{0} s', sec);
+		if (sec < 3600) return T('{0} min', Math.floor(sec / 60));
 		var m = Math.floor(sec / 60) % 60;
-		return Math.floor(sec / 3600) + ' h ' + (m < 10 ? '0' : '') + m;
+		return T('{0} h {1}', Math.floor(sec / 3600), (m < 10 ? '0' : '') + m);
 	}
 	function toPlayers(players) {
 		var out = [];
@@ -1514,7 +1522,7 @@
 		ui.gmSearch = node('input', 'mb-input mb-gmsearch');
 		ui.gmSearch.type = 'text';
 		ui.gmSearch.maxLength = 64;
-		ui.gmSearch.placeholder = 'Name of a gamemode';
+		ui.gmSearch.placeholder = T('Name of a gamemode');
 		ui.gmSearch.value = st.gmQuery;
 		ui.gmSearch.oninput = function () { st.gmQuery = ui.gmSearch.value; st.gmSel = -1; drawGrid(); };
 		ui.gmSearch.onkeydown = function (e) {
@@ -1533,7 +1541,7 @@
 		ui.search = node('input', 'mb-input mb-search');
 		ui.search.type = 'text';
 		ui.search.maxLength = 64;
-		ui.search.placeholder = 'Search names, maps or an address';
+		ui.search.placeholder = T('Search names, maps or an address');
 		ui.search.value = st.q;
 		ui.search.oninput = function () { st.q = ui.search.value; st.viewFor = null; drawRows(true); drawServerPageHead(); };
 		ui.search.onkeydown = function (e) {
@@ -1550,15 +1558,15 @@
 		};
 
 		ui.minP = numberInput('0', 1000, function (v) { st.f.minPlayers = v; });
-		ui.maxP = numberInput('any', 1000, function (v) { st.f.maxPlayers = v; });
-		ui.maxPing = numberInput('any', 5000, function (v) { st.f.maxPing = v; });
+		ui.maxP = numberInput(T('any'), 1000, function (v) { st.f.maxPlayers = v; });
+		ui.maxPing = numberInput(T('any'), 5000, function (v) { st.f.maxPing = v; });
 		ui.maxPing.style.width = '100px';
 		syncInputs();
 
 		ui.presetName = node('input', 'mb-input');
 		ui.presetName.type = 'text';
 		ui.presetName.maxLength = PRESET_NAME;
-		ui.presetName.placeholder = 'A name, like Evening RP';
+		ui.presetName.placeholder = T('A name, like Evening RP');
 		ui.presetName.onkeydown = function (e) {
 			if (e.keyCode === 13) { addPreset(); e.preventDefault(); }
 			else if (e.keyCode === 27) { st.presetAsk = false; drawSide(); e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
@@ -1567,14 +1575,14 @@
 		ui.pass = node('input', 'mb-input mb-pass');
 		ui.pass.type = 'password';
 		ui.pass.maxLength = 64;
-		ui.pass.placeholder = 'Password';
+		ui.pass.placeholder = T('Password');
 		ui.pass.oninput = function () { if (ui.pass.passFor !== undefined) st.passwords[ui.pass.passFor] = ui.pass.value; };
 		ui.pass.onkeydown = function (e) { if (e.keyCode === 13) { join(selectedServer()); e.preventDefault(); } };
 
 		ui.find = node('input', 'mb-input mb-find');
 		ui.find.type = 'text';
 		ui.find.maxLength = 64;
-		ui.find.placeholder = '1.2.3.4 or 1.2.3.4:27015';
+		ui.find.placeholder = T('1.2.3.4 or 1.2.3.4:27015');
 		ui.find.onkeydown = function (e) { if (e.keyCode === 13) { findServers(); e.preventDefault(); } };
 		st.built = true;
 		return root;
@@ -1624,7 +1632,7 @@
 			if (gone && typeof gone.length === 'number') {
 				for (var k = 0; k < gone.length && parts.length < 8; k++) if (typeof gone[k] === 'string' && gone[k]) parts.push(gone[k].substr(0, 120));
 			}
-			st.forgot = { i: i, text: parts.length ? 'Forgotten: ' + parts.join('; ') + '.' : 'The pack kept nothing about this server.' };
+			st.forgot = { i: i, text: parts.length ? T('Forgotten: {0}.', parts.join('; ')) : T('The pack kept nothing about this server.') };
 			if (st.prep && st.prep.i === i) st.prep = null;   // its content line was about what's now forgotten
 			if (st.open && st.sel === i) updateDetail();
 		},
@@ -1789,6 +1797,18 @@
 			scheduleIndexRefresh();
 		},
 		focusSearch: function () { var f = st.gm ? ui.search : ui.gmSearch; if (f && f.focus) f.focus(); },
+		// The language changed (shell.js's MeowyStrings): the boxes' hints and everything drawn, again.
+		relang: function () {
+			if (!st.built) return;
+			ui.gmSearch.placeholder = T('Name of a gamemode');
+			ui.search.placeholder = T('Search names, maps or an address');
+			ui.pass.placeholder = T('Password');
+			ui.presetName.placeholder = T('A name, like Evening RP');
+			ui.maxP.placeholder = ui.maxPing.placeholder = T('any');
+			ui.sideFor = null;
+			ui.mainFor = null;
+			if (st.open) render();
+		},
 		// A key pressed with no box focused (shell.js): arrows, Page Up/Down, Home/End, Enter, Esc.
 		key: browserKey,
 		onToggle: null
