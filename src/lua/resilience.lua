@@ -687,7 +687,7 @@ local function openSettings(startTab)
 		intro.meowyBinds = "intro"
 		blocks[#blocks + 1] = intro
 		local rows = {}
-		for _, b in ipairs(binds) do rows[#rows + 1] = Logic.bindRow(b) end
+		for _, b in ipairs(binds) do rows[#rows + 1] = Logic.bindRow(b, T) end
 		if #rows > 0 then
 			local details = UI.Details(nil, rows)
 			details.gapBefore = S(14)
@@ -867,7 +867,7 @@ local function openSettings(startTab)
 		-- Binds that say it: the key, the command, or what it does in words.
 		local rows = {}
 		for _, b in ipairs(allBinds() or {}) do
-			if Logic.settingMatches(b.key .. " " .. b.command .. " " .. (b.what or ""), query) then rows[#rows + 1] = Logic.bindRow(b) end
+			if Logic.settingMatches(b.key .. " " .. b.command .. " " .. (b.what or ""), query) then rows[#rows + 1] = Logic.bindRow(b, T) end
 		end
 		if #rows > 0 then
 			local l = UI.Label(nil, "Binds")

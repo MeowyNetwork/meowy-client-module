@@ -289,6 +289,15 @@ do
 		"K=+VoiceRecord/Voice chat (hold) | W=+forward/Move forward | #40=say hi | MOUSE1=+attack/Primary fire")
 	check("binds: a row with words", table.concat(M.bindRow(list[1]), ": "), "K: Voice chat (hold)  (+VoiceRecord)")
 	check("binds: a row without", table.concat(M.bindRow(list[3]), ": "), "#40: say hi")
+	-- In a language: what a command does is looked up, a weapon slot is a template, the command stays.
+	local words = { ["Voice chat (hold)"] = "Sprechen (halten)", ["Weapon slot {0}"] = "Waffenplatz {0}" }
+	local function T(text, ...) return M.fill(words[text] or text, ...) end
+	check("binds: the words in the language", table.concat(M.bindRow(list[1], T), ": "), "K: Sprechen (halten)  (+VoiceRecord)")
+	check("binds: a weapon slot", M.bindRow({ key = "3", command = "slot3", what = "Weapon slot 3", slot = "3" }, T)[2], "Waffenplatz 3  (slot3)")
+	check("binds: a command with no words is left alone", table.concat(M.bindRow(list[3], T), ": "), "#40: say hi")
+	check("fill: places in order, a missing one stays", M.fill("{1}, {0} and {2}", "a", "b"), "b, a and {2}")
+	check("fill: what is filled in is not read for places", M.fill("{0} {1}", "{1}", "x"), "{1} x")
+	check("ago: through a lookup", M.ago(7200, function(text, n) return (text == "{0} h ago" and "vor {0} Std." or text):gsub("{0}", tostring(n)) end), "vor 2 Std.")
 	check("binds: only the codes asked for", #M.binds(function(c) return bound[c] end, function(c) return names[c] end, 20), 1)
 	check("binds: no functions, no list", #M.binds(nil, nil, 113), 0)
 	check("binds: weapon slots in words", M.binds(function(c) return c == 2 and "slot1" or nil end, function() return "1" end, 5)[1].what, "Weapon slot 1")

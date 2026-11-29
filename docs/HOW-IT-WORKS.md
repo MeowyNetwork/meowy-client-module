@@ -193,9 +193,10 @@ is made. Texts Meowy settings builds from parts are templates through
 said, the Binds intro, the search's "nothing matches"). The settings search reads the texts as shown,
 so it works in the language on screen. The PC doctor's findings, storage rows and clean-up lines go
 through `M.T` in `doctor_logic.lua` (put there by `doctor.lua`); its report, which is copied into a
-support message, stays English whatever the language. Not through the table yet: the settings guard's
-own section (`settings_guard.lua`), what a bind does in words, the console, and what the console
-commands print. Tests run the menu with a
+support message, stays English whatever the language. The settings guard's prompts and its
+section (`settings_guard.lua`) and what a bind does in words (`bindRow(b, T)`) use it as well, which
+covers every window the pack draws. Not through the table: the Meowy console, and what the console
+commands print (kept English: they're pasted into support messages). Tests run the menu with a
 made-up table (`world({ strings = ... })` in `tests/resilience_menu_test.lua`).
 
 **Console text size.** Under Console on General: Small, Normal, Large or Larger (`meowy_console_text`
