@@ -27,6 +27,8 @@ M.KEEP_HITCHES = 20
 M.KEEP_FILES = 6        -- files kept per hitch
 M.SLOW_OPEN_MS = 1      -- an open at least this long is named; quicker ones are only counted
 M.KEEP_SESSIONS = 10
+M.KEEP_SITES = 5        -- code sites kept per hitch (the sampler's)
+M.DUMP_BYTES = 15000    -- hitches.txt: the newest hitches that fit
 M.MIN_SECONDS = 30      -- a session shorter than this isn't kept
 
 -- A file's path as it's shown: what follows the game's own folder
@@ -54,10 +56,37 @@ function M.isHitch(ms, avg)
 	return ms >= M.HITCH_REL_MS and avg ~= nil and ms >= avg * M.HITCH_REL
 end
 
+-- What the sampler saw in a frame (meowy.HitchLast(): hitch_sampler.h), kept
+-- small and with nothing but text and counts: { samples, kinds = { { name,
+-- share }, ... }, sites = { { where, share }, ... } }. nil when it saw nothing.
+function M.work(report)
+	if type(report) ~= "table" then return nil end
+	local samples = math.floor(tonumber(report.samples) or 0)
+	if samples <= 0 then return nil end
+	local out = { samples = samples, kinds = {}, sites = {} }
+	for _, k in ipairs(type(report.kinds) == "table" and report.kinds or {}) do
+		local n = tonumber(type(k) == "table" and k.samples or nil) or 0
+		if n > 0 and type(k.name) == "string" and #out.kinds < 6 then
+			out.kinds[#out.kinds + 1] = { name = string.sub(string.gsub(k.name, "[^%w %._%-]", ""), 1, 40), share = math.min(1, n / samples) }
+		end
+	end
+	for _, site in ipairs(type(report.sites) == "table" and report.sites or {}) do
+		local n = tonumber(type(site) == "table" and site.samples or nil) or 0
+		if n > 0 and type(site.module) == "string" and #out.sites < M.KEEP_SITES then
+			local where = string.gsub(site.module, "[^%w%._%-]", "") .. string.format("+0x%x", math.max(0, math.floor(tonumber(site.rva) or 0)))
+			local label = type(site.label) == "string" and string.gsub(site.label, "[^%w%._%+@%?%$]", "") or ""
+			if label ~= "" then where = where .. " " .. string.sub(label, 1, 60) end
+			out.sites[#out.sites + 1] = { where = where, share = math.min(1, n / samples) }
+		end
+	end
+	return out
+end
+
 -- One frame. ms: its time. at: seconds into the session. files: nil, or a
 -- function giving the files opened during it ({ { name, ms }, ... }), asked
--- only for a hitch. Returns whether it was one.
-function M.add(s, ms, at, files)
+-- only for a hitch. work: nil, or a function giving the sampler's report for
+-- it, asked only for a hitch too. Returns whether it was one.
+function M.add(s, ms, at, files, work)
 	if type(ms) ~= "number" or ms ~= ms or ms <= 0 then return false end
 	s.frames = s.frames + 1
 	s.ms = s.ms + ms
@@ -87,6 +116,7 @@ function M.add(s, ms, at, files)
 				end
 			end
 		end
+		if work then h.work = M.work(work()) end
 		s.hitches[#s.hitches + 1] = h
 		if #s.hitches > M.KEEP_HITCHES then table.remove(s.hitches, 1) end
 	else
@@ -154,8 +184,18 @@ function M.line(sum)
 end
 
 -- One line of a hitch: when, how long, and what was opened.
+-- What a hitch's time went on, as the sampler saw it: "lua 62%, materials 30%".
+function M.workLine(w)
+	if type(w) ~= "table" or #w.kinds == 0 then return nil end
+	local parts = {}
+	for i, k in ipairs(w.kinds) do parts[i] = string.format("%s %d%%", k.name, math.floor(k.share * 100 + 0.5)) end
+	return table.concat(parts, ", ")
+end
+
 function M.hitchLine(h)
 	local text = string.format("%d:%02d  %d ms", math.floor(h.at / 60), math.floor(h.at % 60), math.floor(h.ms + 0.5))
+	local doing = M.workLine(h.work)
+	if doing then text = text .. "  [" .. doing .. "]" end
 	if h.opened == nil then return text end
 	if h.opened == 0 then return text .. "  no file opened" end
 	text = text .. string.format("  %d file%s opened, %.0f ms in all", h.opened, h.opened == 1 and "" or "s", h.openMs or 0)
@@ -163,6 +203,36 @@ function M.hitchLine(h)
 	local parts = {}
 	for i, f in ipairs(h.files) do parts[i] = string.format("%s (%.0f ms)", f.name, f.ms) end
 	return text .. ": " .. table.concat(parts, ", ")
+end
+
+-- hitches.txt: a session's sampled hitches as text, for reading after play.
+-- A head line, then per hitch its line and the code sites seen most. `before`:
+-- the file as it was; the newest sessions that fit DUMP_BYTES are kept.
+function M.dump(s, at, server, pack, before)
+	local lines = {}
+	for _, h in ipairs(s.hitches or {}) do
+		if h.work then
+			lines[#lines + 1] = "  " .. M.hitchLine(h) .. string.format("  (%d samples)", h.work.samples)
+			for _, site in ipairs(h.work.sites) do
+				lines[#lines + 1] = string.format("      %3d%%  %s", math.floor(site.share * 100 + 0.5), site.where)
+			end
+		end
+	end
+	before = type(before) == "string" and before or ""
+	if #lines == 0 then return before end
+	local head = string.format("session at=%d server=%s pack=%s hitches=%d", math.floor(tonumber(at) or 0),
+		(string.gsub(tostring(server or ""), "[^%w%.:]", "")), (string.gsub(tostring(pack or ""), "[^%w%.%-]", "")), s.hitchCount or #lines)
+	local text = head .. "\n" .. table.concat(lines, "\n") .. "\n" .. before
+	if #text > M.DUMP_BYTES then
+		-- Whole sessions only: cut at the last head line that still fits.
+		local cut = M.DUMP_BYTES
+		local keep = 0
+		for pos in string.gmatch(text, "()session at=") do
+			if pos > 1 and pos <= cut then keep = pos end
+		end
+		text = keep > 1 and string.sub(text, 1, keep - 1) or string.sub(text, 1, cut)
+	end
+	return text
 end
 
 -- --- The sessions kept (frames.txt) -----------------------------------------------

@@ -164,6 +164,23 @@ reflections, reflections on surfaces, colour correction and, for Performance onl
 pack's own multicore setting, the frame limit and the resolution are never touched. The game may
 pause for a few seconds while it reloads its materials.
 
+**What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
+300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
+each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the
+pack watches the frame under way. When it is older than 16 ms, every 2 ms it pauses the game's main
+thread, copies the top of its stack, and lets it go on; nothing else happens while it is paused. The
+copy is then read for return addresses (every word that points just after a call in a loaded DLL),
+which needs no debug information and works on both 32-bit and 64-bit. For each hitch the recorder then
+has what share of it was Lua, files, models, materials, the graphics driver, sound, the interface, a
+DLL it doesn't know (named), or waiting on another thread, and the code sites seen most, as DLL and
+offset. `meowy_frames_status` prints them, and `hitches.txt` in the pack's folder keeps the newest
+sessions. Frames on time are never sampled, so it costs nothing until a frame runs long. It is off by
+default because pausing a thread from outside is what debuggers do, and anti-cheat software may object
+to it; it changes nothing in the game. On one PC, in singleplayer: a Lua stall read as 98% Lua; 160
+materials loaded in one frame read as 52% file reading and 27% materials, though the files' opens took
+3 ms; 18 models loaded in one frame read as the main thread waiting. `meowy_frames_unfocused 1` makes
+the recorder count frames while the game is in the background, for measuring by script.
+
 **What other servers may do (after 1.10.0).** A server that isn't Meowy Network's can ask the pack
 for three things: showing what you do there in your Discord status, Windows notifications while the
 game is in the background, and markers in your Steam recordings. Asking allows nothing. When a server

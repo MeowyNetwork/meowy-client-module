@@ -104,6 +104,7 @@
 #include "fs_cache.h"
 #include "file_util.h"
 #include "hardware.h"
+#include "hitch_sampler.h"
 #include "connect_watch.h"
 #include "loading_screen.h"
 #include "server_gate.h"
@@ -831,6 +832,76 @@ namespace
 	int FastFileChecksState(lua_State* L)
 	{
 		L->luabase->PushString(fs_cache::Describe().c_str());
+		return 1;
+	}
+
+	// Menu only, for the frame recorder (frames.lua; hitch_sampler.h): what a
+	// long frame was doing. meowy.HitchSampler(on) -> running: started from the
+	// game's main thread (this one), which it then watches; meowy.HitchBeat()
+	// once a frame; meowy.HitchLast() -> { samples, missed, kinds = { { name,
+	// samples }, ... }, sites = { { module, rva, label, samples }, ... } } for
+	// the frame that ended at the last beat, or nil when it wasn't sampled.
+	int HitchSampler(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		if (LUA->IsType(1, Type::Bool) && LUA->GetBool(1))
+			hitch_sampler::Start();
+		else
+			hitch_sampler::Stop();
+		LUA->PushBool(hitch_sampler::Running());
+		return 1;
+	}
+
+	int HitchBeat(lua_State*)
+	{
+		hitch_sampler::Beat();
+		return 0;
+	}
+
+	int HitchLast(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const hitch_sampler::Report r = hitch_sampler::Last();
+		if (r.samples == 0 && r.missed == 0)
+		{
+			LUA->PushNil();
+			return 1;
+		}
+		LUA->CreateTable();
+		LUA->PushNumber(r.samples);
+		LUA->SetField(-2, "samples");
+		LUA->PushNumber(r.missed);
+		LUA->SetField(-2, "missed");
+		LUA->CreateTable();
+		double i = 0;
+		for (const hitch_sampler::Kind& k : r.kinds)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(k.name.c_str());
+			LUA->SetField(-2, "name");
+			LUA->PushNumber(k.samples);
+			LUA->SetField(-2, "samples");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "kinds");
+		LUA->CreateTable();
+		i = 0;
+		for (const hitch_sampler::Site& s : r.sites)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(s.module.c_str());
+			LUA->SetField(-2, "module");
+			LUA->PushNumber(static_cast<double>(s.rva));
+			LUA->SetField(-2, "rva");
+			LUA->PushString(s.label.c_str());
+			LUA->SetField(-2, "label");
+			LUA->PushNumber(s.samples);
+			LUA->SetField(-2, "samples");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "sites");
 		return 1;
 	}
 
@@ -2433,6 +2504,7 @@ namespace
 			{ "hook_guard", L"hook_guard.txt" },
 			{ "frames", L"frames.txt" },
 			{ "crash_seen", L"crash_seen.txt" },
+			{ "hitches", L"hitches.txt" },
 		};
 		for (const auto& f : kFiles)
 			if (kind && std::strcmp(kind, f.kind) == 0)
@@ -5178,6 +5250,9 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FastFileChecks", Guarded<FastFileChecks>);
 	SetFunction(LUA, "FastFileChecksActive", Guarded<FastFileChecksActive>);
 	SetFunction(LUA, "FastFileChecksState", Guarded<FastFileChecksState>);
+	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
+	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);
+	SetFunction(LUA, "HitchLast", Guarded<HitchLast>);
 	SetFunction(LUA, "FileOpenWatch", Guarded<FileOpenWatch>);
 	SetFunction(LUA, "FileOpenCount", Guarded<FileOpenCount>);
 	SetFunction(LUA, "FileOpenRecent", Guarded<FileOpenRecent>);

@@ -796,6 +796,11 @@ local function openSettings(startTab)
 		settingToggle(blocks, "meowy_frame_recorder", "Measure how smoothly the game runs",
 			"Counts frame times while you play: the average, the 1% low, and each hitch with the files the game opened "
 			.. "during it. Kept on this PC only; meowy_frames_status in the console shows it.", S(10))
+		settingToggle(blocks, "meowy_hitch_sampler", "Find out what each hitch was doing",
+			"When a frame runs long, the pack pauses the game's main thread for an instant, reads where it was, and lets it "
+			.. "go on: models, materials, scripts, files or the graphics driver. It changes nothing in the game and costs "
+			.. "nothing while frames are on time. Off by default: pausing a thread from outside is something anti-cheat "
+			.. "software may dislike, so leave it off on servers that use one. Kept on this PC only (hitches.txt).")
 		settingToggle(blocks, "meowy_idle_savings", "Save memory and CPU in the background",
 			"Unloads the loading screen's browser while you play, and slows the main menu down while the game is in "
 			.. "the background.")
