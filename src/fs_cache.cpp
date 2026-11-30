@@ -166,6 +166,8 @@ namespace
 		bool link = false;                 // a reparse point: its own write time doesn't follow its target's names
 		bool unknown = false;              // couldn't be read: "can't tell", for this join only
 		bool excluded = false;             // something else writes to it: never listed
+		bool watched = false;              // in the download folder, listed under its change watch (see WatchCheck)
+		uint64_t watchGen = 0;             // the watch's count when it was listed: good only while that hasn't moved
 		FILETIME written = {};             // the folder's last-write time, read after the listing
 		std::vector<uint64_t> names;       // Fnv of each lowercase ASCII name, sorted
 		std::atomic<unsigned> join{ 0 };   // the join it was last listed or checked in
@@ -187,6 +189,7 @@ namespace
 	std::atomic<uint64_t> g_epoch{ 0 };   // counts up at every drop: a listing made meanwhile isn't kept
 	std::atomic<long long> g_opens{ 0 }, g_absent{ 0 }, g_listed{ 0 }, g_reused{ 0 }, g_passed{ 0 }, g_inferred{ 0 };
 	std::atomic<long long> g_faults{ 0 };
+	std::atomic<long long> g_watchedAnswers{ 0 }, g_watchChanges{ 0 };
 	std::atomic<void (*)(TestPoint)> g_testHook{ nullptr };
 
 	// The frame recorder's watch: the watched thread's id (0: off), and its
@@ -433,7 +436,7 @@ namespace
 	// Keeps a new listing for this join unless a write dropped anything since
 	// `epoch` was read (then null: it may have missed what the write made).
 	// Another thread's listing for this join, kept meanwhile, wins.
-	std::shared_ptr<Listing> Keep(std::shared_ptr<Listing> fresh, uint64_t hash, uint64_t epoch, unsigned join)
+	std::shared_ptr<Listing> Keep(std::shared_ptr<Listing> fresh, uint64_t hash, uint64_t epoch, unsigned join, bool replace = false)
 	{
 		AtTestPoint(TestPoint::BeforeInsert);
 		std::shared_ptr<Listing> kept, displaced;   // displaced is freed after the lock
@@ -441,7 +444,7 @@ namespace
 		if (g_epoch.load(std::memory_order_acquire) == epoch)
 		{
 			std::shared_ptr<Listing>* slot = FindLocked(hash, fresh->dir.data(), fresh->dir.size());
-			if (slot && (*slot)->join.load() == join)
+			if (slot && (*slot)->join.load() == join && !replace)
 			{
 				kept = *slot;
 			}
@@ -532,6 +535,130 @@ namespace
 		}
 	}
 
+	// --- The download folder's change watch ------------------------------------
+	// garrysmod\download is excluded because the game's downloads write to it
+	// without passing the hooks. While a server is played (g_play) it is answered
+	// for all the same, under a change watch on the whole tree: Windows signals
+	// the watch when any name in it is added, removed or renamed, and the watch is
+	// asked (one call that doesn't wait) before every answer. A listing made
+	// under the watch is good only while the watch's count hasn't moved; any
+	// signal, a failed re-arm or a write seen by the hooks moves it. Never while
+	// a join loads: that is when downloads land.
+	SRWLOCK g_treeLock = SRWLOCK_INIT;
+	HANDLE g_treeWatch = nullptr;
+	std::string g_treeRoot;                  // "x:\...\garrysmod\download", lowercase
+	ULONGLONG g_treeFailedAt = 0;            // when it last couldn't be watched (tried again after 5 s)
+	std::atomic<uint64_t> g_treeGen{ 1 };
+
+	// The download folder a (lowercase, split) folder path is in: its length, or 0.
+	size_t DownloadRoot(const char* dir, size_t len)
+	{
+		static constexpr std::string_view kDownload = "\\garrysmod\\download";
+		const std::string_view d(dir, len);
+		const size_t at = d.find(kDownload);
+		if (at == std::string_view::npos)
+			return 0;
+		const size_t end = at + kDownload.size();
+		return (end == len || dir[end] == '\\') ? end : 0;
+	}
+
+	void CloseTreeWatch()
+	{
+		AcquireSRWLockExclusive(&g_treeLock);
+		if (g_treeWatch)
+			FindCloseChangeNotification(g_treeWatch);
+		g_treeWatch = nullptr;
+		g_treeRoot.clear();
+		g_treeFailedAt = 0;
+		g_treeGen.fetch_add(1, std::memory_order_acq_rel);
+		ReleaseSRWLockExclusive(&g_treeLock);
+	}
+
+	// Whether the tree is watched and nothing has changed in it unseen; `gen` is
+	// then the count a listing made now may carry. A signal is re-armed first and
+	// counted after, so a change between the two signals again.
+	bool WatchCheck(const char* root, size_t rootLen, uint64_t& gen)
+	{
+		bool ok = false;
+		AcquireSRWLockExclusive(&g_treeLock);
+		if (!g_treeWatch)
+		{
+			const ULONGLONG now = GetTickCount64();
+			if (g_treeFailedAt == 0 || now - g_treeFailedAt >= 5000)
+			{
+				char path[sizeof(Parts::buf)];
+				if (rootLen < sizeof(path))
+				{
+					std::memcpy(path, root, rootLen);
+					path[rootLen] = '\0';
+					const HANDLE h = FindFirstChangeNotificationA(path, TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME);
+					if (h && h != INVALID_HANDLE_VALUE)
+					{
+						bool kept = true;
+						try
+						{
+							g_treeRoot.assign(root, rootLen);
+						}
+						catch (...)
+						{
+							kept = false;
+						}
+						if (kept)
+						{
+							g_treeWatch = h;
+							g_treeFailedAt = 0;
+							g_treeGen.fetch_add(1, std::memory_order_acq_rel);   // nothing listed before the watch is trusted
+						}
+						else
+						{
+							FindCloseChangeNotification(h);
+							g_treeFailedAt = now ? now : 1;
+						}
+					}
+					else
+					{
+						g_treeFailedAt = now ? now : 1;
+					}
+				}
+			}
+		}
+		if (g_treeWatch && g_treeRoot.size() == rootLen && std::memcmp(g_treeRoot.data(), root, rootLen) == 0)
+		{
+			const DWORD w = WaitForSingleObject(g_treeWatch, 0);
+			if (w == WAIT_TIMEOUT)
+			{
+				ok = true;
+			}
+			else if (w == WAIT_OBJECT_0 && FindNextChangeNotification(g_treeWatch))
+			{
+				g_treeGen.fetch_add(1, std::memory_order_acq_rel);
+				++g_watchChanges;
+				ok = true;
+			}
+			else
+			{
+				// The watch is gone (the folder was removed, say): not answered until it can be watched again.
+				FindCloseChangeNotification(g_treeWatch);
+				g_treeWatch = nullptr;
+				g_treeRoot.clear();
+				g_treeFailedAt = GetTickCount64();
+				g_treeGen.fetch_add(1, std::memory_order_acq_rel);
+			}
+		}
+		gen = g_treeGen.load(std::memory_order_acquire);
+		ReleaseSRWLockExclusive(&g_treeLock);
+		return ok;
+	}
+
+	// Whether a folder may be answered for under the watch right now.
+	bool WatchedNow(const Parts& p, uint64_t& gen)
+	{
+		if (!g_play.load(std::memory_order_relaxed))
+			return false;
+		const size_t root = DownloadRoot(p.buf, p.dirLen);
+		return root != 0 && WatchCheck(p.buf, root, gen);
+	}
+
 	// A folder this join doesn't know yet: excluded, absent from the folder
 	// above, or listed. Null if a write got in the way.
 	std::shared_ptr<Listing> Fill(const Parts& p, unsigned join)
@@ -540,11 +667,26 @@ namespace
 		std::shared_ptr<Listing> fresh;
 		if (ExcludedFast(p.buf, p.dirLen))
 		{
-			fresh = std::make_shared<Listing>();
-			fresh->dir.assign(p.buf, p.dirLen);
-			fresh->exists = true;
-			fresh->excluded = true;
-			fresh->join = join;
+			uint64_t gen = 0;
+			if (WatchedNow(p, gen))
+			{
+				// Listed itself, always: nothing is taken from the folder above here.
+				fresh = List(p.buf, p.dirLen, join);
+				fresh->reusable = false;
+				fresh->watched = true;
+				fresh->watchGen = gen;
+				++g_listed;
+			}
+			else
+			{
+				fresh = std::make_shared<Listing>();
+				fresh->dir.assign(p.buf, p.dirLen);
+				fresh->exists = true;
+				fresh->excluded = true;
+				fresh->join = join;
+			}
+			// Whatever is kept for this folder is replaced: a marker by a listing, or the other way.
+			return Keep(std::move(fresh), p.dirHash, epoch, join, true);
 		}
 		else if (InferAbsent(p, join))
 		{
@@ -576,7 +718,27 @@ namespace
 		if (std::shared_ptr<Listing>* found = FindLocked(p.dirHash, p.buf, p.dirLen))
 			listing = *found;
 		ReleaseSRWLockShared(&g_lock);
-		if (listing && listing->join.load() != join)
+		if (listing && (listing->excluded || listing->watched))
+		{
+			// The download folder: its listing only under the watch, in game, and
+			// while the watch hasn't moved since; otherwise as any excluded folder.
+			uint64_t gen = 0;
+			const bool can = (listing->watched || DownloadRoot(p.buf, p.dirLen) != 0) && WatchedNow(p, gen);
+			if (listing->watched && can && listing->watchGen == gen)
+			{
+				listing->join = join;
+			}
+			else if (listing->excluded && !can)
+			{
+				listing->join = join;   // still in use: not dropped
+				return Answer::Unknown;
+			}
+			else
+			{
+				listing = nullptr;   // Fill decides again
+			}
+		}
+		else if (listing && listing->join.load() != join)
 		{
 			// From an earlier join: used again only if the folder is as it was.
 			// An absent one is looked at again (from the folder above, or one call).
@@ -606,9 +768,15 @@ namespace
 		{
 			if (noFolder)
 				*noFolder = true;
+			if (listing->watched)
+				++g_watchedAnswers;
 			return Answer::Absent;
 		}
-		return std::binary_search(listing->names.begin(), listing->names.end(), p.nameHash) ? Answer::Present : Answer::Absent;
+		if (std::binary_search(listing->names.begin(), listing->names.end(), p.nameHash))
+			return Answer::Present;
+		if (listing->watched)
+			++g_watchedAnswers;
+		return Answer::Absent;
 	}
 
 	// What a write does: drops the folder and every folder above it, so none of
@@ -622,6 +790,9 @@ namespace
 		const uint64_t whole = Fnv(dir, len);
 		std::vector<std::shared_ptr<Listing>> dropped;   // freed after the lock
 		dropped.reserve(k + 1);
+		// A write into the download folder that the hooks did see: nothing listed under the watch stands.
+		if (DownloadRoot(dir, len) != 0)
+			g_treeGen.fetch_add(1, std::memory_order_acq_rel);
 		AcquireSRWLockExclusive(&g_lock);
 		g_epoch.fetch_add(1, std::memory_order_acq_rel);
 		DropLocked(whole, dir, len, dropped);
@@ -663,7 +834,7 @@ namespace
 	{
 		const bool active = g_active.load(std::memory_order_relaxed) || g_play.load(std::memory_order_relaxed);
 		Parts parts;
-		bool wrote = false;
+		bool wrote = false, wroteWatched = false;
 		if (active)
 		{
 			++g_opens;
@@ -687,6 +858,11 @@ namespace
 					{
 						InvalidateDir(parts.buf, parts.dirLen);   // a write: the listings may be stale
 						wrote = true;
+					}
+					else if (DownloadRoot(parts.buf, parts.dirLen) != 0)
+					{
+						g_treeGen.fetch_add(1, std::memory_order_acq_rel);   // a write into the watched folder
+						wroteWatched = true;
 					}
 				}
 			}
@@ -715,6 +891,8 @@ namespace
 			// have missed it, and the epoch keeps one still under way from being kept.
 			if (wrote)
 				InvalidateDir(parts.buf, parts.dirLen);
+			if (wroteWatched)
+				g_treeGen.fetch_add(1, std::memory_order_acq_rel);   // again now the file exists
 			// The join's big files, for warming them before the next join to this
 			// server, and its Workshop items (prewarm.h). FS_fopen gives back the
 			// file's size; prewarm keeps only what it needs.
@@ -855,6 +1033,7 @@ namespace fs_cache
 		void Clear()
 		{
 #ifdef _WIN32
+			CloseTreeWatch();
 			decltype(g_folders) dropped;   // freed after the lock
 			AcquireSRWLockExclusive(&g_lock);
 			g_folders.swap(dropped);
@@ -1158,6 +1337,8 @@ namespace fs_cache
 			std::to_string(g_reused.load()) + " reused from earlier joins), " +
 			std::to_string(g_inferred.load()) + " folders known absent from the folder above, " +
 			std::to_string(g_passed.load()) + " opened as before" +
+			(g_watchedAnswers.load() ? ", " + std::to_string(g_watchedAnswers.load()) + " answered in the download folder under its change watch (" +
+				std::to_string(g_watchChanges.load()) + " changes seen)" : "") +
 			(g_faults.load() ? ", stopped " + std::to_string(g_faults.load()) + " time(s) for the rest of a join (out of memory)" : "");
 #else
 		return "unsupported";

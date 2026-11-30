@@ -535,6 +535,85 @@ int main(int argc, char** argv)
 		Check("in game, off again: opened as before", OpenForTest(oomB.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 3);
 	}
 
+	// The download folder: excluded, but answered for in game under a change watch.
+	{
+		Clear();
+		const std::string dl = root + "\\garrysmod\\download";
+		CreateDirectoryA((root + "\\garrysmod").c_str(), nullptr);
+		CreateDirectoryA(dl.c_str(), nullptr);
+		CreateDirectoryA((dl + "\\models").c_str(), nullptr);
+		Put(dl + "\\models\\here.mdl");
+		Check("download, not in game: can't tell", Ask(dl + "\\models\\gone.mdl") == Answer::Unknown && Ask(dl + "\\models\\here.mdl") == Answer::Unknown);
+		fs_cache::detail::SetPlayAnswersForTest(true);
+		long long listedW = Listed();
+		Check("download, in game: a file that isn't there is absent", Ask(dl + "\\models\\gone.mdl") == Answer::Absent);
+		Check("download, in game: a file that is there is present", Ask(dl + "\\models\\here.mdl") == Answer::Present);
+		Check("download, in game: one listing for the folder", Ask(dl + "\\models\\gone2.mdl") == Answer::Absent && Listed() == listedW + 1);
+		Check("download, in game: a folder that isn't there is absent", Ask(dl + "\\materials\\x.vtf") == Answer::Absent);
+		// A file made behind the cache's back, as a download is: seen at the next ask.
+		Put(dl + "\\models\\gone.mdl");
+		Check("download: a file made without the hooks is seen at once", Ask(dl + "\\models\\gone.mdl") == Answer::Present);
+		Check("download: and what still isn't there is absent", Ask(dl + "\\models\\gone2.mdl") == Answer::Absent);
+		// A folder and a file in it, made the same way.
+		CreateDirectoryA((dl + "\\materials").c_str(), nullptr);
+		Put(dl + "\\materials\\x.vtf");
+		Check("download: a folder made without the hooks is seen at once", Ask(dl + "\\materials\\x.vtf") == Answer::Present);
+		// From another thread.
+		{
+			const std::string late = dl + "\\materials\\late.vtf";
+			Check("download: not there yet", Ask(late) == Answer::Absent);
+			std::thread other([late] { Put(late); });
+			other.join();
+			Check("download: a file another thread made is seen", Ask(late) == Answer::Present);
+			DeleteFileA(late.c_str());
+			Check("download: a file removed is gone again", Ask(late) == Answer::Absent);
+		}
+		// Many changes between two asks are one signal, and nothing is missed.
+		for (int i = 0; i < 40; ++i)
+			Put(dl + "\\models\\many" + std::to_string(i) + ".mdl");
+		bool all = true;
+		for (int i = 0; i < 40; ++i)
+			all = all && Ask(dl + "\\models\\many" + std::to_string(i) + ".mdl") == Answer::Present;
+		Check("download: forty files made at once are all seen", all);
+		for (int i = 0; i < 40; ++i)
+			DeleteFileA((dl + "\\models\\many" + std::to_string(i) + ".mdl").c_str());
+		// A write the hooks do see.
+		{
+			const std::string viaHook = dl + "\\models\\viahook.mdl";
+			Check("download: not there before the write", Ask(viaHook) == Answer::Absent);
+			OpenForTest(viaHook.c_str(), "wb", [](const char* name) -> void* { Put(name); return &g_realOpens; });
+			Check("download: a file the game wrote through the hook is seen", Ask(viaHook) == Answer::Present);
+			DeleteFileA(viaHook.c_str());
+		}
+		// The other excluded folders stay as they were.
+		CreateDirectoryA((root + "\\garrysmod\\data").c_str(), nullptr);
+		Check("download: data is still never answered for", Ask(root + "\\garrysmod\\data\\x.txt") == Answer::Unknown);
+		Check("download: nor a look-alike", Ask(root + "\\garrysmod\\downloadlists\\x.lst") == Answer::Unknown);
+		// Out of the game again: as any excluded folder, and back when in game again.
+		fs_cache::detail::SetPlayAnswersForTest(false);
+		Check("download, out of the game: can't tell again", Ask(dl + "\\models\\gone2.mdl") == Answer::Unknown);
+		Put(dl + "\\models\\meanwhile.mdl");
+		fs_cache::detail::SetPlayAnswersForTest(true);
+		Check("download, in game again: what was made meanwhile is seen", Ask(dl + "\\models\\meanwhile.mdl") == Answer::Present);
+		// A new join (the listings' join moves): still under the watch.
+		NewJoin();
+		Check("download, next join in game: still answered", Ask(dl + "\\models\\gone2.mdl") == Answer::Absent && Ask(dl + "\\models\\here.mdl") == Answer::Present);
+		// A game folder with no download folder: nothing to watch, so never answered.
+		CreateDirectoryA((root + "\\other").c_str(), nullptr);
+		CreateDirectoryA((root + "\\other\\garrysmod").c_str(), nullptr);
+		Check("download: no such folder, can't tell", Ask(root + "\\other\\garrysmod\\download\\models\\x.mdl") == Answer::Unknown);
+		fs_cache::detail::SetPlayAnswersForTest(false);
+		for (const char* f : { "@models@here.mdl", "@models@gone.mdl", "@models@meanwhile.mdl", "@materials@x.vtf" })
+		{
+			std::string path = dl + f;
+			for (char& c : path)
+				if (c == '@')
+					c = '/';
+			DeleteFileA(path.c_str());
+		}
+		Clear();
+	}
+
 	// A folder that can't be read: one listing per join, not one per open.
 	Clear();
 	const std::string locked = root + "\\locked";
