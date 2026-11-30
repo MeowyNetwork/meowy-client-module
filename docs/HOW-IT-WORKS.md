@@ -375,7 +375,14 @@ file work per phase: checks and opens (how many weren't there, time in Windows),
 were small, how many MB), the folders asked about most and the files read most. Those are counted
 by the file probes' hooks on filesystem_stdio.dll and by three more on engine.dll's own imports
 (CreateFileA/W and ReadFile), which only count, and only during a profiled join. Nothing is
-sampled or counted when the sampler is off. Per phase it also says how many reads were overlapped
+sampled or counted when the sampler is off. The profile ends with the client Lua by file: LuaJIT's
+own sampling profiler (exported by `lua_shared.dll`) runs on the client state from the first file
+it opens once it's set up until you're in game, once every millisecond, and each sample notes the
+file at the top of the Lua stack and whether that was Lua work (interpreted, compiled, garbage
+collection, the JIT compiler) or C (a C function the file called, or the game outside Lua, which
+LuaJIT charges to the next Lua to run). Per phase, per addon or gamemode, and the files with the most
+Lua work. lua_shared's `CloseLuaInterface` is wrapped so the profiler always stops before the state
+it samples goes. Per phase it also says how many reads were overlapped
 and how many began where the file's last read ended.
 
 **Reading the map check ahead (after 1.10.0, off by default: `meowy_read_ahead 1`).** On every join

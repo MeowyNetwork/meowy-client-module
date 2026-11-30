@@ -11,6 +11,7 @@
 
 #include "loading_webview.h"
 #include "file_probes.h"
+#include "lua_profile.h"
 #include "hitch_sampler.h"
 #include "file_util.h"
 
@@ -2000,7 +2001,10 @@ namespace loading_screen
 		// file work too (file_probes.h).
 		hitch_sampler::JoinBegin();
 		if (hitch_sampler::Joining())
+		{
 			file_probes::JoinBegin();
+			lua_profile::Begin();
+		}
 		std::lock_guard<std::mutex> lock(g.m);
 		ULONGLONG now = GetTickCount64();
 		g.dataDir = dataDir;
@@ -2116,6 +2120,7 @@ namespace loading_screen
 		const std::string phase = hitch_sampler::JoinPhaseOf(status);
 		hitch_sampler::JoinPhase(phase, frames);
 		file_probes::JoinPhase(phase);
+		lua_profile::Phase(phase);
 	}
 
 	void ClientLuaStarted()
@@ -2127,6 +2132,7 @@ namespace loading_screen
 		Log("client lua");
 		hitch_sampler::JoinPhase("Client Lua running");
 		file_probes::JoinPhase("Client Lua running");
+		lua_profile::Phase("Client Lua running");
 	}
 
 	void InGame()
@@ -2145,8 +2151,9 @@ namespace loading_screen
 		// The join's profile, if it was profiled: kept beside the join's log.
 		std::string profile = hitch_sampler::JoinEnd();
 		const std::string files = file_probes::JoinEnd();
+		const std::string lua = lua_profile::End();
 		if (!profile.empty())
-			profile += files;
+			profile += files + lua;
 		if (!profile.empty() && !g.dataDir.empty())
 			file_util::WriteAtomic(g.dataDir + L"\\join_profile.txt", profile, file_util::Durability::Relaxed);
 		Wake();

@@ -46,6 +46,7 @@ add_library(meowy SHARED
 	src/font_loads.cpp
 	src/file_probes.cpp
 	src/read_ahead.cpp
+	src/lua_profile.cpp
 	src/shader_count.cpp
 	src/client_db.cpp
 	src/fs_cache.cpp
@@ -180,6 +181,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/font_loads.cpp
 		src/file_probes.cpp
 		src/read_ahead.cpp
+		src/lua_profile.cpp
 		src/shader_count.cpp
 		src/client_db.cpp
 		src/fs_cache.cpp
@@ -213,6 +215,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/updater.cpp)
 	target_compile_definitions(meowy_testlib PRIVATE _CRT_SECURE_NO_WARNINGS)   # server_rep.cpp's _wfopen
 	target_link_libraries(meowy_testlib PUBLIC meowy_sqlite bcrypt winhttp ws2_32 advapi32 gdi32 shell32)
+	target_include_directories(meowy_testlib PRIVATE ${gmod_module_base_SOURCE_DIR}/include)
 	if(MSVC)
 		set_property(TARGET meowy_testlib PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 		target_compile_options(meowy_testlib PRIVATE /W4 /utf-8 /MP)
@@ -257,6 +260,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(file_probes_bench MANUAL)           # file_probes_bench <scratch folder>: what one answered check costs
 	meowy_smoke(file_probes_smoke SCRATCH)          # the game's file checks answered from folder listings
 	meowy_smoke(read_ahead_smoke)             # small sequential reads answered from a window read ahead
+	meowy_smoke(lua_profile_smoke)            # a join's client Lua by file: chunk names, owners, the top list
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
 	meowy_smoke(client_db_smoke SCRATCH)            # cl.db switched to WAL and back, through SQLite, on real databases
 	meowy_smoke(shader_count_smoke SCRATCH LIBS d3d9)         # the opt-in shader counter; its device part is skipped without a GPU
