@@ -77,7 +77,7 @@ end
 -- (ban, whitelist, password): "final". Unknown (nil): nil, decided by the clock.
 local PASSING = { "steam validation rejected", "bad server address", "timed out", "server is full",
 	"no steam logon", "steam connection lost", "connection failed", "couldn't connect",
-	"server is still starting up" }
+	"server is still starting up", "just getting some stuff ready" }
 function M.classifyRefusal(reason)
 	if type(reason) ~= "string" then return nil end
 	local r = reason:lower()
@@ -89,14 +89,24 @@ end
 
 -- gluapack turns joins away while a server that just (re)started is still
 -- building its Lua pack: "The server is still starting up. Please try again in
--- a moment." Any join the player started that ends that way is tried again,
--- STARTUP_RETRY_DELAY seconds later, at most STARTUP_RETRY_MAX times in a row
--- for the same address (a streak older than STARTUP_RETRY_RESET starts over).
+-- a moment." And while it repacks after an autorefresh it kicks with its
+-- gluapack_selfhost_kick_msg, which on Meowy Network reads "Sorry! We're just
+-- getting some stuff ready - this server will be ready to join in a few
+-- seconds, just rejoin!". Any join the player started that ends either way is
+-- tried again, STARTUP_RETRY_DELAY seconds later, at most STARTUP_RETRY_MAX
+-- times in a row for the same address (a streak older than STARTUP_RETRY_RESET
+-- starts over).
 M.STARTUP_RETRY_DELAY = 5
 M.STARTUP_RETRY_MAX = 8
 M.STARTUP_RETRY_RESET = 120
+local STARTING_UP = { "server is still starting up", "just getting some stuff ready" }
 function M.startingUp(reason)
-	return type(reason) == "string" and reason:lower():find("server is still starting up", 1, true) ~= nil
+	if type(reason) ~= "string" then return false end
+	local r = reason:lower()
+	for _, p in ipairs(STARTING_UP) do
+		if r:find(p, 1, true) then return true end
+	end
+	return false
 end
 -- streak: { address, count, last } or nil. Returns the streak to keep, and
 -- whether to try again now (after the delay) for a refusal of `address` at `now`.
