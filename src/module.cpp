@@ -852,6 +852,13 @@ namespace
 		return 0;
 	}
 
+	// meowy.ReadAhead(on) -> true when it's now as asked (file_probes.h, read-ahead).
+	int ReadAhead(lua_State* L)
+	{
+		L->luabase->PushBool(file_probes::SetReadAhead(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1)));
+		return 1;
+	}
+
 	int FileProbesWatch(lua_State* L)
 	{
 		file_probes::Watch(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1));
@@ -5022,6 +5029,10 @@ end)
 local fastProbes = meowy.Setting("meowy_fast_file_probes", "0",
 	"Meowy Client Pack: answer the game's checks for files that aren't there from folder listings, while a server loads and while you play (1 = on)")
 local probesApplied, probesAnswering
+-- Off by default: the game's small reads of a file in order answered from 1 MB read ahead (file_probes.h).
+local readAhead = meowy.Setting("meowy_read_ahead", "0",
+	"Meowy Client Pack: read the map check's small reads 1 MB ahead, about 0.2-0.4 s off every join (1 = on)")
+local readAheadOn
 local function applyFileProbes()
 	if not meowy.FileProbes then return end
 	local want = hookAllowed("file_probes")
@@ -5040,6 +5051,12 @@ hook.Add("Think", "MeowyClientPack.FileProbes", function()
 	if answering ~= probesAnswering then
 		probesAnswering = answering
 		meowy.FileProbesAnswer(answering)
+	end
+	-- Read-ahead for small reads in order (the map check), on the same hooks.
+	local ahead = probesApplied == true and readAhead:GetBool() and hookAllowed("file_probes")
+	if meowy.ReadAhead and ahead ~= readAheadOn then
+		readAheadOn = ahead
+		if not meowy.ReadAhead(ahead) then print("[Meowy Client Pack] read-ahead: couldn't be turned on (its hooks aren't in place)") end
 	end
 end)
 -- Counting the shaders the game makes (shader_count.h): which frames make new
@@ -5649,6 +5666,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FileProbes", Guarded<FileProbes>);
 	SetFunction(LUA, "FileProbesAnswer", Guarded<FileProbesAnswer>);
 	SetFunction(LUA, "FileProbesWatch", Guarded<FileProbesWatch>);
+	SetFunction(LUA, "ReadAhead", Guarded<ReadAhead>);
 	SetFunction(LUA, "FileProbesCount", Guarded<FileProbesCount>);
 	SetFunction(LUA, "FileProbesState", Guarded<FileProbesState>);
 	SetFunction(LUA, "FileProbesRecent", Guarded<FileProbesRecent>);
