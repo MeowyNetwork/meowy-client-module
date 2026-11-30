@@ -321,6 +321,25 @@ namespace hitch_sampler
 
 namespace hitch_sampler
 {
+	FrameStats Stats(const std::vector<float>& frameMs)
+	{
+		FrameStats s;
+		s.frames = frameMs.size();
+		if (frameMs.empty())
+			return s;
+		std::vector<float> sorted = frameMs;
+		std::sort(sorted.begin(), sorted.end());
+		double total = 0;
+		for (float f : sorted)
+			total += f;
+		s.averageMs = total / static_cast<double>(sorted.size());
+		s.medianMs = sorted[sorted.size() / 2];
+		s.p99Ms = sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)];
+		// Slow: at least twice the median, and never below the 1% low's own threshold.
+		s.slowMs = std::max(2.0 * s.medianMs, s.p99Ms);
+		return s;
+	}
+
 	std::string JoinPacing(unsigned frames, double ms, const std::vector<float>& lineGapMs, const std::vector<unsigned>& lineFrames)
 	{
 		std::string out;
@@ -464,6 +483,18 @@ namespace hitch_sampler
 		std::vector<JoinSample> g_joinSamples;
 		std::vector<JoinPhaseAt> g_joinPhases;
 		long long g_joinStart = 0;
+		// The play profile (PlayBegin): every sample with its frame, and each frame's length.
+		struct PlaySample
+		{
+			uint32_t frame;
+			Sample s;
+		};
+		constexpr size_t kMaxPlayFrames = 200000;
+		std::atomic<bool> g_playOn{ false };
+		std::atomic<uint32_t> g_playFrame{ 0 };   // frames ended since PlayBegin (the current one's index)
+		std::vector<PlaySample> g_playSamples;    // under g_lock
+		std::vector<float> g_playFrameMs;         // frame i's length (under g_lock: Beat holds it)
+		long long g_playLastBeat = 0, g_playStart = 0;
 		std::vector<uintptr_t> g_currentOthers, g_lastOthers;
 		unsigned g_currentRounds = 0, g_lastRounds = 0;
 		DWORD g_targetId = 0;
@@ -795,6 +826,33 @@ namespace hitch_sampler
 					}
 					continue;
 				}
+				// A play profile: every tick, filed under the frame under way.
+				if (g_playOn.load(std::memory_order_acquire))
+				{
+					Sample ps;
+					uintptr_t pip = 0;
+					const uint32_t frame = g_playFrame.load(std::memory_order_relaxed);
+					const size_t pgot = Capture(g_target, g_stackLow, g_stackHigh, words.data(), words.size(), &pip);
+					g_suspensions.fetch_add(1);
+					if (pgot > 0)
+					{
+						ps.frames[0] = pip;
+						ps.count = 1 + ScanGuarded(words.data(), pgot, &modules, ps.frames + 1, kMaxFrames - 1);
+						std::lock_guard<std::mutex> lock(g_lock);
+						// A frame that ended while we looked: the sample is the next one's start, not this one's.
+						if (g_playOn.load() && g_playSamples.size() < kMaxPlaySamples && g_playFrame.load() == frame)
+						{
+							try
+							{
+								g_playSamples.push_back({ frame, ps });
+							}
+							catch (...)
+							{
+							}
+						}
+					}
+					continue;
+				}
 				// The thread list ahead of time, between hitches: listing every thread on
 				// the PC takes tens of milliseconds, and a hitch is when samples count.
 				const long long beatNow = g_beat.load();
@@ -944,7 +1002,15 @@ namespace hitch_sampler
 		g_currentOthers.clear();
 		g_lastRounds = g_currentRounds;
 		g_currentRounds = 0;
-		g_beat = Now();
+		const long long now = Now();
+		if (g_playOn.load(std::memory_order_relaxed))
+		{
+			if (g_playLastBeat && g_playFrameMs.size() < kMaxPlayFrames)
+				g_playFrameMs.push_back(static_cast<float>(static_cast<double>(now - g_playLastBeat) / static_cast<double>(g_qpcPerMs)));
+			g_playLastBeat = now;
+			g_playFrame.fetch_add(1, std::memory_order_relaxed);
+		}
+		g_beat = now;
 	}
 
 	void Idle()
@@ -1014,6 +1080,108 @@ namespace hitch_sampler
 	bool Joining()
 	{
 		return g_joinOn.load();
+	}
+
+	bool PlayBegin()
+	{
+		if (!g_run.load() || g_joinOn.load())
+			return false;
+		std::lock_guard<std::mutex> lock(g_lock);
+		try
+		{
+			g_playSamples.clear();
+			g_playSamples.reserve(16384);
+			g_playFrameMs.clear();
+			g_playFrameMs.reserve(16384);
+		}
+		catch (...)
+		{
+			return false;
+		}
+		g_playFrame = 0;
+		g_playLastBeat = 0;
+		g_playStart = Now();
+		g_playOn = true;
+		return true;
+	}
+
+	bool Playing()
+	{
+		return g_playOn.load();
+	}
+
+	std::string PlayEnd()
+	{
+		if (!g_playOn.exchange(false))
+			return std::string();
+		std::lock_guard<std::mutex> lock(g_lock);
+		const FrameStats st = Stats(g_playFrameMs);
+		std::string out;
+		char line[512];
+		std::snprintf(line, sizeof(line), "play profile: %zu frames over %.1f s, %zu samples of the main thread (one every %u ms)\n",
+			st.frames, static_cast<double>(Now() - g_playStart) / static_cast<double>(g_qpcPerMs) / 1000.0, g_playSamples.size(), kEveryMs);
+		out += line;
+		std::snprintf(line, sizeof(line), "frames: average %.2f ms (%.0f fps), median %.2f ms, 1%% low %.2f ms (%.0f fps); slow = %.2f ms or longer\n",
+			st.averageMs, st.averageMs > 0 ? 1000.0 / st.averageMs : 0.0, st.medianMs, st.p99Ms, st.p99Ms > 0 ? 1000.0 / st.p99Ms : 0.0, st.slowMs);
+		out += line;
+		// Frame f (from 1) lasted g_playFrameMs[f - 1]; frame 0 and the frame under way have no length.
+		std::vector<Sample> slow, normal;
+		size_t slowFrames = 0;
+		double slowTotal = 0;
+		for (size_t f = 1; f <= g_playFrameMs.size(); ++f)
+		{
+			if (g_playFrameMs[f - 1] >= st.slowMs)
+			{
+				++slowFrames;
+				slowTotal += g_playFrameMs[f - 1];
+			}
+		}
+		for (const PlaySample& ps : g_playSamples)
+		{
+			if (ps.frame == 0 || ps.frame > g_playFrameMs.size())
+				continue;
+			(g_playFrameMs[ps.frame - 1] >= st.slowMs ? slow : normal).push_back(ps.s);
+		}
+		std::snprintf(line, sizeof(line), "slow frames: %zu (%.1f%%), %.0f ms in all, %zu samples; normal frames: %zu samples\n",
+			slowFrames, st.frames ? 100.0 * static_cast<double>(slowFrames) / static_cast<double>(st.frames) : 0.0, slowTotal, slow.size(), normal.size());
+		out += line;
+		auto section = [&](const char* title, const std::vector<Sample>& samples) {
+			if (samples.size() < 5)
+				return;
+			const Report r = Tally(samples, g_modules, LabelLocked);
+			out += std::string(title) + "\n";
+			auto list = [&](const char* head, const std::vector<Kind>& kinds, size_t most) {
+				std::string text;
+				for (size_t i = 0; i < kinds.size() && i < most; ++i)
+				{
+					std::snprintf(line, sizeof(line), "%s%s %u%%", i ? ", " : "", kinds[i].name.c_str(),
+						static_cast<unsigned>(kinds[i].samples * 100 / (r.samples ? r.samples : 1)));
+					text += line;
+				}
+				if (!text.empty())
+					out += std::string("           ") + head + text + "\n";
+			};
+			list("doing: ", r.kinds, 8);
+			list("running in: ", r.running, 8);
+			list("in Windows: ", r.leaves, 5);
+			std::string sites;
+			for (size_t i = 0; i < r.spots.size() && i < 8; ++i)
+			{
+				std::snprintf(line, sizeof(line), "%s%s+0x%llx%s%s %u%%", i ? ", " : "", r.spots[i].module.c_str(),
+					static_cast<unsigned long long>(r.spots[i].rva), r.spots[i].label.empty() ? "" : " ", r.spots[i].label.c_str(),
+					static_cast<unsigned>(r.spots[i].samples * 100 / (r.samples ? r.samples : 1)));
+				sites += line;
+			}
+			if (!sites.empty())
+				out += "           at: " + sites + "\n";
+		};
+		section("  in the slow frames:", slow);
+		section("  in the normal frames:", normal);
+		g_playSamples.clear();
+		g_playSamples.shrink_to_fit();
+		g_playFrameMs.clear();
+		g_playFrameMs.shrink_to_fit();
+		return out;
 	}
 
 	std::string JoinEnd()
@@ -1105,6 +1273,9 @@ namespace hitch_sampler
 	void JoinPhase(const std::string&, unsigned) {}
 	std::string JoinEnd() { return std::string(); }
 	bool Joining() { return false; }
+	bool PlayBegin() { return false; }
+	std::string PlayEnd() { return std::string(); }
+	bool Playing() { return false; }
 	Report Last() { return Report(); }
 	unsigned long long Suspensions() { return 0; }
 }

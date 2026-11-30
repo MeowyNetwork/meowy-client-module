@@ -176,6 +176,20 @@ int main()
 			Check(p.find("lines: 3 more, one every 30 ms (median; longest 50 ms), 1 frames each (median; most 2)") != std::string::npos, "pacing: lines, median and most");
 		}
 		Check(JoinPacing(0, 100, { 30 }, { 1 }).empty() && JoinPacing(0, 100, { 30, 40 }, { 1 }).empty(), "pacing: one line, or lines that don't match, say nothing");
+		// Frame statistics for the play profile.
+		{
+			std::vector<float> frames(1000, 4.0f);
+			for (int i = 0; i < 10; ++i)
+				frames[i * 97] = 9.0f;   // 1%: the 1% low
+			frames[500] = 30.0f;
+			const FrameStats s = Stats(frames);
+			Check(s.frames == 1000 && s.medianMs == 4.0 && s.p99Ms == 9.0, "frames: median and the 99th percentile");
+			Check(s.slowMs == 9.0, "frames: slow is the longer of twice the median and the 1% low");
+			Check(s.averageMs > 4.0 && s.averageMs < 4.1, "frames: average");
+			std::vector<float> even(200, 5.0f);
+			Check(Stats(even).slowMs == 10.0, "frames: twice the median when the 1% low is the median");
+			Check(Stats({}).frames == 0 && Stats({}).slowMs == 0, "frames: nothing from nothing");
+		}
 		{
 			// The other threads: by module, a Windows call by its name, a wait not at all.
 			auto named = [](const Module& m, uintptr_t rva) -> std::string {
