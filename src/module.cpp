@@ -1809,6 +1809,14 @@ namespace
 		return 0;
 	}
 
+	// meowy.LoadingHint(text): a line for the player on the loading screen until
+	// the status changes (loading_screen.h).
+	int LoadingHint(lua_State* L)
+	{
+		loading_screen::Hint(L->luabase->CheckString(1));
+		return 0;
+	}
+
 	int LoadingCancelRequested(lua_State* L)
 	{
 		L->luabase->PushBool(loading_screen::CancelRequested());
@@ -5631,6 +5639,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "LoadingBeginOther", Guarded<LoadingBeginOther>);
 	SetFunction(LUA, "LoadingDetails", Guarded<LoadingDetails>);
 	SetFunction(LUA, "LoadingStatus", Guarded<LoadingStatus>);
+	SetFunction(LUA, "LoadingHint", Guarded<LoadingHint>);
 	SetFunction(LUA, "LoadingCancelRequested", Guarded<LoadingCancelRequested>);
 	SetFunction(LUA, "LoadingInGame", Guarded<LoadingInGame>);
 	SetFunction(LUA, "LoadingEnd", Guarded<LoadingEnd>);

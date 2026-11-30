@@ -172,4 +172,34 @@ function M.retry(plan)
 	return type(plan) ~= "table" or plan.state == "stopped" or (plan.state == "ready" and (tonumber(plan.failed) or 0) > 0)
 end
 
+-- A join stuck on Steam: while it loads, the server's items Steam is busy with
+-- (downloading or waiting to) are looked at every few seconds. When none of
+-- them has had a byte for STALL seconds, the join is stuck on Steam, not slow.
+-- track: { [id] = { done, at } }, kept between calls; items: { { id, done } }
+-- for the busy items now (done: bytes so far, or nil when Steam reports none).
+-- Returns the id that has waited longest and for how long, or nil.
+M.STALL = 60
+function M.stalled(track, items, now)
+	local busy = {}
+	local stuck, longest, any = nil, 0, false
+	for _, it in ipairs(type(items) == "table" and items or {}) do
+		local id, done = it.id, tonumber(it.done) or -1
+		busy[id] = true
+		local t = track[id]
+		if not t or t.done ~= done then
+			track[id] = { done = done, at = now }
+			any = true   -- moved (or just seen): not stuck yet
+		else
+			local waited = now - t.at
+			if waited < M.STALL then any = true
+			elseif waited > longest then stuck, longest = id, waited end
+		end
+	end
+	for id in pairs(track) do
+		if not busy[id] then track[id] = nil end   -- done or no longer busy
+	end
+	if any or not stuck then return nil end
+	return stuck, longest
+end
+
 return M

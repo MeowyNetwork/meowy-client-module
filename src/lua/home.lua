@@ -1291,6 +1291,53 @@ if concommand then
 	end, nil, "Meowy Client Pack: the connection as the Escape menu's card reads it")
 end
 
+-- A join stuck on Steam (Content.stalled): while a join loads, the server's
+-- Workshop items Steam is busy with are looked at every 2 s. When none of them
+-- has had a byte for a minute, the loading screen says which item and that
+-- restarting Steam usually fixes it, once per join, and the join log notes it.
+-- Read-only: nothing is asked of Steam. The items are the server's advert and
+-- what its last join here mounted (a server never joined, without an advert,
+-- has none to look at).
+local stall = { next = 0 }
+hook.Add("Think", "MeowyClientPack.JoinStall", function()
+	local now = SysTime()
+	if not IsInLoading() then
+		if stall.address or stall.told then stall = { next = 0 } end
+		return
+	end
+	if stall.told or now < stall.next then return end
+	stall.next = now + 2
+	if not (meowy.WorkshopItemState and meowy.WorkshopItemProgress and meowy.LoadingHint and meowy.ServerNow) then return end
+	if not stall.address then
+		local address = meowy.ServerNow()
+		if not Home.validAddress(address) then return end
+		local a = adverts[address]
+		local learned = meowy.PrewarmWorkshop and meowy.PrewarmWorkshop(address)
+		stall.address, stall.track, stall.titles = address, {}, {}
+		stall.ids = Content.merge(a and a.ids or nil, istable(learned) and learned or nil)
+	end
+	local items = {}
+	for _, id in ipairs(stall.ids) do
+		local _, _, busy = meowy.WorkshopItemState(id)
+		if busy then
+			items[#items + 1] = { id = id, done = meowy.WorkshopItemProgress(id) }
+			if stall.titles[id] == nil and steamworks and steamworks.FileInfo then
+				stall.titles[id] = false
+				steamworks.FileInfo(id, function(info)
+					if istable(info) and isstring(info.title) then stall.titles[id] = info.title end
+				end)
+			end
+		end
+	end
+	local id, waited = Content.stalled(stall.track, items, now)
+	if not id then return end
+	stall.told = true
+	local title = stall.titles[id]
+	local name = isstring(title) and title ~= "" and ("\226\128\156" .. title .. "\226\128\157") or ("Workshop item " .. id)
+	log("content: join stuck on Steam: %s (%s) has had no bytes for %d s", id, tostring(title or "?"), math.floor(waited))
+	meowy.LoadingHint(Content.T("Steam hasn't sent any of {0} for a minute. If it stays stuck, restart Steam.", name))
+end)
+
 local failed = false
 hook.Add("Think", "MeowyClientPack.Home", function()
 	local ok, err = pcall(tick)
