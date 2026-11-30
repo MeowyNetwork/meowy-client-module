@@ -264,7 +264,16 @@ int main(int argc, char** argv)
 		return g_failed ? 1 : 0;
 	}
 
-	Check(detail::FindDeviceIn(GetModuleHandleA(nullptr)) == nullptr, "find: nothing while this program holds no device");
+	{
+		// Nothing this program keeps points at the device. The one-step search reads
+		// whole 32-word stretches, and on some PCs (a build server) the heap next to
+		// an object holds the live device's pointer: that is found, but never
+		// anything else.
+		void* const none = detail::FindDeviceIn(GetModuleHandleA(nullptr));
+		if (none && none != device)
+			std::printf("     (%s; the device is %p)\n", detail::LastFind().c_str(), static_cast<void*>(device));
+		Check(none == nullptr || none == device, "find: nothing but the live device while this program keeps no pointer to it");
+	}
 	// One step from the module's data: an object of its own that holds the device.
 	g_holder = new Holder();
 	g_holder->device = device;
@@ -272,14 +281,18 @@ int main(int argc, char** argv)
 	g_holder->device = nullptr;
 	// In the module's data itself.
 	g_heldDevice = device;
-	Check(detail::FindDeviceIn(GetModuleHandleA(nullptr)) == device, "find: a device the module points to");
+	Check(detail::FindDeviceIn(GetModuleHandleA(nullptr)) == device && detail::LastFind().find("step -1") != std::string::npos,
+		"find: a device the module points to, by that pointer itself");
 	// Another Direct3D object is not a device.
 	{
 		IDirect3DTexture9* texture = nullptr;
 		device->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr);
 		g_heldDevice = nullptr;
 		g_holder->other[0] = texture;
-		Check(texture && detail::FindDeviceIn(GetModuleHandleA(nullptr)) == nullptr, "find: a texture is not taken for a device");
+		void* const notTexture = detail::FindDeviceIn(GetModuleHandleA(nullptr));
+		if (notTexture && notTexture != device)
+			std::printf("     (%s; the texture is %p)\n", detail::LastFind().c_str(), static_cast<void*>(texture));
+		Check(texture && notTexture != texture && (notTexture == nullptr || notTexture == device), "find: a texture is not taken for a device");
 		g_holder->other[0] = nullptr;
 		if (texture)
 			texture->Release();

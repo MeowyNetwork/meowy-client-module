@@ -133,6 +133,8 @@ namespace shader_count
 		// The Direct3D 9 device a loaded module keeps a pointer to, in its
 		// own data or one step from it: null if none is found.
 		void* FindDeviceIn(void* module);
+		// Where the last FindDeviceIn found what it returned ("" for nothing).
+		std::string LastFind();
 		// The swap itself, on a device found some other way (the smoke test's own).
 		bool Hook(void* device, std::string& why);
 

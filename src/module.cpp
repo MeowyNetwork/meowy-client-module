@@ -104,6 +104,7 @@
 #include "fs_cache.h"
 #include "file_probes.h"
 #include "shader_count.h"
+#include "client_db.h"
 #include "file_util.h"
 #include "hardware.h"
 #include "hitch_sampler.h"
@@ -2761,6 +2762,28 @@ namespace
 		return 1;
 	}
 
+	// Menu only: meowy.ClientDbMode() -> the journal mode cl.db is in, read
+	// through the pack's SQLite without changing anything (client_db.h).
+	int ClientDbMode(lua_State* L)
+	{
+		const std::string mode = client_db::Mode(GarrysModDir() + L"\\cl.db");
+		L->luabase->PushString(mode.c_str());
+		return 1;
+	}
+
+	// Menu only: meowy.FastClientDb(on) -> what cl.db is now ("wal", "default",
+	// "in use": tried again at the next start, or why it was left alone): the
+	// "fast client database" switch (client_db.h), applied to the file itself
+	// while nothing has it open.
+	int FastClientDb(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const bool on = LUA->IsType(1, Type::Bool) && LUA->GetBool(1);
+		const std::string state = client_db::Apply(GarrysModDir() + L"\\cl.db", DataDir() + L"\\client_db_wal.txt", on);
+		LUA->PushString(state.c_str());
+		return 1;
+	}
+
 	// Menu only: meowy.SetMulticoreManaged(on), whether the menu turned
 	// multicore rendering on this start and still has it on (multicore.lua).
 	// The client realm reads it (meowy.MulticoreManaged) and can't set it.
@@ -5013,6 +5036,34 @@ end)
 -- change nothing; off by default, and put in or taken out at the menu only.
 local shaderCount = meowy.Setting("meowy_shader_count", "0",
 	"Meowy Client Pack: count the shaders the game makes, for finding out what a hitch compiled (1 = on; takes effect at the menu)")
+-- The client's database (cl.db) in WAL mode (client_db.h): the game writes a
+-- row to it for every model it loads. Switched by the pack's own SQLite while
+-- nothing has cl.db open: at the main menu of a fresh start. After a game the
+-- game keeps it open, and it is done at the next start.
+local fastClientDb = meowy.Setting("meowy_fast_client_db", "0",
+	"Meowy Client Pack: keep the game's client database in WAL mode, so loading models doesn't wait on it (1 = on; takes effect when the game next starts)")
+local fastClientDbWanted, fastClientDbState
+local function applyFastClientDb()
+	if not meowy.FastClientDb then return end
+	local want = fastClientDb:GetBool()
+	if want == fastClientDbWanted then return end
+	fastClientDbWanted = want
+	fastClientDbState = meowy.FastClientDb(want)
+	if fastClientDbState ~= "wal" and fastClientDbState ~= "default" then
+		print("[Meowy Client Pack] fast client database: " .. tostring(fastClientDbState)
+			.. (fastClientDbState == "in use" and " (the game has it open: done when the game next starts)" or ""))
+	end
+end
+if startsAtMenu then applyFastClientDb() end
+hook.Add("Think", "MeowyClientPack.FastClientDb", function()
+	if not (IsInLoading() or IsInGame()) then applyFastClientDb() end
+end)
+concommand.Add("meowy_fast_client_db_status", function()
+	print("[Meowy Client Pack] fast client database: " .. (fastClientDb:GetBool() and "on" or "off (meowy_fast_client_db 0)")
+		.. ", cl.db is " .. tostring(meowy.ClientDbMode and meowy.ClientDbMode() or "unknown")
+		.. (fastClientDbState and (", this start: " .. tostring(fastClientDbState)) or ""))
+end)
+
 -- Warming (shader_count.h, "Warming"): the shaders this PC's game drew with are
 -- kept in shader_warm.bin; at the next start they are drawn once each, while the
 -- game is at the menu or loading a server, so their first use in a server
@@ -5492,6 +5543,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "HookReport", Guarded<HookReport>);
 	SetFunction(LUA, "MenuFileWrite", Guarded<MenuFileWrite>);
 	SetFunction(LUA, "SetMulticoreManaged", Guarded<SetMulticoreManaged>);
+	SetFunction(LUA, "FastClientDb", Guarded<FastClientDb>);
+	SetFunction(LUA, "ClientDbMode", Guarded<ClientDbMode>);
 	SetFunction(LUA, "MulticoreGuardAtExit", Guarded<MulticoreGuardAtExit>);
 	SetFunction(LUA, "CrashSince", Guarded<CrashSince>);
 	SetFunction(LUA, "LastCrash", Guarded<LastCrash>);

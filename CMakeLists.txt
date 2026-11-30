@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(meowy-client-module LANGUAGES CXX)
+project(meowy-client-module LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,27 @@ FetchContent_Declare(gmod_module_base
 	SOURCE_SUBDIR do-not-build)
 FetchContent_MakeAvailable(gmod_module_base)
 
+# SQLite (public domain), pinned by the SHA3-256 sqlite.org publishes for it:
+# only for switching the game's client database's journal mode from the menu
+# (src/client_db.h), the one thing the game's own SQLite there can't do (no
+# ATTACH). A static library with nothing it doesn't need.
+FetchContent_Declare(sqlite
+	URL https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip
+	URL_HASH SHA3_256=92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30
+	DOWNLOAD_NAME sqlite-amalgamation-3540100.zip
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(sqlite)
+add_library(meowy_sqlite STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+target_include_directories(meowy_sqlite PUBLIC ${sqlite_SOURCE_DIR})
+target_compile_definitions(meowy_sqlite PRIVATE
+	SQLITE_THREADSAFE=1 SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION
+	SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_OMIT_PROGRESS_CALLBACK SQLITE_OMIT_AUTOINIT
+	SQLITE_MAX_EXPR_DEPTH=0 SQLITE_USE_ALLOCA SQLITE_WIN32_MALLOC)
+if(MSVC)
+	set_property(TARGET meowy_sqlite PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+	target_compile_options(meowy_sqlite PRIVATE /W0 /utf-8)
+endif()
+
 add_library(meowy SHARED
 	src/module.cpp
 	src/crash_reports.cpp
@@ -25,6 +46,7 @@ add_library(meowy SHARED
 	src/font_loads.cpp
 	src/file_probes.cpp
 	src/shader_count.cpp
+	src/client_db.cpp
 	src/fs_cache.cpp
 	src/prewarm.cpp
 	src/pak_cache.cpp
@@ -66,6 +88,7 @@ add_library(meowy SHARED
 	src/multicore.cpp)
 target_include_directories(meowy PRIVATE ${gmod_module_base_SOURCE_DIR}/include)
 if(WIN32)
+	target_link_libraries(meowy PRIVATE meowy_sqlite)
 	target_link_libraries(meowy PRIVATE msimg32 shlwapi winhttp ws2_32 shell32 bcrypt)   # GradientFill and file streams for the loading screen; HTTPS for the server list
 	# Notifications: WinRT toasts (RoGetActivationFactory, HSTRINGs) and the
 	# bundled icons (src/meowy.rc).
@@ -156,6 +179,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/font_loads.cpp
 		src/file_probes.cpp
 		src/shader_count.cpp
+		src/client_db.cpp
 		src/fs_cache.cpp
 		src/hardware.cpp
 		src/launcher_pipe.cpp
@@ -186,7 +210,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/timeline_steam.cpp
 		src/updater.cpp)
 	target_compile_definitions(meowy_testlib PRIVATE _CRT_SECURE_NO_WARNINGS)   # server_rep.cpp's _wfopen
-	target_link_libraries(meowy_testlib PUBLIC bcrypt winhttp ws2_32 advapi32 gdi32 shell32)
+	target_link_libraries(meowy_testlib PUBLIC meowy_sqlite bcrypt winhttp ws2_32 advapi32 gdi32 shell32)
 	if(MSVC)
 		set_property(TARGET meowy_testlib PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 		target_compile_options(meowy_testlib PRIVATE /W4 /utf-8 /MP)
@@ -231,6 +255,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(file_probes_bench MANUAL)           # file_probes_bench <scratch folder>: what one answered check costs
 	meowy_smoke(file_probes_smoke SCRATCH)          # the game's file checks answered from folder listings
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
+	meowy_smoke(client_db_smoke SCRATCH)            # cl.db switched to WAL and back, through SQLite, on real databases
 	meowy_smoke(shader_count_smoke SCRATCH LIBS d3d9)         # the opt-in shader counter; its device part is skipped without a GPU
 	meowy_smoke(shader_warm_experiment MANUAL LIBS d3d9 d3dcompiler)   # shader_warm_experiment [pairs] [seed] [mode]: what the Direct3D 9 driver reuses
 	meowy_smoke(fs_cache_watch_race MANUAL)         # fs_cache_watch_race <scratch folder> [rounds]: how soon the download watch sees a file
