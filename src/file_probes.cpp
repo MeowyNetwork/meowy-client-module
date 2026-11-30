@@ -233,8 +233,6 @@ namespace file_probes
 		// Nothing may leave a hook: a failed allocation just isn't counted.
 		void JoinOpen(bool engine, const char* path, bool answered, bool notThere, double ms, HANDLE h)
 		{
-			// The client state's Lua profiler starts at its first file once it's set up.
-			lua_profile::Poke();
 			if (g_joinBuckets.empty())
 				return;
 			try
@@ -390,6 +388,8 @@ namespace file_probes
 
 		HANDLE WINAPI HookCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
 		{
+			// The client state's first file once it's set up: its profiler and tuning (lua_profile.h).
+			lua_profile::Poke();
 			const bool watched = Watched();
 			const bool joining = Joining();
 			bool writes = false;
@@ -419,6 +419,7 @@ namespace file_probes
 
 		HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
 		{
+			lua_profile::Poke();
 			const bool watched = Watched();
 			const bool joining = Joining();
 			char narrow[600];

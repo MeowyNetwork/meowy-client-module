@@ -25,15 +25,28 @@
 
 namespace lua_profile
 {
-	// Main thread. Begin arms it for the join; Phase files later samples under
-	// that phase; End stops it and gives the text for join_profile.txt ("" when
-	// it never started).
-	void Begin();
+	// Main thread. Begin arms it for the join (`profile`: the profiler runs,
+	// else only the tuning below, if it's on); Phase files later samples under
+	// that phase; End stops it, puts the tuning back, and gives the text for
+	// join_profile.txt ("" when it wasn't profiled).
+	void Begin(bool profile);
 	void Phase(const std::string& label);
 	std::string End();
 	// From the file hooks on the main thread while a join loads: starts the
 	// profiler the first time the client state is there. Cheap when not armed.
 	void Poke();
+
+	// Join tuning (meowy_join_lua_tune, off by default): while the server's
+	// start-up Lua runs, bit 1 raises the client state's GC pause (lua_gc
+	// SETPAUSE 400, from the default 200: fewer collection cycles while the heap
+	// grows; 64-bit only), bit 2 raises LuaJIT's hot thresholds (jit.opt
+	// hotloop=300, hotexit=60, from 56 and 10: fewer traces compiled for code
+	// that runs once). Applied at the client state's first file (Poke), whether
+	// or not the join is profiled; put back in game (End), if the state is still
+	// there. Measured on the dev server (6 pairs of joins, 2026-11-30): in game
+	// after 14.8 s instead of 17.0 s on average, "Lua Started!" 2.0 s instead of
+	// 3.5 s every time. Main thread.
+	void SetTune(int bits);
 
 	namespace detail
 	{

@@ -80,6 +80,31 @@ namespace lua_profile
 		StartFn g_start = nullptr;
 		StopFn g_stop = nullptr;
 		DumpFn g_dump = nullptr;
+		using GcFn = int (*)(lua_State*, int, int);
+		using LoadStringFn = int (*)(lua_State*, const char*);
+		using PcallFn = int (*)(lua_State*, int, int, int);
+		using TopFn = int (*)(lua_State*);
+		using SetTopFn = void (*)(lua_State*, int);
+		GcFn g_gc = nullptr;
+		LoadStringFn g_loadString = nullptr;
+		PcallFn g_pcall = nullptr;
+		TopFn g_getTop = nullptr;
+		SetTopFn g_setTop = nullptr;
+		int g_tune = 0;                // SetTune's bits
+		int g_tuned = 0;               // what was applied to g_state
+		int g_oldPause = -1;
+		constexpr int kGcSetPause = 6;  // LUA_GCSETPAUSE
+
+		// Runs `code` in the state with its stack left as it was found.
+		bool RunChunk(lua_State* L, const char* code)
+		{
+			if (!g_loadString || !g_pcall || !g_getTop || !g_setTop)
+				return false;
+			const int top = g_getTop(L);
+			const bool ok = g_loadString(L, code) == 0 && g_pcall(L, 0, 0, 0) == 0;
+			g_setTop(L, top);
+			return ok;
+		}
 		void* g_shared = nullptr;      // ILuaShared (LUASHARED003)
 		CloseFn g_closeOriginal = nullptr;
 		bool g_closeWrapped = false;
@@ -128,6 +153,10 @@ namespace lua_profile
 					g_phases.back().label = g_phase;
 				}
 				PhaseCounts& p = g_phases.back();
+				// A burst of ticks the VM wasn't there for (seen once: 431,035 at a
+				// state's first sample, the time since the game started) isn't Lua.
+				if (samples > 1000)
+					return;
 				const uint32_t n = samples > 0 ? static_cast<uint32_t>(samples) : 1;
 				p.samples += n;
 				p.vm[VmIndex(vmstate)] += n;
@@ -145,12 +174,15 @@ namespace lua_profile
 			}
 		}
 
+		bool g_profiling = false;      // this join is profiled (the profiler runs on g_state)
+
 		void StopLocked()
 		{
-			if (g_state && g_stop)
+			if (g_state && g_stop && g_profiling)
 				g_stop(g_state);
 			g_state = nullptr;
 			g_iface = nullptr;
+			g_tuned = 0;   // a state that's gone takes its settings with it
 		}
 
 		// lua_shared's CloseLuaInterface: the profiler stops before the state it samples goes.
@@ -175,6 +207,11 @@ namespace lua_profile
 			g_start = reinterpret_cast<StartFn>(GetProcAddress(shared, "luaJIT_profile_start"));
 			g_stop = reinterpret_cast<StopFn>(GetProcAddress(shared, "luaJIT_profile_stop"));
 			g_dump = reinterpret_cast<DumpFn>(GetProcAddress(shared, "luaJIT_profile_dumpstack"));
+			g_gc = reinterpret_cast<GcFn>(GetProcAddress(shared, "lua_gc"));
+			g_loadString = reinterpret_cast<LoadStringFn>(GetProcAddress(shared, "luaL_loadstring"));
+			g_pcall = reinterpret_cast<PcallFn>(GetProcAddress(shared, "lua_pcall"));
+			g_getTop = reinterpret_cast<TopFn>(GetProcAddress(shared, "lua_gettop"));
+			g_setTop = reinterpret_cast<SetTopFn>(GetProcAddress(shared, "lua_settop"));
 			using CreateFn = void* (*)(const char*, int*);
 			const auto create = reinterpret_cast<CreateFn>(GetProcAddress(shared, "CreateInterface"));
 			if (!g_start || !g_stop || !g_dump || !create)
@@ -200,11 +237,14 @@ namespace lua_profile
 		}
 	}
 
-	void Begin()
+	void Begin(bool profile)
 	{
 		StopLocked();
 		g_phases.clear();
 		g_phase = "Connecting";
+		g_profiling = profile;
+		if (!profile && !g_tune)
+			return;
 		if (!Resolve() || !WrapClose())
 			return;
 		g_armed = true;
@@ -213,6 +253,11 @@ namespace lua_profile
 	void Phase(const std::string& label)
 	{
 		g_phase = label;
+	}
+
+	void SetTune(int bits)
+	{
+		g_tune = bits & 3;
 	}
 
 	void Poke()
@@ -231,13 +276,42 @@ namespace lua_profile
 		g_armed = false;
 		g_iface = iface;
 		g_state = state;
-		g_start(state, "fi1", &OnSample, nullptr);
+		if (g_profiling)
+			g_start(state, "fi1", &OnSample, nullptr);
+		g_tuned = 0;
+#if defined(_WIN64)
+		// 64-bit only: the longer pause lets the heap grow to ~4x what's live
+		// before a cycle, and a 32-bit client has far less room for that.
+		if ((g_tune & 1) && g_gc)
+#else
+		if (false)
+#endif
+		{
+			g_oldPause = g_gc(state, kGcSetPause, 400);
+			g_tuned |= 1;
+		}
+		if ((g_tune & 2) && RunChunk(state, "jit.opt.start('hotloop=300', 'hotexit=60')"))
+			g_tuned |= 2;
 	}
 
 	std::string End()
 	{
 		g_armed = false;
-		const bool ran = g_state != nullptr || !g_phases.empty();
+		const bool ran = g_profiling && (g_state != nullptr || !g_phases.empty());
+		// The tuning back to the defaults, while the state is still there.
+		std::string tuneLine;
+		if (g_tuned)
+		{
+			if (g_state && (g_tuned & 1) && g_gc && g_oldPause > 0)
+				g_gc(g_state, kGcSetPause, g_oldPause);
+			if (g_state && (g_tuned & 2))
+				RunChunk(g_state, "jit.opt.start('hotloop=56', 'hotexit=10')");
+			char t[200];
+			std::snprintf(t, sizeof(t), "  tuned for the join:%s%s\n", (g_tuned & 1) ? " GC pause 400" : "", (g_tuned & 2) ? " JIT hotloop=300 hotexit=60" : "");
+			tuneLine = t;
+			g_tuned = 0;
+		}
+		g_profiling = ran;   // StopLocked stops the profiler only if it ran
 		StopLocked();
 		if (!ran)
 			return std::string();
@@ -247,6 +321,7 @@ namespace lua_profile
 		uint32_t total = 0, vm[5] = {};
 		out += "\nclient Lua by file (LuaJIT's profiler, one sample per ms; \"Lua\" is Lua work: interpreted, compiled, GC, JIT;\n"
 			"\"C\" is a C function the file called or the game outside Lua, charged to the next Lua to run)\n";
+		out += tuneLine;
 		auto row = [&](const detail::Count& c) {
 			std::snprintf(line, sizeof(line), "      %5u ms Lua  %5u ms C  %s\n", c.samples, c.c, c.name.c_str());
 			out += line;
@@ -291,7 +366,8 @@ namespace lua_profile
 		return out;
 	}
 #else
-	void Begin() {}
+	void Begin(bool) {}
+	void SetTune(int) {}
 	void Phase(const std::string&) {}
 	std::string End() { return std::string(); }
 	void Poke() {}

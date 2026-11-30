@@ -103,6 +103,7 @@
 #include "font_loads.h"
 #include "fs_cache.h"
 #include "file_probes.h"
+#include "lua_profile.h"
 #include "shader_count.h"
 #include "client_db.h"
 #include "file_util.h"
@@ -857,6 +858,13 @@ namespace
 	{
 		L->luabase->PushBool(file_probes::SetReadAhead(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1)));
 		return 1;
+	}
+
+	// meowy.JoinLuaTune(bits): lua_profile.h's join tuning experiment.
+	int JoinLuaTune(lua_State* L)
+	{
+		lua_profile::SetTune(L->luabase->IsType(1, Type::Number) ? static_cast<int>(L->luabase->GetNumber(1)) : 0);
+		return 0;
 	}
 
 	int FileProbesWatch(lua_State* L)
@@ -5033,6 +5041,9 @@ local probesApplied, probesAnswering
 local readAhead = meowy.Setting("meowy_read_ahead", "0",
 	"Meowy Client Pack: read the map check's small reads 1 MB ahead, about 0.2-0.4 s off every join (1 = on)")
 local readAheadOn
+-- Off by default: GC pause / JIT thresholds raised while a server's start-up Lua runs (lua_profile.h).
+local joinLuaTune = meowy.Setting("meowy_join_lua_tune", "0",
+	"Meowy Client Pack: while a server's start-up Lua runs, 1 = a longer garbage collector pause (64-bit), 2 = higher JIT thresholds, 3 = both (about 2 s off a join measured)")
 local function applyFileProbes()
 	if not meowy.FileProbes then return end
 	local want = hookAllowed("file_probes")
@@ -5053,6 +5064,7 @@ hook.Add("Think", "MeowyClientPack.FileProbes", function()
 		meowy.FileProbesAnswer(answering)
 	end
 	-- Read-ahead for small reads in order (the map check), on the same hooks.
+	if meowy.JoinLuaTune then meowy.JoinLuaTune(joinLuaTune:GetInt()) end
 	local ahead = probesApplied == true and readAhead:GetBool() and hookAllowed("file_probes")
 	if meowy.ReadAhead and ahead ~= readAheadOn then
 		readAheadOn = ahead
@@ -5667,6 +5679,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FileProbesAnswer", Guarded<FileProbesAnswer>);
 	SetFunction(LUA, "FileProbesWatch", Guarded<FileProbesWatch>);
 	SetFunction(LUA, "ReadAhead", Guarded<ReadAhead>);
+	SetFunction(LUA, "JoinLuaTune", Guarded<JoinLuaTune>);
 	SetFunction(LUA, "FileProbesCount", Guarded<FileProbesCount>);
 	SetFunction(LUA, "FileProbesState", Guarded<FileProbesState>);
 	SetFunction(LUA, "FileProbesRecent", Guarded<FileProbesRecent>);

@@ -385,6 +385,17 @@ Lua work. lua_shared's `CloseLuaInterface` is wrapped so the profiler always sto
 it samples goes. Per phase it also says how many reads were overlapped
 and how many began where the file's last read ended.
 
+**Tuning the server's start-up Lua (after 1.10.0, off by default: `meowy_join_lua_tune 3`).** The
+profile above showed LuaJIT spending ~530 ms compiling traces and ~290 ms collecting garbage while a
+server's start-up Lua runs, most of it for code that runs once. With this on, at the client state's
+first file (as for the profiler) the pack raises the state's garbage collector pause from 200 to 400
+(`lua_gc`, 64-bit only: the heap may grow to ~4x what's live before a cycle) and LuaJIT's hot
+thresholds (`jit.opt.start("hotloop=300", "hotexit=60")`, from 56 and 10, run in the state with its
+stack left as found). Both go back to the defaults once you're in game; a state that's closed first
+takes them with it. Measured on the dev server, alternating: in game after 14.8 s instead of 17.0 s
+(6 pairs, with the profiler) and 14.3 s instead of 16.3 s (8 pairs, without), and "Lua Started!" 2.0
+s instead of 3.5 s every time. `1` is the GC pause alone, `2` the thresholds alone.
+
 **Reading the map check ahead (after 1.10.0, off by default: `meowy_read_ahead 1`).** On every join
 the game checks the map by reading its file in 1 KB pieces: 68,638 reads of the map's 70 MB `.gma`
 on our dev server, all overlapped and in order. With this on, the game's main thread's small
