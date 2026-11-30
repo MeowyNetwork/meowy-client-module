@@ -2329,8 +2329,9 @@ namespace
 		return 4;
 	}
 
-	// meowy.ResilienceLastDisconnect() -> reason, secondsAgo: the engine's last
-	// "Disconnected: <reason>" line (connect_watch), or nil before the first.
+	// meowy.ResilienceLastDisconnect() -> reason, secondsAgo, address: the engine's
+	// last "Disconnected: <reason>" line (connect_watch), and the last address a
+	// join went to ("Connecting to ..."); nil before the first.
 	int ResilienceLastDisconnect(lua_State* L)
 	{
 		std::string reason;
@@ -2339,7 +2340,8 @@ namespace
 			return 0;
 		L->luabase->PushString(reason.c_str());
 		L->luabase->PushNumber(static_cast<double>(msAgo) / 1000.0);
-		return 2;
+		L->luabase->PushString(connect_watch::LastAddress().c_str());
+		return 3;
 	}
 
 	// Menu: meowy.ResilienceRestartExpected() -> bool, address: a server said it

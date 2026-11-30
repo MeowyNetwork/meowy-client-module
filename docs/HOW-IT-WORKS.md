@@ -843,7 +843,9 @@ on Meowy Network's servers.
       - While it downloads, the row shows **Getting ready · 412 MB of 1.3 GB**. If Steam didn't download
         some items, it reads **Partly ready · 2 items didn't download · Try again** ("Not ready" if none
         did), and a click checks and asks the server again. `meowy_content_get_ready <address>` does the
-        same from the console.
+        same from the console. When a second try in a row ends with items not downloaded, it reads **Not
+        ready · 2 items didn't download again · Restart Steam, then try again**: a Steam that fails the same
+        items every time usually has a stale copy of the game's Workshop info, which a restart rebuilds.
       - A server's answer is reused for 10 minutes and kept in memory only. A party's next server isn't
         asked before you follow it (see *Parties*).
       - The rule is only a list of Workshop IDs: all it can make the pack do is download Workshop items, which
@@ -1151,6 +1153,11 @@ on Meowy Network's servers.
     what other servers left in places the game shares between them: the client `sql` database and
     cookies (`garrysmod/cl.db`), and maps and files downloaded from other servers (`garrysmod/download`).
     So it stops servers reading each other's `data/` files, not every trace of where you've played.
+- **A server still starting up.** A server that just restarted turns joins away for a moment while it
+  builds its Lua pack ("The server is still starting up. Please try again in a moment.", from gluapack).
+  Whatever started the join, the pack joins that address again 5 s later, at most 8 times in a row
+  (a streak older than 2 minutes starts over), and says so in the console. Not while a rejoin (below)
+  is running: that retries by itself.
 - **Stay connected through drops** (1.6+). Once, at the main menu, the pack asks "Stay connected through
   drops?". Nothing changes unless you say yes. Then:
   - Garry's Mod waits 60 seconds for a dropped connection to come back instead of 30 (`cl_timeout 60`).
@@ -1318,6 +1325,8 @@ on Meowy Network's servers.
     those three folders of the game's own `garrysmod` folder is touched. It refuses while you're on a
     server or joining one. Afterwards the tab says what went and measures again. The game and its
     servers fetch these files again when needed, so the next join to each server is slower once.
+    The game cache's `workshop` folder (the game's unpacked copies of legacy Workshop items) is neither
+    counted in the cache's size nor cleared: unpacking them again cost 1.5–7 s on the next join.
   - **Which GPU draws the game.** It lists your graphics adapters (with Windows' own "high performance"
     and "power saving" ranking) and reads how much GPU time Windows has charged to the game on each one,
     the same numbers Task Manager shows per process. If the game is on the integrated GPU while a

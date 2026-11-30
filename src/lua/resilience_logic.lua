@@ -76,7 +76,8 @@ end
 -- settling): "retry". Anything else is the server turning the player down
 -- (ban, whitelist, password): "final". Unknown (nil): nil, decided by the clock.
 local PASSING = { "steam validation rejected", "bad server address", "timed out", "server is full",
-	"no steam logon", "steam connection lost", "connection failed", "couldn't connect" }
+	"no steam logon", "steam connection lost", "connection failed", "couldn't connect",
+	"server is still starting up" }
 function M.classifyRefusal(reason)
 	if type(reason) ~= "string" then return nil end
 	local r = reason:lower()
@@ -84,6 +85,29 @@ function M.classifyRefusal(reason)
 		if r:find(p, 1, true) then return "retry" end
 	end
 	return "final"
+end
+
+-- gluapack turns joins away while a server that just (re)started is still
+-- building its Lua pack: "The server is still starting up. Please try again in
+-- a moment." Any join the player started that ends that way is tried again,
+-- STARTUP_RETRY_DELAY seconds later, at most STARTUP_RETRY_MAX times in a row
+-- for the same address (a streak older than STARTUP_RETRY_RESET starts over).
+M.STARTUP_RETRY_DELAY = 5
+M.STARTUP_RETRY_MAX = 8
+M.STARTUP_RETRY_RESET = 120
+function M.startingUp(reason)
+	return type(reason) == "string" and reason:lower():find("server is still starting up", 1, true) ~= nil
+end
+-- streak: { address, count, last } or nil. Returns the streak to keep, and
+-- whether to try again now (after the delay) for a refusal of `address` at `now`.
+function M.startupRetry(streak, address, now)
+	if type(address) ~= "string" or address == "" then return streak, false end
+	if not streak or streak.address ~= address or now - streak.last > M.STARTUP_RETRY_RESET then
+		streak = { address = address, count = 0, last = now }
+	end
+	if streak.count >= M.STARTUP_RETRY_MAX then return streak, false end
+	streak.count, streak.last = streak.count + 1, now
+	return streak, true
 end
 
 -- Seconds before try n (1-based), with rand in [0, 1).

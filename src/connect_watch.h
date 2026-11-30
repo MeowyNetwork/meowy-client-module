@@ -31,4 +31,6 @@ namespace connect_watch
 	// ago. False if there hasn't been one. Only for how soon a failed rejoin
 	// tries again; the pack never decides anything about the player on it.
 	bool LastDisconnect(std::string& reason, unsigned long long& msAgo);
+	// The address of the last "Connecting to ..." line ("" before the first).
+	std::string LastAddress();
 }

@@ -152,6 +152,11 @@ namespace connect_watch
 		return true;
 	}
 
+	std::string LastAddress()
+	{
+		return Last();
+	}
+
 	// A command-line target is noted at start-up, some seconds before the join;
 	// it counts until the first join of the session begins.
 	bool g_firstJoin = true;
@@ -177,6 +182,7 @@ namespace connect_watch
 	void JoinStarted() {}
 	std::string Describe() { return "unsupported"; }
 	bool LastDisconnect(std::string&, unsigned long long&) { return false; }
+	std::string LastAddress() { return std::string(); }
 }
 
 #endif
