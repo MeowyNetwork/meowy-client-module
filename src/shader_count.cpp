@@ -486,6 +486,10 @@ namespace shader_count
 		using DrawUpFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
 		using DrawIndexedUpFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT, const void*, UINT);
 		using EndSceneFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*);
+		using CreateTexFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9**, HANDLE*);
+		using CreateCubeFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DCubeTexture9**, HANDLE*);
+		using CreateVbFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, DWORD, DWORD, D3DPOOL, IDirect3DVertexBuffer9**, HANDLE*);
+		using CreateIbFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DIndexBuffer9**, HANDLE*);
 		using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
 		constexpr size_t kSlots = sizeof(IDirect3DDevice9ExVtbl) / sizeof(void*);   // the longer of the two interfaces
@@ -494,7 +498,8 @@ namespace shader_count
 		// The calls that go through here: where each is in the device's table, what
 		// stands in for it, and the device's own (read again whenever Direct3D has
 		// put its own back: see Rearm).
-		enum Which { kCreateVs, kCreatePs, kSetVs, kSetPs, kDraw, kDrawIndexed, kDrawUp, kDrawIndexedUp, kEndScene, kReset, kHooks };
+		enum Which { kCreateVs, kCreatePs, kSetVs, kSetPs, kDraw, kDrawIndexed, kDrawUp, kDrawIndexedUp, kEndScene, kReset,
+			kCreateTex, kCreateCube, kCreateVb, kCreateIb, kHooks };
 		struct HookSlot
 		{
 			size_t slot;
@@ -524,6 +529,74 @@ namespace shader_count
 			return t.QuadPart;
 		}
 
+		// --- A join's Direct3D work (JoinBegin): counted from any thread ----------
+		enum JoinKind { kJFrame, kJDraw, kJFirstDraw, kJShader, kJTex, kJCube, kJVb, kJIb, kJKinds };
+		constexpr int kJoinPhases = 48;
+		std::atomic<int> g_joinPhase{ -1 };   // the bucket now, -1: not counting
+		std::atomic<uint64_t> g_jCount[kJoinPhases][kJKinds];
+		std::atomic<uint64_t> g_jTicks[kJoinPhases][kJKinds];
+		std::atomic<uint64_t> g_jSize[kJoinPhases][kJKinds];   // textures: pixels of the top level (cube: x6); buffers: bytes
+		std::vector<std::string> g_joinLabels;                    // main thread
+
+		// The join's vertex buffers by how they were asked for (usage, pool, FVF):
+		// count, time, smallest and largest. At most kVbKinds kinds; more go uncounted.
+		struct VbKind
+		{
+			DWORD usage = 0, fvf = 0;
+			D3DPOOL pool = D3DPOOL_DEFAULT;
+			uint32_t count = 0, minLength = 0, maxLength = 0;
+			long long ticks = 0;
+			std::string phase;   // where the first of them was made
+		};
+		constexpr size_t kVbKinds = 8;
+		std::mutex g_vbLock;
+		std::vector<VbKind> g_vbKinds;
+
+		void NoteVbKind(DWORD usage, DWORD fvf, D3DPOOL pool, UINT length, long long ticks)
+		{
+			std::lock_guard<std::mutex> lock(g_vbLock);
+			for (VbKind& k : g_vbKinds)
+			{
+				if (k.usage == usage && k.fvf == fvf && k.pool == pool)
+				{
+					++k.count;
+					k.ticks += ticks;
+					k.minLength = length < k.minLength ? length : k.minLength;
+					k.maxLength = length > k.maxLength ? length : k.maxLength;
+					return;
+				}
+			}
+			if (g_vbKinds.size() >= kVbKinds)
+				return;
+			VbKind k;
+			k.usage = usage;
+			k.fvf = fvf;
+			k.pool = pool;
+			k.count = 1;
+			k.ticks = ticks;
+			k.minLength = k.maxLength = length;
+			const int p = g_joinPhase.load();
+			k.phase = p >= 0 && p < static_cast<int>(g_joinLabels.size()) ? g_joinLabels[p] : std::string("?");
+			g_vbKinds.push_back(k);
+		}
+
+		inline bool JoinOn()
+		{
+			return g_joinPhase.load(std::memory_order_relaxed) >= 0;
+		}
+
+		void JoinNote(JoinKind kind, long long ticks, uint64_t size)
+		{
+			const int p = g_joinPhase.load(std::memory_order_relaxed);
+			if (p < 0 || p >= kJoinPhases)
+				return;
+			g_jCount[p][kind].fetch_add(1, std::memory_order_relaxed);
+			if (ticks > 0)
+				g_jTicks[p][kind].fetch_add(static_cast<uint64_t>(ticks), std::memory_order_relaxed);
+			if (size)
+				g_jSize[p][kind].fetch_add(size, std::memory_order_relaxed);
+		}
+
 		// Nothing may leave a hook into the game's code: the count is the only thing at stake.
 		void NoteGuarded(const DWORD* code, bool pixel, const void* object)
 		{
@@ -541,7 +614,9 @@ namespace shader_count
 		{
 			const long long began = Ticks();
 			const HRESULT hr = Original<CreateVsFn>(kCreateVs)(self, code, out);
-			g_makeTicks.fetch_add(Ticks() - began, std::memory_order_relaxed);
+			const long long took = Ticks() - began;
+			g_makeTicks.fetch_add(took, std::memory_order_relaxed);
+			JoinNote(kJShader, took, 0);
 			if (SUCCEEDED(hr))
 				NoteGuarded(code, false, out ? *out : nullptr);
 			return hr;
@@ -551,7 +626,9 @@ namespace shader_count
 		{
 			const long long began = Ticks();
 			const HRESULT hr = Original<CreatePsFn>(kCreatePs)(self, code, out);
-			g_makeTicks.fetch_add(Ticks() - began, std::memory_order_relaxed);
+			const long long took = Ticks() - began;
+			g_makeTicks.fetch_add(took, std::memory_order_relaxed);
+			JoinNote(kJShader, took, 0);
 			if (SUCCEEDED(hr))
 				NoteGuarded(code, true, out ? *out : nullptr);
 			return hr;
@@ -581,6 +658,8 @@ namespace shader_count
 		// A draw with a shader nothing was drawn with before (in this clip state):
 		// that is when the driver compiles it. The call is timed.
 #define MEOWY_FIRST_DRAW(call)                                   \
+		if (JoinOn())                                            \
+			JoinNote(kJDraw, 0, 0);                              \
 		if (!detail::AnyBound())                                 \
 			return call;                                         \
 		const uint32_t clip = ClipNow(self);                     \
@@ -588,7 +667,9 @@ namespace shader_count
 			return call;                                         \
 		const long long began = Ticks();                         \
 		const HRESULT hr = call;                                 \
-		detail::MarkDrawn(Ticks() - began, clip);                \
+		const long long took = Ticks() - began;                  \
+		detail::MarkDrawn(took, clip);                           \
+		JoinNote(kJFirstDraw, took, 0);                          \
 		return hr;
 
 		HRESULT STDMETHODCALLTYPE HookDraw(IDirect3DDevice9* self, D3DPRIMITIVETYPE type, UINT start, UINT count)
@@ -612,6 +693,59 @@ namespace shader_count
 			MEOWY_FIRST_DRAW(Original<DrawIndexedUpFn>(kDrawIndexedUp)(self, type, minIndex, vertices, count, indices, format, data, stride))
 		}
 #undef MEOWY_FIRST_DRAW
+
+		// Resources made while a join loads: timed and counted, nothing else.
+		HRESULT STDMETHODCALLTYPE HookCreateTex(IDirect3DDevice9* self, UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT format,
+			D3DPOOL pool, IDirect3DTexture9** out, HANDLE* shared)
+		{
+			if (!JoinOn())
+				return Original<CreateTexFn>(kCreateTex)(self, w, h, levels, usage, format, pool, out, shared);
+			const long long began = Ticks();
+			const HRESULT hr = Original<CreateTexFn>(kCreateTex)(self, w, h, levels, usage, format, pool, out, shared);
+			JoinNote(kJTex, Ticks() - began, static_cast<uint64_t>(w) * h);
+			return hr;
+		}
+
+		HRESULT STDMETHODCALLTYPE HookCreateCube(IDirect3DDevice9* self, UINT edge, UINT levels, DWORD usage, D3DFORMAT format,
+			D3DPOOL pool, IDirect3DCubeTexture9** out, HANDLE* shared)
+		{
+			if (!JoinOn())
+				return Original<CreateCubeFn>(kCreateCube)(self, edge, levels, usage, format, pool, out, shared);
+			const long long began = Ticks();
+			const HRESULT hr = Original<CreateCubeFn>(kCreateCube)(self, edge, levels, usage, format, pool, out, shared);
+			JoinNote(kJCube, Ticks() - began, static_cast<uint64_t>(edge) * edge * 6);
+			return hr;
+		}
+
+		HRESULT STDMETHODCALLTYPE HookCreateVb(IDirect3DDevice9* self, UINT length, DWORD usage, DWORD fvf, D3DPOOL pool,
+			IDirect3DVertexBuffer9** out, HANDLE* shared)
+		{
+			if (!JoinOn())
+				return Original<CreateVbFn>(kCreateVb)(self, length, usage, fvf, pool, out, shared);
+			const long long began = Ticks();
+			const HRESULT hr = Original<CreateVbFn>(kCreateVb)(self, length, usage, fvf, pool, out, shared);
+			const long long took = Ticks() - began;
+			JoinNote(kJVb, took, length);
+			try
+			{
+				NoteVbKind(usage, fvf, pool, length, took);
+			}
+			catch (...)
+			{
+			}
+			return hr;
+		}
+
+		HRESULT STDMETHODCALLTYPE HookCreateIb(IDirect3DDevice9* self, UINT length, DWORD usage, D3DFORMAT format, D3DPOOL pool,
+			IDirect3DIndexBuffer9** out, HANDLE* shared)
+		{
+			if (!JoinOn())
+				return Original<CreateIbFn>(kCreateIb)(self, length, usage, format, pool, out, shared);
+			const long long began = Ticks();
+			const HRESULT hr = Original<CreateIbFn>(kCreateIb)(self, length, usage, format, pool, out, shared);
+			JoinNote(kJIb, Ticks() - began, length);
+			return hr;
+		}
 
 		// --- Warming, on the game's device --------------------------------------
 		// Built on the main thread before g_warmReady, read on the thread that
@@ -763,6 +897,8 @@ namespace shader_count
 		// Before the game's EndScene: still inside its frame, after its own drawing.
 		HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* self)
 		{
+			if (JoinOn())
+				JoinNote(kJFrame, 0, 0);
 			if (g_warmReady.load(std::memory_order_acquire) && g_warmAllowed.load(std::memory_order_relaxed) && !g_warmStopped.load(std::memory_order_relaxed)
 				&& static_cast<void*>(self) == g_device && g_warmNext.load(std::memory_order_relaxed) < g_warmSet.pairs.size())
 			{
@@ -793,6 +929,10 @@ namespace shader_count
 			{ MEOWY_SLOT(DrawIndexedPrimitiveUP), reinterpret_cast<void*>(&HookDrawIndexedUp) },
 			{ MEOWY_SLOT(EndScene), reinterpret_cast<void*>(&HookEndScene) },
 			{ MEOWY_SLOT(Reset), reinterpret_cast<void*>(&HookReset) },
+			{ MEOWY_SLOT(CreateTexture), reinterpret_cast<void*>(&HookCreateTex) },
+			{ MEOWY_SLOT(CreateCubeTexture), reinterpret_cast<void*>(&HookCreateCube) },
+			{ MEOWY_SLOT(CreateVertexBuffer), reinterpret_cast<void*>(&HookCreateVb) },
+			{ MEOWY_SLOT(CreateIndexBuffer), reinterpret_cast<void*>(&HookCreateIb) },
 		};
 #undef MEOWY_SLOT
 
@@ -1292,6 +1432,75 @@ namespace shader_count
 		return g_device != nullptr;
 	}
 
+	void JoinBegin()
+	{
+		g_joinPhase = -1;
+		for (int p = 0; p < kJoinPhases; ++p)
+			for (int k = 0; k < kJKinds; ++k)
+			{
+				g_jCount[p][k] = 0;
+				g_jTicks[p][k] = 0;
+				g_jSize[p][k] = 0;
+			}
+		g_joinLabels.assign(1, "Connecting");
+		{
+			std::lock_guard<std::mutex> lock(g_vbLock);
+			g_vbKinds.clear();
+		}
+		if (g_device)
+			g_joinPhase = 0;
+	}
+
+	void JoinPhase(const std::string& label)
+	{
+		if (g_joinPhase.load() < 0 || g_joinLabels.empty() || g_joinLabels.back() == label)
+			return;
+		if (static_cast<int>(g_joinLabels.size()) >= kJoinPhases)
+			return;   // the rest stays under the last phase
+		g_joinLabels.push_back(label);
+		g_joinPhase = static_cast<int>(g_joinLabels.size()) - 1;
+	}
+
+	std::string JoinEnd()
+	{
+		const int last = g_joinPhase.exchange(-1);
+		if (last < 0)
+			return std::string();
+		const double perMs = static_cast<double>(g_ticksPerSecond) / 1000.0;
+		auto ms = [&](int p, int k) { return static_cast<double>(g_jTicks[p][k].load()) / perMs; };
+		std::string out = "\nDirect3D by phase (the game's device; any thread)\n";
+		char line[600];
+		for (int p = 0; p <= last && p < static_cast<int>(g_joinLabels.size()); ++p)
+		{
+			bool any = false;
+			for (int k = 0; k < kJKinds; ++k)
+				any = any || g_jCount[p][k].load() != 0;
+			if (!any)
+				continue;
+			std::snprintf(line, sizeof(line),
+				"  %s: %llu frames, %llu draws (%llu first with a new shader, %.0f ms), %llu shaders made %.0f ms; "
+				"%llu textures (%.1f Mpx) %.0f ms, %llu cube %.0f ms, %llu vertex buffers (%.1f MB) %.0f ms, %llu index buffers (%.1f MB) %.0f ms\n",
+				g_joinLabels[p].c_str(),
+				static_cast<unsigned long long>(g_jCount[p][kJFrame].load()), static_cast<unsigned long long>(g_jCount[p][kJDraw].load()),
+				static_cast<unsigned long long>(g_jCount[p][kJFirstDraw].load()), ms(p, kJFirstDraw),
+				static_cast<unsigned long long>(g_jCount[p][kJShader].load()), ms(p, kJShader),
+				static_cast<unsigned long long>(g_jCount[p][kJTex].load()), static_cast<double>(g_jSize[p][kJTex].load()) / 1e6, ms(p, kJTex),
+				static_cast<unsigned long long>(g_jCount[p][kJCube].load()), ms(p, kJCube),
+				static_cast<unsigned long long>(g_jCount[p][kJVb].load()), static_cast<double>(g_jSize[p][kJVb].load()) / 1e6, ms(p, kJVb),
+				static_cast<unsigned long long>(g_jCount[p][kJIb].load()), static_cast<double>(g_jSize[p][kJIb].load()) / 1e6, ms(p, kJIb));
+			out += line;
+		}
+		std::lock_guard<std::mutex> lock(g_vbLock);
+		for (const VbKind& k : g_vbKinds)
+		{
+			std::snprintf(line, sizeof(line), "  vertex buffers usage 0x%lx pool %d fvf 0x%lx: %u, %u-%u bytes, %.0f ms (first in %s)\n",
+				static_cast<unsigned long>(k.usage), static_cast<int>(k.pool), static_cast<unsigned long>(k.fvf), k.count, k.minLength, k.maxLength,
+				static_cast<double>(k.ticks) / perMs, k.phase.c_str());
+			out += line;
+		}
+		return out;
+	}
+
 	namespace detail
 	{
 		size_t WarmRound()
@@ -1476,6 +1685,9 @@ namespace shader_count
 	bool Install(std::string& why) { why = "unsupported"; return false; }
 	bool Uninstall() { return true; }
 	bool Installed() { return false; }
+	void JoinBegin() {}
+	void JoinPhase(const std::string&) {}
+	std::string JoinEnd() { return std::string(); }
 	Totals Read() { return Totals(); }
 	std::string Describe() { return "unsupported"; }
 }

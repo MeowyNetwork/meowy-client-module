@@ -37,6 +37,19 @@ namespace shader_count
 {
 	// Main thread, at the menu.
 	bool Install(std::string& why);
+
+	// --- A join's Direct3D work, phase by phase (with the join profile) --------
+	// While the hooks are in place and a profiled join loads, the device's calls
+	// are counted per phase of the join (any thread: the render thread makes most
+	// of them): frames (EndScene), draws, first draws with a new shader (the
+	// driver compiling, timed), shaders made, and, timed, the textures, cube
+	// textures, vertex and index buffers created (CreateTexture, CreateCubeTexture,
+	// CreateVertexBuffer, CreateIndexBuffer go through here too, counted only).
+	// Main thread: JoinBegin, JoinPhase (the same labels as hitch_sampler's),
+	// JoinEnd (the text for join_profile.txt, "" when the hooks aren't in place).
+	void JoinBegin();
+	void JoinPhase(const std::string& label);
+	std::string JoinEnd();
 	bool Uninstall();
 	bool Installed();
 

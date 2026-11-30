@@ -383,7 +383,12 @@ collection, the JIT compiler) or C (a C function the file called, or the game ou
 LuaJIT charges to the next Lua to run). Per phase, per addon or gamemode, and the files with the most
 Lua work. lua_shared's `CloseLuaInterface` is wrapped so the profiler always stops before the state
 it samples goes. Per phase it also says how many reads were overlapped
-and how many began where the file's last read ended.
+and how many began where the file's last read ended. With the shader count on (`meowy_shader_count
+1`), it also has the game's Direct3D work per phase: frames, draws, first draws with a new shader
+(the driver compiling), shaders made, and the textures, cube textures, vertex and index buffers
+created, each timed (CreateTexture, CreateCubeTexture, CreateVertexBuffer and CreateIndexBuffer go
+through the same device hooks, counted only), plus the join's vertex buffers by how they were asked
+for.
 
 **Tuning the server's start-up Lua (after 1.10.0, off by default: `meowy_join_lua_tune 3`).** The
 profile above showed LuaJIT spending ~530 ms compiling traces and ~290 ms collecting garbage while a
