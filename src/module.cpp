@@ -5080,13 +5080,13 @@ end)
 local fastProbes = meowy.Setting("meowy_fast_file_probes", "0",
 	"Meowy Client Pack: answer the game's checks for files that aren't there from folder listings, while a server loads and while you play (1 = on)")
 local probesApplied, probesAnswering
--- Off by default: the game's small reads of a file in order answered from 1 MB read ahead (file_probes.h).
-local readAhead = meowy.Setting("meowy_read_ahead", "0",
-	"Meowy Client Pack: read the map check's small reads 1 MB ahead, about 0.2-0.4 s off every join (1 = on)")
+-- On by default: the game's small reads of a file in order answered from 1 MB read ahead (file_probes.h).
+local readAhead = meowy.Setting("meowy_read_ahead", "1",
+	"Meowy Client Pack: read the map check's small reads 1 MB ahead, about 0.2-0.4 s off every join (0 = off)")
 local readAheadOn
--- Off by default: GC pause / JIT thresholds raised while a server's start-up Lua runs (lua_profile.h).
-local joinLuaTune = meowy.Setting("meowy_join_lua_tune", "0",
-	"Meowy Client Pack: while a server's start-up Lua runs, 1 = a longer garbage collector pause (64-bit), 2 = higher JIT thresholds, 3 = both (about 2 s off a join measured)")
+-- On by default (3): GC pause / JIT thresholds raised while a server's start-up Lua runs (lua_profile.h).
+local joinLuaTune = meowy.Setting("meowy_join_lua_tune", "3",
+	"Meowy Client Pack: while a server's start-up Lua runs, 1 = a longer garbage collector pause (64-bit), 2 = higher JIT thresholds, 3 = both (about 2 s off a join measured; 0 = off)")
 local function applyFileProbes()
 	if not meowy.FileProbes then return end
 	local want = hookAllowed("file_probes")
@@ -5154,9 +5154,9 @@ end)
 local shaderWarm = meowy.Setting("meowy_shader_warm", "0",
 	"Meowy Client Pack: compile the shaders this PC used before, at the menu, so new things appear without the driver's pause (1 = on; takes effect at the menu)")
 -- Recycling the small vertex buffers every join of a map makes again (shader_count.h,
--- "Vertex buffer recycling"). Needs the same device hooks; off by default.
-local vbRecycle = meowy.Setting("meowy_vb_recycle", "0",
-	"Meowy Client Pack: keep the small vertex buffers a map makes when you leave, and give them back on the next join (1 = on; takes effect at the menu)")
+-- "Vertex buffer recycling"). Needs the same device hooks (puts them in); on by default.
+local vbRecycle = meowy.Setting("meowy_vb_recycle", "1",
+	"Meowy Client Pack: keep the small vertex buffers a map makes when you leave, and give them back on the next join (0 = off; takes effect at the menu)")
 local shadersApplied, warmApplied, warmAllowedNow, recycleApplied
 local warmSavedAt, warmWasAway = 0, false
 local function applyShaderCount()
@@ -5215,10 +5215,10 @@ hook.Add("Think", "MeowyClientPack.ShaderCount", function()
 	end
 	warmWasAway = away
 end)
--- The join's Workshop items without one frame per item (workshop_fast.h): off by
--- default, put in or changed at the menu only.
-local fastWorkshop = meowy.Setting("meowy_fast_workshop", "0",
-	"Meowy Client Pack: check the server's installed Workshop items several per frame while joining, not one (1 = on; takes effect at the menu)")
+-- The join's Workshop items without one frame per item (workshop_fast.h): on by
+-- default (64-bit, the client.dll build it was read from), put in or changed at the menu only.
+local fastWorkshop = meowy.Setting("meowy_fast_workshop", "1",
+	"Meowy Client Pack: check the server's installed Workshop items several per frame while joining, not one (0 = off; takes effect at the menu)")
 local fastWorkshopApplied
 hook.Add("Think", "MeowyClientPack.FastWorkshop", function()
 	if not meowy.FastWorkshop or IsInLoading() or IsInGame() then return end
