@@ -215,6 +215,9 @@ check("refusal: unknown -> nil", M.classifyRefusal(nil), nil)
 local UP = "The server is still starting up. Please try again in a moment."
 check("refusal: still starting up -> retry", M.classifyRefusal(UP), "retry")
 check("starting up: gluapack's line", M.startingUp(UP), true)
+local REPACK = "Sorry! We're just getting some stuff ready - this server will be ready to join in a few seconds, just rejoin! Thank you for your patience"
+check("starting up: Meowy's repack kick", M.startingUp(REPACK), true)
+check("refusal: repack kick -> retry", M.classifyRefusal(REPACK), "retry")
 check("starting up: other reasons", M.startingUp("You are banned from this server"), false)
 check("starting up: nil", M.startingUp(nil), false)
 do
