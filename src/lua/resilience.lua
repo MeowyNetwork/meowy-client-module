@@ -797,8 +797,8 @@ local function openSettings(startTab)
 			"The first time a server shows you something new, the game looks for each of its files in every search "
 			.. "folder, and each folder that doesn't have it costs a failed question to Windows: that is a large part "
 			.. "of the stutter when new things appear. With this on, the pack answers from each folder's list of files, "
-			.. "read once, while a server loads and while you play. New and off by default. A file another program puts "
-			.. "in the game's folders while you play may not be seen until the next join.", S(10))
+			.. "read once, while a server loads and while you play. New and off by default. While you play it has Windows "
+			.. "watch the game's folders, so a file another program adds (a download, a file you save) is still found.", S(10))
 		settingToggle(blocks, "meowy_frame_recorder", "Measure how smoothly the game runs",
 			"Counts frame times while you play: the average, the 1% low, and each hitch with the files the game opened "
 			.. "during it. Kept on this PC only; meowy_frames_status in the console shows it.", S(10))

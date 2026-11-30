@@ -103,6 +103,7 @@
 #include "font_loads.h"
 #include "fs_cache.h"
 #include "file_probes.h"
+#include "shader_count.h"
 #include "file_util.h"
 #include "hardware.h"
 #include "hitch_sampler.h"
@@ -884,6 +885,13 @@ namespace
 		LUA->SetField(-2, "allCalls");
 		LUA->PushNumber(static_cast<double>(fs_cache::WatchAnswered()));
 		LUA->SetField(-2, "openAnswered");
+		{
+			const shader_count::Totals shaders = shader_count::Read();
+			LUA->PushNumber(static_cast<double>(shaders.made));
+			LUA->SetField(-2, "shadersMade");
+			LUA->PushNumber(static_cast<double>(shaders.distinct));
+			LUA->SetField(-2, "shadersNew");
+		}
 		return 5;
 	}
 
@@ -905,6 +913,28 @@ namespace
 			LUA->SetField(-2, "path");
 			LUA->SetTable(-3);
 		}
+		return 1;
+	}
+
+	// Menu only (shader_count.h). meowy.ShaderCount(on) -> true | false, reason: the two
+	// hooks on the game's Direct3D device in or out. meowy.ShaderCountState() -> text.
+	int ShaderCount(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const bool on = LUA->IsType(1, Type::Bool) && LUA->GetBool(1);
+		std::string why;
+		const bool ok = on ? shader_count::Install(why) : shader_count::Uninstall();
+		LUA->PushBool(ok);
+		if (ok)
+			return 1;
+		LUA->PushString(why.empty() ? "couldn't be taken out (something else changed the device since)" : why.c_str());
+		return 2;
+	}
+
+	int ShaderCountState(lua_State* L)
+	{
+		const std::string text = shader_count::Describe();
+		L->luabase->PushString(text.c_str());
 		return 1;
 	}
 
@@ -4940,6 +4970,31 @@ hook.Add("Think", "MeowyClientPack.FileProbes", function()
 		meowy.FileProbesAnswer(answering)
 	end
 end)
+-- Counting the shaders the game makes (shader_count.h): which frames make new
+-- ones, how many a session uses. Two hooks on the game's Direct3D device that
+-- change nothing; off by default, and put in or taken out at the menu only.
+local shaderCount = meowy.Setting("meowy_shader_count", "0",
+	"Meowy Client Pack: count the shaders the game makes, for finding out what a hitch compiled (1 = on; takes effect at the menu)")
+local shadersApplied
+local function applyShaderCount()
+	if not meowy.ShaderCount then return end
+	local want = shaderCount:GetBool() and hookAllowed("shader_count")
+	if want == shadersApplied then return end
+	shadersApplied = want
+	local ok, why = meowy.ShaderCount(want)
+	hookResult("shader_count", want, ok, why)
+	if not ok then print("[Meowy Client Pack] shader count: " .. tostring(why)) end
+end
+if startsAtMenu then applyShaderCount() end
+hook.Add("Think", "MeowyClientPack.ShaderCount", function()
+	if not meowy.ShaderCount then return end
+	if not (IsInLoading() or IsInGame()) then applyShaderCount() end
+end)
+concommand.Add("meowy_shader_count_status", function()
+	if not meowy.ShaderCountState then return end
+	print("[Meowy Client Pack] shader count: " .. (shaderCount:GetBool() and "on" or "off (meowy_shader_count 0)") .. ", " .. meowy.ShaderCountState())
+end)
+
 -- meowy_fast_file_probes_recent: the last checks the game made, and how each ended
 -- (A: answered "file not found", P: answered "path not found", M: Windows said
 -- not found, O: found). For finding out what a burst of them is.
@@ -5448,6 +5503,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FileProbesCount", Guarded<FileProbesCount>);
 	SetFunction(LUA, "FileProbesState", Guarded<FileProbesState>);
 	SetFunction(LUA, "FileProbesRecent", Guarded<FileProbesRecent>);
+	SetFunction(LUA, "ShaderCount", Guarded<ShaderCount>);
+	SetFunction(LUA, "ShaderCountState", Guarded<ShaderCountState>);
 	SetFunction(LUA, "FastFileChecksState", Guarded<FastFileChecksState>);
 	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
 	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);
