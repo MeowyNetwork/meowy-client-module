@@ -44,7 +44,8 @@ namespace loading_screen
 	void Park();
 	// From GameDetails; the SteamID64 lets the web page greet the player.
 	void Details(const std::string& serverName, const std::string& map, const std::string& steamid);
-	void Status(const std::string& status);
+	// frames: the loading frames since the last status (for the join profile).
+	void Status(const std::string& status, unsigned frames = 0);
 	void ClientLuaStarted();
 	// The loading panel closed and the game is in: hold until Done (or a
 	// time-out), then fade out.

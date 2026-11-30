@@ -321,6 +321,28 @@ namespace hitch_sampler
 
 namespace hitch_sampler
 {
+	std::string JoinPacing(unsigned frames, double ms, const std::vector<float>& lineGapMs, const std::vector<unsigned>& lineFrames)
+	{
+		std::string out;
+		char line[300];
+		if (frames > 0)
+		{
+			std::snprintf(line, sizeof(line), "           frames: %u (one every %.0f ms)\n", frames, ms / frames);
+			out += line;
+		}
+		if (lineGapMs.size() >= 2 && lineGapMs.size() == lineFrames.size())
+		{
+			std::vector<float> gaps = lineGapMs;
+			std::vector<unsigned> fr = lineFrames;
+			std::sort(gaps.begin(), gaps.end());
+			std::sort(fr.begin(), fr.end());
+			std::snprintf(line, sizeof(line), "           lines: %zu more, one every %.0f ms (median; longest %.0f ms), %u frames each (median; most %u)\n",
+				gaps.size(), gaps[gaps.size() / 2], gaps.back(), fr[fr.size() / 2], fr.back());
+			out += line;
+		}
+		return out;
+	}
+
 	std::string JoinPhaseOf(const std::string& status)
 	{
 		std::string s = status;
@@ -432,7 +454,11 @@ namespace hitch_sampler
 		struct JoinPhaseAt
 		{
 			std::string label;
-			long long at;
+			long long at = 0;
+			unsigned frames = 0;            // loading frames in it
+			long long lastLine = 0;         // its last line's time
+			std::vector<float> lineGapMs;   // from one line to the next
+			std::vector<unsigned> lineFrames;
 		};
 		std::atomic<bool> g_joinOn{ false };
 		std::vector<JoinSample> g_joinSamples;
@@ -941,7 +967,10 @@ namespace hitch_sampler
 			g_joinSamples.clear();
 			g_joinSamples.reserve(4096);
 			g_joinPhases.clear();
-			g_joinPhases.push_back({ "Connecting", Now() });
+			JoinPhaseAt first;
+			first.label = "Connecting";
+			first.at = first.lastLine = Now();
+			g_joinPhases.push_back(first);
 		}
 		catch (...)
 		{
@@ -951,20 +980,40 @@ namespace hitch_sampler
 		g_joinOn = true;
 	}
 
-	void JoinPhase(const std::string& label)
+	void JoinPhase(const std::string& label, unsigned frames)
 	{
 		if (!g_joinOn.load())
 			return;
 		std::lock_guard<std::mutex> lock(g_lock);
-		if (!g_joinPhases.empty() && g_joinPhases.back().label == label)
-			return;
+		const long long now = Now();
 		try
 		{
-			g_joinPhases.push_back({ label, Now() });
+			if (!g_joinPhases.empty())
+			{
+				JoinPhaseAt& last = g_joinPhases.back();
+				last.frames += frames;
+				if (last.label == label)
+				{
+					// One more line of the same phase (the next Workshop item).
+					last.lineGapMs.push_back(static_cast<float>(static_cast<double>(now - last.lastLine) / static_cast<double>(g_qpcPerMs)));
+					last.lineFrames.push_back(frames);
+					last.lastLine = now;
+					return;
+				}
+			}
+			JoinPhaseAt next;
+			next.label = label;
+			next.at = next.lastLine = now;
+			g_joinPhases.push_back(next);
 		}
 		catch (...)
 		{
 		}
+	}
+
+	bool Joining()
+	{
+		return g_joinOn.load();
 	}
 
 	std::string JoinEnd()
@@ -989,6 +1038,7 @@ namespace hitch_sampler
 			const double ms = static_cast<double>(to - from) / static_cast<double>(g_qpcPerMs);
 			std::snprintf(line, sizeof(line), "%7.0f ms  %s  (%zu samples)\n", ms, g_joinPhases[p].label.c_str(), mine.size());
 			out += line;
+			out += JoinPacing(g_joinPhases[p].frames, ms, g_joinPhases[p].lineGapMs, g_joinPhases[p].lineFrames);
 			if (mine.size() < 5)
 				continue;
 			const Report r = Tally(mine, g_modules, LabelLocked);
@@ -1052,8 +1102,9 @@ namespace hitch_sampler
 	void Beat() {}
 	void Idle() {}
 	void JoinBegin() {}
-	void JoinPhase(const std::string&) {}
+	void JoinPhase(const std::string&, unsigned) {}
 	std::string JoinEnd() { return std::string(); }
+	bool Joining() { return false; }
 	Report Last() { return Report(); }
 	unsigned long long Suspensions() { return 0; }
 }

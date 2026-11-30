@@ -1,8 +1,12 @@
 #include "file_probes.h"
 #include "fs_cache.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
+#include <unordered_map>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -73,6 +77,50 @@ namespace file_probes
 		{
 			g_answering = on;
 		}
+
+		std::string ShortPath(const char* path)
+		{
+			if (!path)
+				return std::string();
+			std::string p(path);
+			for (char& c : p)
+			{
+				if (c == '\\')
+					c = '/';
+				else if (c >= 'A' && c <= 'Z')
+					c = static_cast<char>(c - 'A' + 'a');
+			}
+			// A Workshop item's own folder: ".../workshop/content/4000/<id>/rest" -> "workshop/rest".
+			const std::string ws = "/workshop/content/4000/";
+			size_t at = p.rfind(ws);
+			if (at != std::string::npos)
+			{
+				const size_t slash = p.find('/', at + ws.size());
+				return slash == std::string::npos ? std::string("workshop") : "workshop/" + p.substr(slash + 1);
+			}
+			const std::string game = "garrysmod/";
+			at = p.rfind(game);
+			if (at != std::string::npos)
+				return p.substr(at + game.size());
+			// Anything else (Steam, Windows): its last 80 characters.
+			return p.size() > 80 ? p.substr(p.size() - 80) : p;
+		}
+
+		std::string FolderKey(const char* path)
+		{
+			const std::string p = ShortPath(path);
+			const size_t last = p.rfind('/');
+			const std::string name = last == std::string::npos ? p : p.substr(last + 1);
+			const size_t dot = name.rfind('.');
+			const std::string ext = dot == std::string::npos ? std::string("(no extension)") : "*" + name.substr(dot);
+			if (last == std::string::npos)
+				return "(top) " + ext;
+			const std::string dirs = p.substr(0, last);
+			size_t second = dirs.find('/');
+			if (second != std::string::npos)
+				second = dirs.find('/', second + 1);
+			return (second == std::string::npos ? dirs : dirs.substr(0, second)) + " " + ext;
+		}
 	}
 
 #ifdef _WIN32
@@ -140,9 +188,103 @@ namespace file_probes
 			return t.QuadPart;
 		}
 
+		double Since(long long began)
+		{
+			return g_qpcFrequency > 0 && began ? static_cast<double>(Qpc() - began) * 1000.0 / static_cast<double>(g_qpcFrequency) : 0;
+		}
+
 		bool Watched()
 		{
 			return g_watch.load(std::memory_order_relaxed) && GetCurrentThreadId() == g_watchThread.load(std::memory_order_relaxed);
+		}
+
+		// --- A join's file work (JoinBegin): the joining thread only ---------------
+		struct JoinSide
+		{
+			uint64_t opens = 0, missed = 0, answered = 0, reads = 0, readBytes = 0, smallReads = 0;
+			double openMs = 0, readMs = 0;
+		};
+		struct JoinBucket
+		{
+			std::string label;
+			JoinSide fs, engine;
+			std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> folders;   // key -> asked, not there
+			std::unordered_map<std::string, std::pair<uint32_t, uint64_t>> files;     // short path -> reads, bytes
+		};
+		constexpr size_t kJoinKeys = 4000, kJoinHandles = 20000;
+		constexpr DWORD kSmallRead = 4096;
+		std::atomic<bool> g_join{ false };
+		std::atomic<DWORD> g_joinThread{ 0 };
+		std::vector<JoinBucket> g_joinBuckets;
+		std::unordered_map<HANDLE, std::string> g_joinHandles;
+
+		bool Joining()
+		{
+			return g_join.load(std::memory_order_relaxed) && GetCurrentThreadId() == g_joinThread.load(std::memory_order_relaxed);
+		}
+
+		// Nothing may leave a hook: a failed allocation just isn't counted.
+		void JoinOpen(bool engine, const char* path, bool answered, bool notThere, double ms, HANDLE h)
+		{
+			if (g_joinBuckets.empty())
+				return;
+			try
+			{
+				JoinBucket& b = g_joinBuckets.back();
+				JoinSide& side = engine ? b.engine : b.fs;
+				++side.opens;
+				if (notThere)
+					++side.missed;
+				if (answered)
+					++side.answered;
+				side.openMs += ms;
+				if (!path)
+					return;
+				const std::string key = (engine ? "[engine] " : "") + detail::FolderKey(path);
+				auto it = b.folders.find(key);
+				if (it == b.folders.end() && b.folders.size() < kJoinKeys)
+					it = b.folders.emplace(key, std::make_pair(0u, 0u)).first;
+				if (it != b.folders.end())
+				{
+					++it->second.first;
+					if (notThere)
+						++it->second.second;
+				}
+				if (h != nullptr && h != INVALID_HANDLE_VALUE && (g_joinHandles.size() < kJoinHandles || g_joinHandles.count(h)))
+					g_joinHandles[h] = detail::ShortPath(path);
+			}
+			catch (...)
+			{
+			}
+		}
+
+		void JoinRead(bool engine, HANDLE h, DWORD length, double ms)
+		{
+			if (g_joinBuckets.empty())
+				return;
+			try
+			{
+				JoinBucket& b = g_joinBuckets.back();
+				JoinSide& side = engine ? b.engine : b.fs;
+				++side.reads;
+				side.readBytes += length;
+				if (length <= kSmallRead)
+					++side.smallReads;
+				side.readMs += ms;
+				const auto known = g_joinHandles.find(h);
+				const std::string key = (engine ? "[engine] " : "") + (known == g_joinHandles.end() ? std::string("(opened before the join)") : known->second);
+				auto it = b.files.find(key);
+				if (it == b.files.end() && b.files.size() < kJoinKeys)
+					it = b.files.emplace(key, std::make_pair(0u, 0ull)).first;
+				if (it != b.files.end())
+				{
+					++it->second.first;
+					it->second.second += length;
+				}
+			}
+			catch (...)
+			{
+			}
 		}
 
 		// Before Windows is asked: true when the listing says the name isn't
@@ -212,6 +354,7 @@ namespace file_probes
 		HANDLE WINAPI HookCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
 		{
 			const bool watched = Watched();
+			const bool joining = Joining();
 			bool writes = false;
 			DWORD says = ERROR_FILE_NOT_FOUND;
 			if (Skip(path, access, disposition, &writes, &says))
@@ -219,14 +362,18 @@ namespace file_probes
 				CountAnswered(watched);
 				if (watched)
 					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', path);
+				if (joining)
+					JoinOpen(false, path, true, true, 0, nullptr);
 				SetLastError(says);
 				return INVALID_HANDLE_VALUE;
 			}
-			const long long began = watched ? Qpc() : 0;
+			const long long began = watched || joining ? Qpc() : 0;
 			const HANDLE h = g_createA(path, access, share, sa, disposition, flags, tmpl);
 			const DWORD error = GetLastError();
 			if (watched)
 				Note(h == INVALID_HANDLE_VALUE ? 'M' : 'O', path);
+			if (joining)
+				JoinOpen(false, path, false, h == INVALID_HANDLE_VALUE && NotFound(error), Since(began), h);
 			After(path, writes);
 			CountAsked(watched, began, h == INVALID_HANDLE_VALUE && NotFound(error));
 			SetLastError(error);
@@ -236,6 +383,7 @@ namespace file_probes
 		HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
 		{
 			const bool watched = Watched();
+			const bool joining = Joining();
 			char narrow[600];
 			const char* p = detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr;
 			bool writes = false;
@@ -245,14 +393,18 @@ namespace file_probes
 				CountAnswered(watched);
 				if (watched)
 					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', p);
+				if (joining)
+					JoinOpen(false, p, true, true, 0, nullptr);
 				SetLastError(says);
 				return INVALID_HANDLE_VALUE;
 			}
-			const long long began = watched ? Qpc() : 0;
+			const long long began = watched || joining ? Qpc() : 0;
 			const HANDLE h = g_createW(path, access, share, sa, disposition, flags, tmpl);
 			const DWORD error = GetLastError();
 			if (watched)
 				Note(h == INVALID_HANDLE_VALUE ? 'M' : 'O', p);
+			if (joining)
+				JoinOpen(false, p, false, h == INVALID_HANDLE_VALUE && NotFound(error), Since(began), h);
 			After(p, writes);
 			CountAsked(watched, began, h == INVALID_HANDLE_VALUE && NotFound(error));
 			SetLastError(error);
@@ -262,6 +414,7 @@ namespace file_probes
 		BOOL WINAPI HookAttrA(LPCSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID out)
 		{
 			const bool watched = Watched();
+			const bool joining = Joining();
 			bool writes = false;
 			DWORD says = ERROR_FILE_NOT_FOUND;
 			if (Skip(path, 0, OPEN_EXISTING, &writes, &says))
@@ -269,14 +422,18 @@ namespace file_probes
 				CountAnswered(watched);
 				if (watched)
 					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', path);
+				if (joining)
+					JoinOpen(false, path, true, true, 0, nullptr);
 				SetLastError(says);
 				return FALSE;
 			}
-			const long long began = watched ? Qpc() : 0;
+			const long long began = watched || joining ? Qpc() : 0;
 			const BOOL ok = g_attrA(path, level, out);
 			const DWORD error = GetLastError();
 			if (watched)
 				Note(ok ? 'O' : 'M', path);
+			if (joining)
+				JoinOpen(false, path, false, !ok && NotFound(error), Since(began), nullptr);
 			CountAsked(watched, began, !ok && NotFound(error));
 			SetLastError(error);
 			return ok;
@@ -285,6 +442,7 @@ namespace file_probes
 		BOOL WINAPI HookAttrW(LPCWSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID out)
 		{
 			const bool watched = Watched();
+			const bool joining = Joining();
 			char narrow[600];
 			const char* p = detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr;
 			bool writes = false;
@@ -294,34 +452,83 @@ namespace file_probes
 				CountAnswered(watched);
 				if (watched)
 					Note(says == ERROR_PATH_NOT_FOUND ? 'P' : 'A', p);
+				if (joining)
+					JoinOpen(false, p, true, true, 0, nullptr);
 				SetLastError(says);
 				return FALSE;
 			}
-			const long long began = watched ? Qpc() : 0;
+			const long long began = watched || joining ? Qpc() : 0;
 			const BOOL ok = g_attrW(path, level, out);
 			const DWORD error = GetLastError();
 			if (watched)
 				Note(ok ? 'O' : 'M', p);
+			if (joining)
+				JoinOpen(false, p, false, !ok && NotFound(error), Since(began), nullptr);
 			CountAsked(watched, began, !ok && NotFound(error));
 			SetLastError(error);
 			return ok;
 		}
 
-		double Since(long long began)
-		{
-			return g_qpcFrequency > 0 ? static_cast<double>(Qpc() - began) * 1000.0 / static_cast<double>(g_qpcFrequency) : 0;
-		}
-
 		BOOL WINAPI HookRead(HANDLE h, LPVOID buffer, DWORD length, LPDWORD read, LPOVERLAPPED ov)
 		{
-			if (!Watched())
+			const bool watched = Watched(), joining = Joining();
+			if (!watched && !joining)
 				return g_read(h, buffer, length, read, ov);
 			const long long began = Qpc();
 			const BOOL ok = g_read(h, buffer, length, read, ov);
 			const DWORD error = GetLastError();
-			++g_totals.reads;
-			g_totals.readBytes += length;
-			g_totals.readMs += Since(began);
+			const double ms = Since(began);
+			if (watched)
+			{
+				++g_totals.reads;
+				g_totals.readBytes += length;
+				g_totals.readMs += ms;
+			}
+			if (joining)
+				JoinRead(false, h, length, ms);
+			SetLastError(error);
+			return ok;
+		}
+
+		// engine.dll's own file calls (JoinBegin): counted for the join, never answered.
+		CreateWFn g_engCreateW = nullptr;
+		CreateAFn g_engCreateA = nullptr;
+		ReadFn g_engRead = nullptr;
+		bool g_engineTried = false;
+
+		HANDLE WINAPI EngineCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
+		{
+			if (!Joining())
+				return g_engCreateW(path, access, share, sa, disposition, flags, tmpl);
+			const long long began = Qpc();
+			const HANDLE h = g_engCreateW(path, access, share, sa, disposition, flags, tmpl);
+			const DWORD error = GetLastError();
+			char narrow[600];
+			JoinOpen(true, detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr, false, h == INVALID_HANDLE_VALUE && NotFound(error), Since(began), h);
+			SetLastError(error);
+			return h;
+		}
+
+		HANDLE WINAPI EngineCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
+		{
+			if (!Joining())
+				return g_engCreateA(path, access, share, sa, disposition, flags, tmpl);
+			const long long began = Qpc();
+			const HANDLE h = g_engCreateA(path, access, share, sa, disposition, flags, tmpl);
+			const DWORD error = GetLastError();
+			JoinOpen(true, path, false, h == INVALID_HANDLE_VALUE && NotFound(error), Since(began), h);
+			SetLastError(error);
+			return h;
+		}
+
+		BOOL WINAPI EngineRead(HANDLE h, LPVOID buffer, DWORD length, LPDWORD read, LPOVERLAPPED ov)
+		{
+			if (!Joining())
+				return g_engRead(h, buffer, length, read, ov);
+			const long long began = Qpc();
+			const BOOL ok = g_engRead(h, buffer, length, read, ov);
+			const DWORD error = GetLastError();
+			JoinRead(true, h, length, Since(began));
 			SetLastError(error);
 			return ok;
 		}
@@ -548,6 +755,118 @@ namespace file_probes
 		return n;
 	}
 
+	void JoinBegin()
+	{
+		if (!g_qpcFrequency)
+		{
+			LARGE_INTEGER f;
+			QueryPerformanceFrequency(&f);
+			g_qpcFrequency = f.QuadPart;
+		}
+		// engine.dll's three imports, once: the original each calls on is set
+		// before its slot is written.
+		if (!g_engineTried)
+		{
+			g_engineTried = true;
+			if (HMODULE engine = GetModuleHandleW(L"engine.dll"))
+			{
+				struct { const char* name; void* hook; void** original; } slots[] = {
+					{ "CreateFileW", reinterpret_cast<void*>(&EngineCreateFileW), reinterpret_cast<void**>(&g_engCreateW) },
+					{ "CreateFileA", reinterpret_cast<void*>(&EngineCreateFileA), reinterpret_cast<void**>(&g_engCreateA) },
+					{ "ReadFile", reinterpret_cast<void*>(&EngineRead), reinterpret_cast<void**>(&g_engRead) },
+				};
+				for (auto& s : slots)
+				{
+					void** at = ImportSlot(engine, s.name);
+					if (!at || !*at)
+						continue;
+					*s.original = *at;
+					WriteSlot(at, s.hook);
+				}
+			}
+		}
+		g_join = false;
+		try
+		{
+			g_joinBuckets.clear();
+			g_joinHandles.clear();
+			g_joinBuckets.emplace_back();
+			g_joinBuckets.back().label = "Connecting";
+		}
+		catch (...)
+		{
+			return;
+		}
+		g_joinThread = GetCurrentThreadId();
+		g_join = true;
+	}
+
+	void JoinPhase(const std::string& label)
+	{
+		if (!Joining() || g_joinBuckets.empty() || g_joinBuckets.back().label == label)
+			return;
+		try
+		{
+			g_joinBuckets.emplace_back();
+			g_joinBuckets.back().label = label;
+		}
+		catch (...)
+		{
+		}
+	}
+
+	std::string JoinEnd()
+	{
+		if (!g_join.exchange(false))
+			return std::string();
+		std::string out;
+		char line[600];
+		std::snprintf(line, sizeof(line), "\nfile work by phase (the main thread's checks, opens and reads; filesystem: %s; engine.dll: %s)\n",
+			g_installed ? "counted" : "not counted (its hooks aren't in place)", g_engRead || g_engCreateW || g_engCreateA ? "counted" : "not counted");
+		out += line;
+		auto side = [&](const char* name, const JoinSide& s) {
+			if (!s.opens && !s.reads)
+				return;
+			std::snprintf(line, sizeof(line), "           %s: %llu checks/opens (%llu not there, %llu answered from listings) %.0f ms; %llu reads (%llu of 4 KB or less) %.1f MB %.0f ms\n",
+				name, static_cast<unsigned long long>(s.opens), static_cast<unsigned long long>(s.missed), static_cast<unsigned long long>(s.answered), s.openMs,
+				static_cast<unsigned long long>(s.reads), static_cast<unsigned long long>(s.smallReads), static_cast<double>(s.readBytes) / 1e6, s.readMs);
+			out += line;
+		};
+		for (const JoinBucket& b : g_joinBuckets)
+		{
+			if (!b.fs.opens && !b.fs.reads && !b.engine.opens && !b.engine.reads)
+				continue;
+			out += "  " + b.label + "\n";
+			side("filesystem", b.fs);
+			side("engine.dll", b.engine);
+			std::vector<std::pair<std::string, std::pair<uint32_t, uint32_t>>> folders(b.folders.begin(), b.folders.end());
+			std::sort(folders.begin(), folders.end(), [](const auto& a, const auto& c) { return a.second.first != c.second.first ? a.second.first > c.second.first : a.first < c.first; });
+			std::string text;
+			for (size_t i = 0; i < folders.size() && i < 6; ++i)
+			{
+				std::snprintf(line, sizeof(line), "%s%s %u (%u not there)", i ? ", " : "", folders[i].first.c_str(), folders[i].second.first, folders[i].second.second);
+				text += line;
+			}
+			if (!text.empty())
+				out += "           asked most: " + text + "\n";
+			std::vector<std::pair<std::string, std::pair<uint32_t, uint64_t>>> files(b.files.begin(), b.files.end());
+			std::sort(files.begin(), files.end(), [](const auto& a, const auto& c) { return a.second.first != c.second.first ? a.second.first > c.second.first : a.first < c.first; });
+			text.clear();
+			for (size_t i = 0; i < files.size() && i < 4; ++i)
+			{
+				std::snprintf(line, sizeof(line), "%s%s %u reads %.1f MB", i ? ", " : "", files[i].first.c_str(), files[i].second.first,
+					static_cast<double>(files[i].second.second) / 1e6);
+				text += line;
+			}
+			if (!text.empty())
+				out += "           read most: " + text + "\n";
+		}
+		g_joinBuckets.clear();
+		g_joinBuckets.shrink_to_fit();
+		g_joinHandles.clear();
+		return out;
+	}
+
 	std::string Describe()
 	{
 		if (!g_installed)
@@ -562,6 +881,9 @@ namespace file_probes
 	bool Uninstall() { return true; }
 	bool Installed() { return false; }
 	void Watch(bool) {}
+	void JoinBegin() {}
+	void JoinPhase(const std::string&) {}
+	std::string JoinEnd() { return std::string(); }
 	Totals Read() { return Totals(); }
 	size_t ReadRecent(Recent*, size_t) { return 0; }
 	std::string Describe() { return "unsupported"; }

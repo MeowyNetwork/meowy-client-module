@@ -369,7 +369,13 @@ frames in game. With *Find out what each hitch was doing* on, each join is profi
 of the join until the player is in game, the main thread is sampled every 2 ms (at most 40 s of it),
 each sample filed under the loading screen's status at the time (the Workshop item lines as one).
 `join_profile.txt` in the pack's folder then has, per phase, its time and what the main thread was
-doing, running in, and waiting in. Nothing is sampled when the sampler is off.
+doing, running in, and waiting in. It also has how many loading frames each phase took (and, for
+the Workshop items, the time and frames from one item's line to the next), and the main thread's
+file work per phase: checks and opens (how many weren't there, time in Windows), reads (how many
+were small, how many MB), the folders asked about most and the files read most. Those are counted
+by the file probes' hooks on filesystem_stdio.dll and by three more on engine.dll's own imports
+(CreateFileA/W and ReadFile), which only count, and only during a profiled join. Nothing is
+sampled or counted when the sampler is off.
 
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what

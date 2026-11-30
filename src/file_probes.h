@@ -69,6 +69,21 @@ namespace file_probes
 	// Every thread's, since Install: for the status line.
 	std::string Describe();
 
+	// --- A join's file work, phase by phase (with the join profile) ----------
+	// From JoinBegin until JoinEnd, the calling thread's (the game's main thread)
+	// file checks, opens and reads are counted per phase of the join (JoinPhase:
+	// the same labels as hitch_sampler's): through filesystem_stdio.dll (the four
+	// hooks above and the ReadFile counter, when they're in place) and through
+	// engine.dll's own imports of CreateFileA/W and ReadFile (counted only; put
+	// in at the first JoinBegin, never changed and never taken out: the module
+	// stays loaded). Per phase: how many, how many weren't there or were
+	// answered, time in Windows, how many reads were small, which folders were
+	// asked about most and which files were read most. Nothing is changed.
+	void JoinBegin();
+	void JoinPhase(const std::string& label);
+	// The text for join_profile.txt (empty if no join was being counted).
+	std::string JoinEnd();
+
 	namespace detail
 	{
 		// An open that only reads something that must already exist.
@@ -83,5 +98,11 @@ namespace file_probes
 		// folder; answered as "file not found" it asks about every file in it.
 		bool AnswerAbsent(const char* path, unsigned long access, unsigned long disposition, bool* writes, bool* noFolder = nullptr);
 		void SetAnsweringForTest(bool on);
+		// How a path is grouped in the join's counts: below the game's folder
+		// (garrysmod\ or a Workshop item's folder), its first two folders and its
+		// extension, lower case, forward slashes: "materials/models *.vtf".
+		std::string FolderKey(const char* path);
+		// The path below the game's folder, lower case, forward slashes (for "read most").
+		std::string ShortPath(const char* path);
 	}
 }

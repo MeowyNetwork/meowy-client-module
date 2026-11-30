@@ -84,6 +84,20 @@ int wmain(int argc, wchar_t** argv)
 	Check(!detail::Narrow(L"C:\\a\\this_name_is_much_too_long_for_it.txt", buf, sizeof(buf)), "narrow: not one that doesn't fit");
 	Check(!detail::Narrow(L"", buf, sizeof(buf)) && !detail::Narrow(nullptr, buf, sizeof(buf)), "narrow: not nothing");
 
+	// A join's file work is grouped by folder and extension, below the game's folder.
+	Check(detail::ShortPath("D:\\SteamLibrary\\steamapps\\common\\GarrysMod\\garrysmod\\materials\\Models\\Car.VTF") == "materials/models/car.vtf",
+		"join keys: the path below the game's folder, lower case");
+	Check(detail::FolderKey("D:\\SteamLibrary\\steamapps\\common\\GarrysMod\\garrysmod\\materials\\models\\props\\car.vtf") == "materials/models *.vtf",
+		"join keys: two folders and the extension");
+	Check(detail::FolderKey("C:/x/GarrysMod/garrysmod/cfg/config.cfg") == "cfg *.cfg" && detail::FolderKey("C:/x/garrysmod/sv.db") == "(top) *.db",
+		"join keys: one folder, or none");
+	Check(detail::FolderKey("D:/s/steamapps/workshop/content/4000/123456/models/a/b/x.mdl") == "workshop/models *.mdl"
+		&& detail::ShortPath("D:/s/steamapps/workshop/content/4000/123456/x.gma") == "workshop/x.gma",
+		"join keys: a Workshop item's folder");
+	Check(detail::FolderKey("C:/garrysmod/maps/README") == "maps (no extension)" && detail::FolderKey(nullptr) == "(top) (no extension)",
+		"join keys: no extension, no path");
+	Check(detail::ShortPath(("C:/" + std::string(200, 'a') + "/b.txt").c_str()).size() == 80, "join keys: elsewhere, the end of the path");
+
 	// The answer.
 	bool writes = true;
 	Check(detail::AnswerAbsent((mats + "missing.vmt").c_str(), GENERIC_READ, OPEN_EXISTING, &writes) && !writes, "answer: a name the folder doesn't have is not there");
