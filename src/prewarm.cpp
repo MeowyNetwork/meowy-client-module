@@ -12,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -476,6 +477,73 @@ namespace
 					g_doneBytes = done;
 			}
 		};
+		// Every file opened once first, several at a time (measured 2026-11-30):
+		// the first open of a file in a while costs ~5 ms in the antivirus'
+		// real-time scan (Windows Defender here: 6.6 ms median, 18 s for 2,642
+		// loose files of one addon), and its verdict is kept for a while for every
+		// process. A cold join paid ~3.4 s of it in the map and cache steps; with
+		// the files opened at the menu first, 0.26 s. Opening in parallel is about
+		// six times faster (8 threads: 233 cold files in 248 ms). Nothing is read.
+		int opened = 0;
+		double openSecs = 0;
+		{
+			std::vector<std::wstring> paths;
+			try
+			{
+				paths.reserve(ranges.size() + items.size());
+				for (const Range& r : ranges)
+					paths.push_back(Widen(r.path));
+				for (const Item& it : items)
+					paths.push_back(Widen(it.path));
+			}
+			catch (...)
+			{
+				paths.clear();
+			}
+			std::atomic<size_t> next{ 0 };
+			std::atomic<int> count{ 0 };
+			const auto opener = [&]() {
+				SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+				for (;;)
+				{
+					if (g_gen.load() != gen)
+						break;
+					const size_t i = next.fetch_add(1);
+					if (i >= paths.size())
+						break;
+					const HANDLE f = CreateFileW(paths[i].c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+						nullptr, OPEN_EXISTING, 0, nullptr);
+					if (f != INVALID_HANDLE_VALUE)
+					{
+						CloseHandle(f);
+						count.fetch_add(1);
+					}
+				}
+				SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+			};
+			const auto openStart = std::chrono::steady_clock::now();
+			const unsigned cores = std::thread::hardware_concurrency();
+			const unsigned threads = cores / 2 < 2 ? 2 : cores / 2 > 8 ? 8 : cores / 2;
+			std::vector<std::thread> helpers;
+			for (unsigned k = 1; k < threads && !paths.empty(); ++k)
+			{
+				try
+				{
+					helpers.emplace_back(opener);
+				}
+				catch (...)
+				{
+					break;   // fewer helpers, same work
+				}
+			}
+			opener();
+			for (std::thread& t : helpers)
+				t.join();
+			// This thread's own priority mode again (the opener ended it).
+			SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+			opened = count.load();
+			openSecs = std::chrono::duration<double>(std::chrono::steady_clock::now() - openStart).count();
+		}
 		// The ranges first: they're what the map and cache steps wait on, a few
 		// hundred MB for many seconds.
 		for (const Range& r : ranges)
@@ -528,8 +596,8 @@ namespace
 		{
 			std::lock_guard<std::mutex> lock(g_mutex);
 			char line[256];
-			std::snprintf(line, sizeof(line), "%s %s: %.0f MB in %d files, %.1f s", stopped ? "stopped warming" : "warmed",
-				address.c_str(), done / 1048576.0, files, secs);
+			std::snprintf(line, sizeof(line), "%s %s: %d files opened first in %.1f s, then %.0f MB in %d files, %.1f s in all", stopped ? "stopped warming" : "warmed",
+				address.c_str(), opened, openSecs, done / 1048576.0, files, secs);
 			g_lastResult = line;
 		}
 		SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);

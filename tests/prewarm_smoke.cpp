@@ -162,7 +162,7 @@ int main(int argc, char** argv)
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		const std::string d = prewarm::Describe();
 		std::printf("  %s\n", d.c_str());
-		Check("warm finished: 3 MB in 1 file (changed and gone files skipped)", d.find("warmed 2.2.2.2:27015: 3 MB in 1 files") != std::string::npos);
+		Check("warm finished: the 2 files there opened first, then 3 MB in 1 file (changed and gone files skipped)", d.find("warmed 2.2.2.2:27015: ") != std::string::npos && d.find(": 2 files opened first in") != std::string::npos && d.find("then 3 MB in 1 files") != std::string::npos);
 	}
 	else
 	{
@@ -191,7 +191,7 @@ int main(int argc, char** argv)
 	{
 		for (int i = 0; i < 300 && prewarm::Describe().find("warmed 4.4.4.4") == std::string::npos; ++i)
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		Check("budget: stops at 16 MB", prewarm::Describe().find("warmed 4.4.4.4:27015: 16 MB") != std::string::npos);
+		Check("budget: stops at 16 MB", prewarm::Describe().find("warmed 4.4.4.4:27015: ") != std::string::npos && prewarm::Describe().find("then 16 MB") != std::string::npos);
 	}
 
 	// Ranges: the blocks a join reads of files not on the list whole (the base
@@ -257,7 +257,7 @@ int main(int argc, char** argv)
 			Check("ranges: warming starts", startedRanges);
 			for (int i = 0; i < 300 && prewarm::Describe().find("warmed 6.6.6.7") == std::string::npos; ++i)
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
-			Check("ranges: only their blocks read", prewarm::Describe().find("warmed 6.6.6.7:27015: 1 MB in 2 files") != std::string::npos);
+			Check("ranges: only their blocks read", prewarm::Describe().find("warmed 6.6.6.7:27015: ") != std::string::npos && prewarm::Describe().find("then 1 MB in 2 files") != std::string::npos);
 		}
 		DeleteFileA(vpk.c_str());
 		DeleteFileA(small.c_str());
