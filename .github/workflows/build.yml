@@ -25,8 +25,8 @@ concurrency:
 
 # How the jobs fit together (wall time is the slowest of the first four, then package):
 #   lua          the menu Lua's and the pages' tests         (Linux, seconds)
-#   launcher     cargo test, MeowyLauncher.exe               (Windows)
-#   build win64  the 64-bit DLLs and every test, run         (Windows, at the same time)
+#   launcher     cargo test, MeowyLauncher.exe               (Windows; reused when launcher/ is unchanged)
+#   build win64  the 64-bit DLLs and every test, run         (Windows, at the same time; sccache)
 #   build win32  the 32-bit DLLs and every test, run         (Windows, at the same time)
 #   package      installer, zip, checksums; needs launcher and both builds
 #   release      tags only; needs package and lua
