@@ -410,18 +410,19 @@ none made, and "Fully connected!" took ~1.78 s instead of ~1.97 s. The first joi
 starts makes them as before. Turned off, the kept buffers are released. Needs the device hooks (it
 puts them in itself); `meowy_vb_recycle_status` says what it kept and reused.
 
-**Recycling the map's small vertex buffers (after 1.10.0, off by default: `meowy_vb_recycle 1`).**
-Every join of our map makes the same 1,409 small vertex buffers in "Fully connected!" (one per static
-prop; write-only, in video memory, 1.6 MB in all), ~0.25-0.3 ms each, and frees them when you leave.
-With this on, such a buffer made on the game's device (`D3DUSAGE_WRITEONLY`, `D3DPOOL_DEFAULT`, no
-FVF, 64 KB or less, not shared) gets its own copy of the vertex buffer call table with `Release`
-replaced: when the game lets go of its last reference, the pack keeps the buffer (at most 8,192, 32
-MB) instead of letting it be destroyed, and the next request for exactly that size gets it back, a
-valid buffer the game fills as it would a new one. Only that object's table pointer changes, never
-`d3d9.dll`'s data. Measured on the dev server: from the second join on, all 1,409 were reused and
-none made, and "Fully connected!" took ~1.78 s instead of ~1.97 s. The first join after the game
-starts makes them as before. Turned off, the kept buffers are released. Needs the device hooks (it
-puts them in itself); `meowy_vb_recycle_status` says what it kept and reused.
+**Workshop items several per frame (after 1.10.0, 64-bit, off by default: `meowy_fast_workshop 1`).**
+With every item installed, a join's "Workshop items" step took ~30 ms per item (31 items: ~1-1.5 s on
+our dev server; 200 items would be 5+ s). The Steam trace above showed why: `client.dll`'s Workshop
+manager (`CServerAddons`) does at most one item per frame. Once the batch details request is back,
+all items wait in its queue; each frame it takes one, checks it (~2.7 ms of the main thread's own
+work) and stops. With this on, its per-frame method (one entry in its call table) goes through the
+pack: after the game's own call, while items are waiting, nothing is pending, the items keep getting
+done (at most two calls in a row may finish nothing) and less than 30 ms have passed this frame, the
+method is called again. An item that needs time (a download, an update) is left to later frames as
+before. The entry and the fields read are those of the `client.dll` build they were read from: on any
+other build it isn't put in, and says so. Measured: "Workshop items" 364 ms instead of 1,063 ms on
+average (8 pairs of joins, every time), in game ~0.5 s sooner. `meowy_fast_workshop_status` says how
+many items it did early.
 
 **Tuning the server's start-up Lua (after 1.10.0, off by default: `meowy_join_lua_tune 3`).** The
 profile above showed LuaJIT spending ~530 ms compiling traces and ~290 ms collecting garbage while a
