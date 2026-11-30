@@ -58,13 +58,32 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+        id: rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+          echo "version=$(rustc -V)" >> "$GITHUB_OUTPUT"
+
+      # The release build is LTO with one codegen unit: ~2.5 min that no
+      # compiler cache shortens. When nothing under launcher/ changed and the
+      # toolchain is the same, the exe an earlier run built from the same
+      # sources is used, and its tests (which passed then) aren't run again.
+      # A tag always builds and tests from scratch.
+      - name: Launcher built before from the same sources
+        id: exe
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: launcher/target/release/MeowyLauncher.exe
+          key: launcher-exe-${{ hashFiles('launcher/**') }}-${{ steps.rust.outputs.version }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.exe.outputs.cache-hit != 'true'
         with:
           workspaces: launcher
 
       - name: Launcher rules (cargo test, core)
+        if: steps.exe.outputs.cache-hit != 'true'
         run: cargo test -p meowy-launcher-core --locked
 
       - name: Policy key files (policy_key_test.ps1)
@@ -73,6 +92,7 @@ jobs:
         run: pwsh -NoProfile -File tests/policy_key_test.ps1
 
       - name: Build MeowyLauncher.exe
+        if: steps.exe.outputs.cache-hit != 'true'
         run: cargo build -p meowy-launcher --release --locked
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -96,19 +116,35 @@ jobs:
         include:
           - arch: x64
             suffix: win64
-          - arch: Win32
+          - arch: x86
             suffix: win32
     defaults:
       run:
         shell: pwsh -NoProfile -Command "$PSNativeCommandUseErrorActionPreference = $true; $ErrorActionPreference = 'Stop'; . '{0}'"
+    # Compiled objects are cached by sccache in GitHub's Actions cache: a file
+    # whose source, headers and flags are unchanged isn't compiled again.
+    # Ninja Multi-Config keeps the Visual Studio layout (build/Release/...).
+    env:
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: MSVC for ${{ matrix.arch }}
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
       - name: Configure
-        run: cmake -S . -B build -A ${{ matrix.arch }} -DMEOWY_BUILD_TESTS=ON
+        run: cmake -S . -B build -G "Ninja Multi-Config" -DMEOWY_BUILD_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Build the DLLs and the tests
         run: cmake --build build --config Release --parallel
+
+      - name: Compiler cache
+        run: sccache --show-stats
 
       - name: Run the tests
         run: pwsh -NoProfile -File tests/run_smokes.ps1 -Build build
