@@ -1,6 +1,7 @@
 #include "shader_count.h"
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <vector>
@@ -843,9 +844,15 @@ namespace shader_count
 			void* first[kSignatureSlots];
 		};
 
+		// The throwaway devices' own addresses, and what the last search found
+		// (for a test's report when a search finds something it shouldn't).
+		void* g_probeObjects[2] = {};
+		std::string g_findNote;
+
 		size_t DeviceSignatures(Signature* out, size_t max)
 		{
 			size_t n = 0;
+			g_probeObjects[0] = g_probeObjects[1] = nullptr;
 			// From the d3d9.dll the game already has, by name: the pack doesn't
 			// import Direct3D, and never loads it somewhere it isn't.
 			const HMODULE d3dDll = GetModuleHandleW(L"d3d9.dll");
@@ -896,6 +903,7 @@ namespace shader_count
 				if (SUCCEEDED(d3d->lpVtbl->CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, wnd, flags, &mine, &device)) && device)
 				{
 					add(device);
+					g_probeObjects[0] = device;
 					device->lpVtbl->Release(device);
 				}
 				d3d->lpVtbl->Release(d3d);
@@ -908,6 +916,7 @@ namespace shader_count
 				if (SUCCEEDED(d3dEx->lpVtbl->CreateDeviceEx(d3dEx, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, wnd, flags, &mine, nullptr, &device)) && device)
 				{
 					add(device);
+					g_probeObjects[1] = device;
 					device->lpVtbl->Release(device);
 				}
 				d3dEx->lpVtbl->Release(d3dEx);
@@ -1020,10 +1029,33 @@ namespace shader_count
 		}
 	}
 
+	namespace
+	{
+		void NoteFound(void* found, int section, size_t word, int step)
+		{
+			char buf[256];
+			void** vt = *static_cast<void***>(found);
+			MEMORY_BASIC_INFORMATION a = {}, b = {};
+			VirtualQuery(found, &a, sizeof(a));
+			VirtualQuery(vt, &b, sizeof(b));
+			std::snprintf(buf, sizeof(buf), "found %p (section %d word %zu step %d; a throwaway device: %s; object %s, its table %s at %p)", found, section,
+				word, step, found == g_probeObjects[0] || found == g_probeObjects[1] ? "yes" : "no",
+				a.Type == MEM_PRIVATE ? "private" : a.Type == MEM_IMAGE ? "image" : "mapped", b.Type == MEM_PRIVATE ? "private" : b.Type == MEM_IMAGE ? "image" : "mapped",
+				static_cast<void*>(vt));
+			g_findNote = buf;
+		}
+	}
+
 	namespace detail
 	{
+		std::string LastFind()
+		{
+			return g_findNote;
+		}
+
 		void* FindDeviceIn(void* module)
 		{
+			g_findNote.clear();
 			const HMODULE holder = static_cast<HMODULE>(module);
 			const IMAGE_NT_HEADERS* nt = pe_image::Headers(holder);
 			if (!nt)
@@ -1047,7 +1079,10 @@ namespace shader_count
 					if (reinterpret_cast<uintptr_t>(p) < 0x10000)
 						continue;
 					if (IsDevice(p, sigs, known, cache))
+					{
+						NoteFound(p, s, i, -1);
 						return p;
+					}
 					// One step on: an object of the module's own that holds the device.
 					if ((reinterpret_cast<uintptr_t>(p) % sizeof(void*)) != 0 || !HeapLike(p, 32 * sizeof(void*), cache))
 						continue;
@@ -1064,7 +1099,10 @@ namespace shader_count
 							break;
 						}
 						if (reinterpret_cast<uintptr_t>(q) >= 0x10000 && IsDevice(q, sigs, known, inner))
+						{
+							NoteFound(q, s, i, static_cast<int>(k));
 							return q;
+						}
 					}
 				}
 			}
@@ -1412,6 +1450,7 @@ namespace shader_count
 	namespace detail
 	{
 		void* FindDeviceIn(void*) { return nullptr; }
+		std::string LastFind() { return std::string(); }
 		bool Hook(void*, std::string& why) { why = "unsupported"; return false; }
 	}
 	namespace detail

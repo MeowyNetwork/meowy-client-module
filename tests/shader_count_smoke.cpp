@@ -264,7 +264,12 @@ int main(int argc, char** argv)
 		return g_failed ? 1 : 0;
 	}
 
-	Check(detail::FindDeviceIn(GetModuleHandleA(nullptr)) == nullptr, "find: nothing while this program holds no device");
+	{
+		void* const none = detail::FindDeviceIn(GetModuleHandleA(nullptr));
+		if (none)
+			std::printf("     (%s; the device is %p)\n", detail::LastFind().c_str(), static_cast<void*>(device));
+		Check(none == nullptr, "find: nothing while this program holds no device");
+	}
 	// One step from the module's data: an object of its own that holds the device.
 	g_holder = new Holder();
 	g_holder->device = device;
@@ -279,7 +284,10 @@ int main(int argc, char** argv)
 		device->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr);
 		g_heldDevice = nullptr;
 		g_holder->other[0] = texture;
-		Check(texture && detail::FindDeviceIn(GetModuleHandleA(nullptr)) == nullptr, "find: a texture is not taken for a device");
+		void* const notTexture = detail::FindDeviceIn(GetModuleHandleA(nullptr));
+		if (notTexture)
+			std::printf("     (%s; the texture is %p)\n", detail::LastFind().c_str(), static_cast<void*>(texture));
+		Check(texture && notTexture == nullptr, "find: a texture is not taken for a device");
 		g_holder->other[0] = nullptr;
 		if (texture)
 			texture->Release();
