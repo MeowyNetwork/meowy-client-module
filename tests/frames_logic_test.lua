@@ -345,6 +345,10 @@ do
 	check("work: where it was running", M.runningLine(wr), "ntdll.dll 60%, ? 10%")
 	check("work: the busiest stretch", #wr.spots == 1 and wr.spots[1].where, "ntdll.dll+0x166e94 ZwCreateFile+0x14")
 	check("work: no running line without any", M.runningLine(M.work({ samples = 3, kinds = {} })), nil)
+	local wo = M.work({ samples = 10, kinds = {}, otherRounds = 20, others = { { name = "nvgpucomp64.dll", samples = 18 }, { name = "ZwReadFile", samples = 25 }, { name = 7, samples = 3 } } })
+	check("work: what the other threads ran", M.othersLine(wo), "nvgpucomp64.dll 90%, ZwReadFile 125%")
+	check("work: looked, and none had run", M.othersLine(M.work({ samples = 3, kinds = {}, otherRounds = 4, others = {} })), "nothing")
+	check("work: not looked at, nothing said", M.othersLine(M.work({ samples = 3, kinds = {} })), nil)
 	local many = { samples = 10, kinds = {}, sites = {} }
 	for i = 1, 20 do many.sites[i] = { module = "m" .. i .. ".dll", rva = i, label = "", samples = 1 } end
 	check("work: only the first few sites", #M.work(many).sites, M.KEEP_SITES)

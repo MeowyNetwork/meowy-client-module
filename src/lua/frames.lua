@@ -151,6 +151,8 @@ concommand.Add("meowy_frames_status", function()
 				if inside then print("        in Windows: " .. inside) end
 				local running = Logic.runningLine(h.work)
 				if running then print("        running in: " .. running) end
+				local others = Logic.othersLine(h.work)
+				if others then print("        other threads: " .. others) end
 				for _, spot in ipairs(h.work and h.work.spots or {}) do
 					print(string.format("        at %3d%%  %s", math.floor(spot.share * 100 + 0.5), spot.where))
 				end

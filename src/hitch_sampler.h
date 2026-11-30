@@ -115,11 +115,24 @@ namespace hitch_sampler
 		// 64-byte stretches of code, at most kTopSpots.
 		std::vector<Kind> running;
 		std::vector<Site> spots;
+		// What the process's other threads were running, for a frame the watched
+		// thread may have spent waiting on one of them. Looked at every 10 ms
+		// once a frame is 50 ms old: `otherRounds` looks, and per module (or the
+		// Windows call a thread was in) how many times a thread that had used the
+		// processor since the look before was found there. Most first, at most 8.
+		unsigned otherRounds = 0;
+		std::vector<Kind> others;
 	};
 
 	// The tally of a frame's samples. `label`: optional, the export nearest a
 	// module's RVA ("" for none).
 	Report Tally(const std::vector<Sample>& samples, const std::vector<Module>& modules,
+		std::string (*label)(const Module&, uintptr_t rva) = nullptr);
+
+	// The other threads' part of a report: `ips` are where threads that had been
+	// running were found. One in a Windows wait (it ran, then went to sleep) is
+	// not counted; one in another Windows call is named by the call.
+	std::vector<Kind> TallyOthers(const std::vector<uintptr_t>& ips, const std::vector<Module>& modules,
 		std::string (*label)(const Module&, uintptr_t rva) = nullptr);
 
 	// --- The running sampler (Windows) -------------------------------------
