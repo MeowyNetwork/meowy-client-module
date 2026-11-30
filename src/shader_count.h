@@ -13,7 +13,7 @@
 //
 // How: the game's Direct3D 9 device is found from shaderapidx9.dll's own
 // data: a pointer (or a pointer one object away) to an object whose first
-// three calls are the device class's own. Which those are is learned from a
+// nine calls are the device class's own. Which those are is learned from a
 // throwaway device of the pack's own on a window that is never shown, and
 // nothing is called on an object before it is known to be a device. Then
 // CreateVertexShader and CreatePixelShader are made to go through here first,

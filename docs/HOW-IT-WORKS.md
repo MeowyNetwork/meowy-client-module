@@ -282,7 +282,7 @@ effect at the main menu) puts two hooks on the game's Direct3D device, on the ca
 vertex shader and a pixel shader. They change nothing: the call goes to Direct3D as the game made
 it, and the pack hashes the shader's code on the way back, so it knows how many were made and how
 many were different. To find the device, the pack makes a throwaway device of its own on a window
-that is never shown, learns from it what a device's first three calls are, and looks in
+that is never shown, learns from it what a device's first nine calls are, and looks in
 `shaderapidx9.dll`'s data for a pointer to an object that starts with those; nothing is called on an
 object before it is known to be a device. On current Windows each device has its own table of calls
 in its own memory, which Direct3D itself rewrites, so the two entries are replaced there; on older

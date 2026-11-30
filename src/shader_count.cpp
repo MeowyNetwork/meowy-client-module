@@ -826,17 +826,21 @@ namespace shader_count
 			return cache.State == MEM_COMMIT && cache.Type == MEM_PRIVATE && (protect == PAGE_READWRITE || protect == PAGE_EXECUTE_READWRITE);
 		}
 
-		// What tells a Direct3D 9 device from every other object: its first three
-		// calls (QueryInterface, AddRef, Release) are the device class's own.
-		// Learned from throwaway devices of our own (one made the plain way, one
-		// the Ex way) on a window that is never shown; nothing is ever called on
-		// an object that isn't known to be a device. Windows gives each device a
-		// table of calls of its own, so the table's address says nothing: what it
-		// starts with does. FPU_PRESERVE: making a device must not change how
-		// this thread does its arithmetic.
+		// What tells a Direct3D 9 device from every other object: its first nine
+		// calls are the device class's own. The first three (QueryInterface,
+		// AddRef, Release) are not enough: some Direct3D builds share them between
+		// all their objects (a texture matched on a build server's 32-bit Windows),
+		// and the next six (TestCooperativeLevel to GetDisplayMode) only a device
+		// has. Learned from throwaway devices of our own (one made the plain way,
+		// one the Ex way) on a window that is never shown; nothing is ever called
+		// on an object that isn't known to be a device. Windows gives each device
+		// a table of calls of its own, so the table's address says nothing: what
+		// it holds does. FPU_PRESERVE: making a device must not change how this
+		// thread does its arithmetic.
+		constexpr size_t kSignatureSlots = 9;
 		struct Signature
 		{
-			void* first[3];
+			void* first[kSignatureSlots];
 		};
 
 		size_t DeviceSignatures(Signature* out, size_t max)
@@ -872,9 +876,13 @@ namespace shader_count
 			const DWORD flags = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE | D3DCREATE_NOWINDOWCHANGES | D3DCREATE_MULTITHREADED;
 			auto add = [&](void* device) {
 				void** vtable = *static_cast<void***>(device);
-				Signature sig = { { vtable[0], vtable[1], vtable[2] } };
-				if (!InImage(sig.first[0], 1) || !InImage(sig.first[1], 1) || !InImage(sig.first[2], 1))
-					return;
+				Signature sig = {};
+				for (size_t k = 0; k < kSignatureSlots; ++k)
+				{
+					sig.first[k] = vtable[k];
+					if (!InImage(sig.first[k], 1))
+						return;
+				}
 				for (size_t i = 0; i < n; ++i)
 					if (std::memcmp(&out[i], &sig, sizeof(sig)) == 0)
 						return;
@@ -931,17 +939,17 @@ namespace shader_count
 				void** vtable = *static_cast<void***>(p);
 				if (reinterpret_cast<uintptr_t>(vtable) < 0x10000 || (reinterpret_cast<uintptr_t>(vtable) % sizeof(void*)) != 0)
 					return false;
-				// The first three of a few thousand candidates decide; only a match is checked further.
+				// The first entry of a few thousand candidates decides; only a match is read further.
 				seen.first[0] = vtable[0];
 				bool any = false;
 				for (size_t i = 0; i < count; ++i)
 					any = any || sigs[i].first[0] == seen.first[0];
 				if (!any)
 					return false;
-				seen.first[1] = vtable[1];
-				seen.first[2] = vtable[2];
 				if (!Readable(vtable, kPlainSlots * sizeof(void*)))
 					return false;
+				for (size_t k = 1; k < kSignatureSlots; ++k)
+					seen.first[k] = vtable[k];
 			}
 			__except (EXCEPTION_EXECUTE_HANDLER)
 			{
