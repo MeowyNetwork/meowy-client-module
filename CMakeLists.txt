@@ -47,6 +47,7 @@ add_library(meowy SHARED
 	src/file_probes.cpp
 	src/read_ahead.cpp
 	src/lua_profile.cpp
+	src/steam_trace.cpp
 	src/shader_count.cpp
 	src/client_db.cpp
 	src/fs_cache.cpp
@@ -182,6 +183,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/file_probes.cpp
 		src/read_ahead.cpp
 		src/lua_profile.cpp
+		src/steam_trace.cpp
 		src/shader_count.cpp
 		src/client_db.cpp
 		src/fs_cache.cpp

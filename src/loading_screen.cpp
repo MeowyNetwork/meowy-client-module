@@ -13,6 +13,7 @@
 #include "file_probes.h"
 #include "lua_profile.h"
 #include "shader_count.h"
+#include "steam_trace.h"
 #include "hitch_sampler.h"
 #include "file_util.h"
 
@@ -2005,6 +2006,7 @@ namespace loading_screen
 		{
 			file_probes::JoinBegin();
 			shader_count::JoinBegin();
+			steam_trace::Begin();
 		}
 		// The client Lua: profiled with the join, and tuned (if that's on) either way.
 		lua_profile::Begin(hitch_sampler::Joining());
@@ -2124,6 +2126,7 @@ namespace loading_screen
 		hitch_sampler::JoinPhase(phase, frames);
 		file_probes::JoinPhase(phase);
 		shader_count::JoinPhase(phase);
+		steam_trace::Phase(phase);
 		lua_profile::Phase(phase);
 	}
 
@@ -2137,6 +2140,7 @@ namespace loading_screen
 		hitch_sampler::JoinPhase("Client Lua running");
 		file_probes::JoinPhase("Client Lua running");
 		shader_count::JoinPhase("Client Lua running");
+		steam_trace::Phase("Client Lua running");
 		lua_profile::Phase("Client Lua running");
 	}
 
@@ -2158,8 +2162,9 @@ namespace loading_screen
 		const std::string files = file_probes::JoinEnd();
 		const std::string lua = lua_profile::End();
 		const std::string d3d = shader_count::JoinEnd();
+		const std::string steam = steam_trace::End();
 		if (!profile.empty())
-			profile += files + d3d + lua;
+			profile += files + d3d + steam + lua;
 		if (!profile.empty() && !g.dataDir.empty())
 			file_util::WriteAtomic(g.dataDir + L"\\join_profile.txt", profile, file_util::Durability::Relaxed);
 		Wake();

@@ -388,7 +388,14 @@ and how many began where the file's last read ended. With the shader count on (`
 (the driver compiling), shaders made, and the textures, cube textures, vertex and index buffers
 created, each timed (CreateTexture, CreateCubeTexture, CreateVertexBuffer and CreateIndexBuffer go
 through the same device hooks, counted only), plus the join's vertex buffers by how they were asked
-for.
+for. On 64-bit it also lists the Steam Workshop calls the join made (ISteamUGC, by slot in its call
+table, in order with their times and the thread when not the main one): the game's ISteamUGC object
+is pointed at a copy of its call table whose entries note the call and jump on to Steam's own, with
+every argument as it came (only that object's table pointer changes). `tests/steam_slots.py` names
+the slots from `steam_api64.dll`'s flat exports. What it showed on our dev server: one batch query
+for all 31 items' details (~215-240 ms, the only request that leaves the PC), then per item
+`GetItemState` and `GetItemInstallInfo` twice, all under a millisecond, with the items ~27 ms apart
+on the main thread: the time per item is `client.dll`'s own pacing, not Steam.
 
 **Recycling the map's small vertex buffers (after 1.10.0, off by default: `meowy_vb_recycle 1`).**
 Every join of our map makes the same 1,409 small vertex buffers in "Fully connected!" (one per static
