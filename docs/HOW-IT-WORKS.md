@@ -259,6 +259,24 @@ in which new models first appear: the main thread waits (`WaitForMultipleObjects
 samples) while the graphics driver's shader compiler works. It is there with or without the pack's
 test tools. The share is of the looks taken, and passes 100% when several threads are busy.
 
+**What the graphics driver reuses (an experiment, after 1.10.0).** Could that compiling be done
+earlier, while a server loads? Only if the driver reuses its work when the game later makes its own
+shader from the same code. `shader_warm_experiment` (a manual tool, not part of the pack) asks a
+Direct3D 9 driver directly, with 40 made-up pairs of shaders. On one PC (GeForce RTX 3070 Ti Laptop,
+driver 32.0.16.2140, 64 and 32 bit):
+  - Making a shader costs half a millisecond. The compile happens at its first draw: about 20 ms a
+    pair, 780 to 970 ms for 40.
+  - A second pair of shaders made from the same code and drawn: 10 to 22 ms for all 40. The driver
+    keeps compiled shaders by their code, within one run of a program.
+  - A new run of the program compiles everything again. Nothing is kept on disk for Direct3D 9 here.
+  - Another render state costs nothing more. Another vertex layout costs about half a millisecond a
+    pair.
+  - A vertex shader first drawn with a stand-in pixel shader, and the other way round, is enough:
+    the real pair then costs 8 ms for all 40. The compile is per shader, not per pair.
+
+So a shader drawn once, with anything, is paid for until the game closes. Nothing in the pack uses
+this yet.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the

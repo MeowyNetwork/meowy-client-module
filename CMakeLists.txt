@@ -229,6 +229,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(file_probes_bench MANUAL)           # file_probes_bench <scratch folder>: what one answered check costs
 	meowy_smoke(file_probes_smoke SCRATCH)          # the game's file checks answered from folder listings
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
+	meowy_smoke(shader_warm_experiment MANUAL LIBS d3d9 d3dcompiler)   # shader_warm_experiment [pairs] [seed] [mode]: what the Direct3D 9 driver reuses
 	meowy_smoke(fs_cache_watch_race MANUAL)         # fs_cache_watch_race <scratch folder> [rounds]: how soon the download watch sees a file
 	meowy_smoke(fs_cache_smoke SCRATCH)           # the missing-file cache's rules against real folders
 	meowy_smoke(hitch_sampler_smoke)            # what a long frame was doing: the stack scan, and a live run
