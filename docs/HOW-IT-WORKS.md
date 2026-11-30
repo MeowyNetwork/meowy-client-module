@@ -235,6 +235,21 @@ opening files 2% of the frame instead of 18%, and the frame 446 and 454 ms (547 
 test that has one thread make a file and another ask for it the instant the first says so got the
 right answer 40,000 times out of 40,000 (`fs_cache_watch_race`).
 
+**Every answer in game is under a change watch (after 1.10.0, with the stutter switch).** A bug
+found while testing: with the switch on, a Lua file another program made in `garrysmod\lua` while
+the game ran was "not found" until the switch went off. While a join loads, the pack sees every
+write because the game makes them; while you play, an editor or a download makes files the pack's
+hooks never see. So in game the rule above now holds for everything, not only the download folder:
+an answer comes only from a folder list made under a watch that has seen nothing since. Under a
+Steam library's `steamapps\common`, each folder three levels down (`GarrysMod\garrysmod\addons`,
+`...\lua`, `...\materials`) is watched with everything in it, so the folders the game writes to all
+the time (`data`, `cache`) disturb nothing else; the two folders above are each watched for their own
+names. A list made while the join loaded is made again under the watch before it is used in game.
+What can't be watched (a folder outside a Steam library, more than 64 trees) isn't answered for in
+game. The download folder's watch is asked before every answer; the others at most once a
+millisecond, because asking is a system call and one frame can ask 20,000 times. The 18 models with
+all of this: 492 and 505 ms (446 and 454 before the fix, 1,989 ms with the switch off).
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the

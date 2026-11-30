@@ -83,10 +83,12 @@ namespace fs_cache
 	// no new join starts. An open that isn't there then costs the game one
 	// lookup here instead of both of FS_fopen's own tries (CreateFileA, then
 	// the C runtime's fopen), each of which reached file_probes' hooks.
-	// With it, garrysmod\download (excluded: downloads write to it past the
-	// hooks) is answered for under a change watch on the whole tree, asked
-	// before every answer; a listing made under the watch stands only while
-	// the watch has seen nothing since. Not watchable, not answered.
+	// In game (this on, no join loading) nothing passes through a join's
+	// window and other programs make files the hooks never see, so an answer
+	// comes only from a listing made under a change watch that has seen nothing
+	// since (fs_cache.cpp, "Change watches"): per tree three folders below
+	// steamapps\common, and garrysmod\download, which is excluded while a join
+	// loads but watched like the rest in game. Not watchable, not answered.
 	void SetPlayAnswers(bool on);
 
 	std::string Describe();
@@ -154,6 +156,9 @@ namespace fs_cache
 		void* OpenForTest(const char* path, const char* options, void* (*real)(const char*));
 		void SetActiveForTest(bool on);
 		void SetPlayAnswersForTest(bool on);
+		// How long a change watch outside the download folder is taken at its word
+		// before it is asked again (1000 by default; 0: asked before every answer).
+		void SetWatchReuseForTest(long long microseconds);
 		long long Faults();
 
 		// Install after an Uninstall: the object's vtable pointer (*slot) goes
