@@ -951,6 +951,20 @@ namespace
 		return 2;
 	}
 
+	// meowy.VbRecycle(on) -> true when it's now as asked (shader_count.h, recycling).
+	// meowy.VbRecycleState() -> text.
+	int VbRecycle(lua_State* L)
+	{
+		L->luabase->PushBool(shader_count::Recycle(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1)));
+		return 1;
+	}
+
+	int VbRecycleState(lua_State* L)
+	{
+		L->luabase->PushString(shader_count::DescribeRecycle().c_str());
+		return 1;
+	}
+
 	int ShaderCountState(lua_State* L)
 	{
 		const std::string text = shader_count::Describe();
@@ -5110,13 +5124,18 @@ end)
 -- compiles nothing. Needs the same two hooks as the count; off by default.
 local shaderWarm = meowy.Setting("meowy_shader_warm", "0",
 	"Meowy Client Pack: compile the shaders this PC used before, at the menu, so new things appear without the driver's pause (1 = on; takes effect at the menu)")
-local shadersApplied, warmApplied, warmAllowedNow
+-- Recycling the small vertex buffers every join of a map makes again (shader_count.h,
+-- "Vertex buffer recycling"). Needs the same device hooks; off by default.
+local vbRecycle = meowy.Setting("meowy_vb_recycle", "0",
+	"Meowy Client Pack: keep the small vertex buffers a map makes when you leave, and give them back on the next join (1 = on; takes effect at the menu)")
+local shadersApplied, warmApplied, warmAllowedNow, recycleApplied
 local warmSavedAt, warmWasAway = 0, false
 local function applyShaderCount()
 	if not meowy.ShaderCount then return end
 	local count = shaderCount:GetBool() and hookAllowed("shader_count")
 	local warm = shaderWarm:GetBool() and hookAllowed("shader_warm") and meowy.ShaderWarm ~= nil
-	local want = count or warm
+	local recycle = vbRecycle:GetBool() and hookAllowed("vb_recycle") and meowy.VbRecycle ~= nil
+	local want = count or warm or recycle
 	if want ~= shadersApplied then
 		if not want and warmApplied then
 			meowy.ShaderWarmSave()
@@ -5136,6 +5155,12 @@ local function applyShaderCount()
 		warmApplied = warmWant and ok
 		hookResult("shader_warm", warmWant, ok, why)
 		if not ok then print("[Meowy Client Pack] shader warming: " .. tostring(why)) end
+	end
+	local recycleWant = recycle and shadersApplied == true
+	if recycleWant ~= (recycleApplied or false) then
+		local ok = meowy.VbRecycle(recycleWant)
+		recycleApplied = recycleWant and ok
+		hookResult("vb_recycle", recycleWant, ok, ok and nil or "the device hooks aren't in place")
 	end
 end
 if startsAtMenu then applyShaderCount() end
@@ -5160,6 +5185,11 @@ hook.Add("Think", "MeowyClientPack.ShaderCount", function()
 		if not ok then print("[Meowy Client Pack] shader warming: " .. tostring(why)) end
 	end
 	warmWasAway = away
+end)
+concommand.Add("meowy_vb_recycle_status", function()
+	if not meowy.VbRecycleState then return end
+	print("[Meowy Client Pack] vertex buffer recycling: " .. (vbRecycle:GetBool() and "set on" or "off (meowy_vb_recycle 0)")
+		.. ", " .. meowy.VbRecycleState())
 end)
 concommand.Add("meowy_shader_count_status", function()
 	if not meowy.ShaderCountState then return end
@@ -5684,6 +5714,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FileProbesState", Guarded<FileProbesState>);
 	SetFunction(LUA, "FileProbesRecent", Guarded<FileProbesRecent>);
 	SetFunction(LUA, "ShaderCount", Guarded<ShaderCount>);
+	SetFunction(LUA, "VbRecycle", Guarded<VbRecycle>);
+	SetFunction(LUA, "VbRecycleState", Guarded<VbRecycleState>);
 	SetFunction(LUA, "ShaderCountState", Guarded<ShaderCountState>);
 	SetFunction(LUA, "ShaderWarm", Guarded<ShaderWarm>);
 	SetFunction(LUA, "ShaderWarmAllowed", Guarded<ShaderWarmAllowed>);

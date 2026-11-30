@@ -530,7 +530,7 @@ namespace shader_count
 		}
 
 		// --- A join's Direct3D work (JoinBegin): counted from any thread ----------
-		enum JoinKind { kJFrame, kJDraw, kJFirstDraw, kJShader, kJTex, kJCube, kJVb, kJIb, kJKinds };
+		enum JoinKind { kJFrame, kJDraw, kJFirstDraw, kJShader, kJTex, kJCube, kJVb, kJIb, kJVbReused, kJKinds };
 		constexpr int kJoinPhases = 48;
 		std::atomic<int> g_joinPhase{ -1 };   // the bucket now, -1: not counting
 		std::atomic<uint64_t> g_jCount[kJoinPhases][kJKinds];
@@ -717,13 +717,120 @@ namespace shader_count
 			return hr;
 		}
 
+		// --- Vertex buffer recycling (meowy_vb_recycle, off by default) ------------
+		// Every join of a map makes the same small vertex buffers again (on the dev
+		// server 1,409 in "Fully connected!", ~0.3 ms each: one per static prop),
+		// and frees them when the player leaves. With this on, a small static one
+		// (write-only, default pool, no FVF, 64 KB or less, not shared) made through
+		// the device gets its own copy of the vertex buffer call table with Release
+		// replaced: when the game lets go of its last reference, the buffer is kept
+		// in a pool (it's still a whole, valid buffer, owned by the pool) instead of
+		// being destroyed. A later request for exactly that size gets a kept one
+		// back. Only the buffer object's own table pointer changes; d3d9.dll's data
+		// doesn't. Turned off, the pool is emptied (each buffer released for real),
+		// and buffers still in the game's hands release as normal.
+		constexpr UINT kRecycleMaxLength = 64 * 1024;
+		constexpr size_t kPoolMaxCount = 8192;
+		constexpr uint64_t kPoolMaxBytes = 32ull << 20;
+		std::atomic<bool> g_recycle{ false };
+		std::mutex g_poolLock;
+		const IDirect3DVertexBuffer9Vtbl* g_vbVtbl = nullptr;   // the runtime's table (the first eligible buffer's)
+		IDirect3DVertexBuffer9Vtbl g_vbCopy = {};                // that, with our Release; never freed
+		std::unordered_multimap<UINT, IDirect3DVertexBuffer9*> g_pool;
+		uint64_t g_poolBytes = 0;
+		std::atomic<uint64_t> g_recycleReused{ 0 }, g_recycleKept{ 0 }, g_recycleMade{ 0 };
+
+		bool Recyclable(UINT length, DWORD usage, DWORD fvf, D3DPOOL pool, HANDLE* shared)
+		{
+			return usage == D3DUSAGE_WRITEONLY && fvf == 0 && pool == D3DPOOL_DEFAULT && !shared && length > 0 && length <= kRecycleMaxLength;
+		}
+
+		ULONG STDMETHODCALLTYPE RecycleRelease(IDirect3DVertexBuffer9* self)
+		{
+			const IDirect3DVertexBuffer9Vtbl* vt = g_vbVtbl;
+			if (!g_recycle.load(std::memory_order_relaxed))
+				return vt->Release(self);
+			// One more reference of our own: if that makes two, the caller's was the last.
+			if (vt->AddRef(self) == 2)
+			{
+				D3DVERTEXBUFFER_DESC desc = {};
+				if (SUCCEEDED(vt->GetDesc(self, &desc)))
+				{
+					std::lock_guard<std::mutex> lock(g_poolLock);
+					if (g_recycle.load() && g_pool.size() < kPoolMaxCount && g_poolBytes + desc.Size <= kPoolMaxBytes)
+					{
+						try
+						{
+							g_pool.emplace(desc.Size, self);
+							g_poolBytes += desc.Size;
+							vt->Release(self);   // back to one: the pool's
+							g_recycleKept.fetch_add(1, std::memory_order_relaxed);
+							return 0;            // what the caller sees: its reference is gone
+						}
+						catch (...)
+						{
+						}
+					}
+				}
+				vt->Release(self);   // our extra reference
+				return vt->Release(self);
+			}
+			vt->Release(self);   // the extra reference taken above (not the last one)
+			return vt->Release(self);
+		}
+
+		// Empties the pool: every kept buffer released for real.
+		void DrainPool()
+		{
+			std::lock_guard<std::mutex> lock(g_poolLock);
+			for (auto& kept : g_pool)
+				g_vbVtbl->Release(kept.second);
+			g_pool.clear();
+			g_poolBytes = 0;
+		}
+
 		HRESULT STDMETHODCALLTYPE HookCreateVb(IDirect3DDevice9* self, UINT length, DWORD usage, DWORD fvf, D3DPOOL pool,
 			IDirect3DVertexBuffer9** out, HANDLE* shared)
 		{
-			if (!JoinOn())
+			const bool recycle = g_recycle.load(std::memory_order_relaxed) && out && static_cast<void*>(self) == g_device
+				&& Recyclable(length, usage, fvf, pool, shared);
+			if (recycle)
+			{
+				std::lock_guard<std::mutex> lock(g_poolLock);
+				const auto kept = g_pool.find(length);
+				if (kept != g_pool.end())
+				{
+					*out = kept->second;   // its one reference passes to the caller
+					g_pool.erase(kept);
+					g_poolBytes -= length;
+					g_recycleReused.fetch_add(1, std::memory_order_relaxed);
+					if (JoinOn())
+						JoinNote(kJVbReused, 0, length);
+					return D3D_OK;
+				}
+			}
+			if (!JoinOn() && !recycle)
 				return Original<CreateVbFn>(kCreateVb)(self, length, usage, fvf, pool, out, shared);
 			const long long began = Ticks();
 			const HRESULT hr = Original<CreateVbFn>(kCreateVb)(self, length, usage, fvf, pool, out, shared);
+			if (recycle && SUCCEEDED(hr) && *out)
+			{
+				std::lock_guard<std::mutex> lock(g_poolLock);
+				IDirect3DVertexBuffer9* vb = *out;
+				if (!g_vbVtbl)
+				{
+					g_vbVtbl = vb->lpVtbl;
+					g_vbCopy = *g_vbVtbl;
+					g_vbCopy.Release = &RecycleRelease;
+				}
+				if (vb->lpVtbl == g_vbVtbl)
+				{
+					vb->lpVtbl = &g_vbCopy;
+					g_recycleMade.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+			if (!JoinOn())
+				return hr;
 			const long long took = Ticks() - began;
 			JoinNote(kJVb, took, length);
 			try
@@ -1420,11 +1527,40 @@ namespace shader_count
 			{
 			}
 		}
+		// Kept buffers go with the device's hooks (they belong to that device).
+		g_recycle = false;
+		DrainPool();
 		g_device = nullptr;
 		g_vtable = nullptr;
 		detail::Bind(nullptr, false);
 		detail::Bind(nullptr, true);
 		return true;
+	}
+
+	bool Recycle(bool on)
+	{
+		if (on && !g_device)
+			return false;
+		g_recycle = on;
+		if (!on)
+			DrainPool();
+		return true;
+	}
+
+	std::string DescribeRecycle()
+	{
+		size_t kept = 0;
+		uint64_t bytes = 0;
+		{
+			std::lock_guard<std::mutex> lock(g_poolLock);
+			kept = g_pool.size();
+			bytes = g_poolBytes;
+		}
+		char line[300];
+		std::snprintf(line, sizeof(line), "%s: %llu made recyclable, %llu kept when freed, %llu reused; %zu waiting (%.1f MB)",
+			g_recycle.load() ? "on" : "off", static_cast<unsigned long long>(g_recycleMade.load()), static_cast<unsigned long long>(g_recycleKept.load()),
+			static_cast<unsigned long long>(g_recycleReused.load()), kept, static_cast<double>(bytes) / 1e6);
+		return line;
 	}
 
 	bool Installed()
@@ -1479,7 +1615,7 @@ namespace shader_count
 				continue;
 			std::snprintf(line, sizeof(line),
 				"  %s: %llu frames, %llu draws (%llu first with a new shader, %.0f ms), %llu shaders made %.0f ms; "
-				"%llu textures (%.1f Mpx) %.0f ms, %llu cube %.0f ms, %llu vertex buffers (%.1f MB) %.0f ms, %llu index buffers (%.1f MB) %.0f ms\n",
+				"%llu textures (%.1f Mpx) %.0f ms, %llu cube %.0f ms, %llu vertex buffers (%.1f MB) %.0f ms (+%llu reused), %llu index buffers (%.1f MB) %.0f ms\n",
 				g_joinLabels[p].c_str(),
 				static_cast<unsigned long long>(g_jCount[p][kJFrame].load()), static_cast<unsigned long long>(g_jCount[p][kJDraw].load()),
 				static_cast<unsigned long long>(g_jCount[p][kJFirstDraw].load()), ms(p, kJFirstDraw),
@@ -1487,6 +1623,7 @@ namespace shader_count
 				static_cast<unsigned long long>(g_jCount[p][kJTex].load()), static_cast<double>(g_jSize[p][kJTex].load()) / 1e6, ms(p, kJTex),
 				static_cast<unsigned long long>(g_jCount[p][kJCube].load()), ms(p, kJCube),
 				static_cast<unsigned long long>(g_jCount[p][kJVb].load()), static_cast<double>(g_jSize[p][kJVb].load()) / 1e6, ms(p, kJVb),
+				static_cast<unsigned long long>(g_jCount[p][kJVbReused].load()),
 				static_cast<unsigned long long>(g_jCount[p][kJIb].load()), static_cast<double>(g_jSize[p][kJIb].load()) / 1e6, ms(p, kJIb));
 			out += line;
 		}
@@ -1685,6 +1822,8 @@ namespace shader_count
 	bool Install(std::string& why) { why = "unsupported"; return false; }
 	bool Uninstall() { return true; }
 	bool Installed() { return false; }
+	bool Recycle(bool on) { return !on; }
+	std::string DescribeRecycle() { return "unsupported"; }
 	void JoinBegin() {}
 	void JoinPhase(const std::string&) {}
 	std::string JoinEnd() { return std::string(); }

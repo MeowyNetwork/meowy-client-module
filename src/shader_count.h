@@ -50,6 +50,21 @@ namespace shader_count
 	void JoinBegin();
 	void JoinPhase(const std::string& label);
 	std::string JoinEnd();
+
+	// --- Vertex buffer recycling (meowy_vb_recycle, off by default) ----------
+	// Every join of a map makes the same small vertex buffers again and frees
+	// them when the player leaves (dev server: 1,409 in "Fully connected!", ~0.3
+	// ms each, ~0.43 s a join). With this on, a small static vertex buffer made
+	// on the hooked device (D3DUSAGE_WRITEONLY, D3DPOOL_DEFAULT, no FVF, 64 KB or
+	// less, not shared) gets its own copy of the vertex buffer call table with
+	// Release replaced. When the game drops its last reference, the buffer is
+	// kept in a pool instead of destroyed (at most 8,192 buffers, 32 MB); a later
+	// request for exactly that size gets a kept one back, already a valid buffer
+	// the game then fills as it would a new one. Only that object's table pointer
+	// changes, never d3d9.dll's data. Off (or Uninstall): the pool is emptied.
+	// Needs Install. Main thread.
+	bool Recycle(bool on);
+	std::string DescribeRecycle();
 	bool Uninstall();
 	bool Installed();
 
