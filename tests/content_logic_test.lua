@@ -115,6 +115,13 @@ check("label: first failed try", (C.label({ state = "ready", items = 3, failed =
 text, button = C.label({ state = "ready", items = 3, failed = 2, failedRuns = 2 })
 check("label: failed again: restart Steam", text, "Not ready" .. DOT .. "2 items didn't download again" .. DOT .. "Restart Steam, then try again")
 check("label: failed again is still the button", button, true)
+text, button = C.label({ state = "ready", items = 0, damaged = 1 })
+check("label: a damaged item, nothing else needed", text, "1 item damaged in Steam's Workshop folder" .. DOT .. "the console says which to delete")
+check("label: damaged is no button", button, false)
+check("label: damaged, and items downloaded", (C.label({ state = "ready", items = 2, damaged = 2 })),
+	"2 items damaged in Steam's Workshop folder" .. DOT .. "the console says which to delete")
+check("label: a failed download says so first", (C.label({ state = "ready", items = 1, failed = 1, damaged = 1 })),
+	"Not ready" .. DOT .. "1 item didn't download" .. DOT .. "Try again")
 check("retry: none yet", C.retry(nil), true)
 check("retry: stopped", C.retry({ state = "stopped" }), true)
 check("retry: failed items", C.retry({ state = "ready", items = 2, failed = 1 }), true)

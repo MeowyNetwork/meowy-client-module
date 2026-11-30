@@ -121,7 +121,9 @@ end
 --          failedRuns (how many tries in a row ended with some not downloaded:
 --          from the second, the line says to restart Steam first: a Steam that
 --          fails the same items again usually has a stale copy of the game's
---          Workshop info, which a restart of Steam rebuilds) }.
+--          Workshop info, which a restart of Steam rebuilds),
+--          damaged (installed items whose file in Steam's Workshop folder is cut
+--          short or broken: gma_check.h; the console says which folder to delete) }.
 -- nil when there's nothing worth a line (checking, nothing needed, stopped).
 function M.label(plan)
 	if type(plan) ~= "table" then return nil end
@@ -132,16 +134,21 @@ function M.label(plan)
 		local bytes = tonumber(plan.bytes) or 0
 		local done = math.min(tonumber(plan.done) or 0, bytes)
 		return T("Getting ready \194\183 {0} of {1}", M.size(done), M.size(bytes)), false
-	elseif plan.state == "ready" and items > 0 then
+	elseif plan.state == "ready" then
 		local failed = math.min(tonumber(plan.failed) or 0, items)
+		local damaged = math.floor(tonumber(plan.damaged) or 0)
 		if failed > 0 and (tonumber(plan.failedRuns) or 0) >= 2 then
 			return T("Not ready \194\183 {0} didn't download again \194\183 Restart Steam, then try again",
 				failed == 1 and T("1 item") or T("{0} items", failed)), true
 		elseif failed > 0 then
 			return T(failed == items and "Not ready \194\183 {0} didn't download \194\183 Try again" or "Partly ready \194\183 {0} didn't download \194\183 Try again",
 				failed == 1 and T("1 item") or T("{0} items", failed)), true
+		elseif damaged > 0 then
+			return T("{0} damaged in Steam's Workshop folder \194\183 the console says which to delete",
+				damaged == 1 and T("1 item") or T("{0} items", damaged)), false
+		elseif items > 0 then
+			return T("Ready \194\183 content downloaded"), false
 		end
-		return T("Ready \194\183 content downloaded"), false
 	end
 	return nil
 end

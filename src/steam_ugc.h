@@ -11,6 +11,7 @@
 // the join pre-warm to ask Steam only for the items that need it (home.lua).
 
 #include <cstdint>
+#include <string>
 
 namespace steam_ugc
 {
@@ -21,6 +22,7 @@ namespace steam_ugc
 		bool busy = false;          // k_EItemStateDownloading or DownloadPending
 		bool legacy = false;        // k_EItemStateLegacyItem: the game unpacks it to cache\workshop
 		uint32_t updated = 0;       // when the installed version was published (unix time), 0 if not installed
+		std::string folder;         // where Steam keeps it (a legacy item's: its _legacy.bin), "" if not installed
 	};
 
 	// False when Steam's Workshop interface can't be reached (an old steam_api,

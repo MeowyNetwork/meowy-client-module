@@ -356,8 +356,49 @@ local function enqueue(address, p, first)
 	pump()
 end
 
+-- Whole files (gma_check.h): once per server and game start, the items its plan
+-- found installed and up to date are checked on a worker, one server at a time.
+-- A damaged unpacked copy of a legacy item is deleted there (the next join
+-- unpacks it again); a damaged copy in Steam's folder is only reported, on the
+-- row (Content.label) and in the console with the folder to delete.
+local gmaChecks = { queue = {}, seen = {}, running = nil }
+local function queueGmaCheck(address, p)
+	if gmaChecks.seen[address] or not meowy.WorkshopCheckStart then return end
+	gmaChecks.seen[address] = true
+	local ids = {}
+	for _, id in ipairs(p.order) do
+		if not p.need[id] then ids[#ids + 1] = id end
+	end
+	if #ids > 0 then gmaChecks.queue[#gmaChecks.queue + 1] = { address = address, ids = ids } end
+end
+local function pumpGmaChecks()
+	if gmaChecks.running then
+		local outs, done = meowy.WorkshopCheckTake()
+		for _, o in ipairs(outs or {}) do
+			if o.verdict ~= "whole" and o.verdict ~= "unreadable" then
+				if o.legacy then
+					log("content: the game's unpacked copy of Workshop item %s is %s (%d of %d bytes)%s", o.id, o.verdict, o.size, o.needed,
+						o.deleted and ": removed, the next join unpacks it again" or ": couldn't remove it")
+				else
+					log("content: Steam's copy of Workshop item %s is %s (%d of %d bytes): delete the folder steamapps\\workshop\\content\\4000\\%s and Steam downloads it again",
+						o.id, o.verdict, o.size, o.needed, o.id)
+					local p = plans[gmaChecks.running]
+					if p then p.damaged = (p.damaged or 0) + 1 end
+				end
+			end
+		end
+		if done then gmaChecks.running = nil end
+	elseif gmaChecks.queue[1] then
+		local job = table.remove(gmaChecks.queue, 1)
+		local n = meowy.WorkshopCheckStart(unpack(job.ids))
+		if n == false then table.insert(gmaChecks.queue, 1, job)   -- one already running
+		elseif n and n > 0 then gmaChecks.running = job.address end
+	end
+end
+
 local function planDecided(address, p)
 	if plans[address] ~= p or p.state ~= "checking" then return end
+	queueGmaCheck(address, p)
 	p.ids = {}
 	for _, id in ipairs(p.order) do
 		if p.need[id] then p.ids[#p.ids + 1] = id end
@@ -754,6 +795,7 @@ hook.Add("Think", "MeowyClientPack.Prewarm", function()
 	for address, p in pairs(plans) do   -- FileInfo that never answered: go on with what's known
 		if p.state == "checking" and now - p.started > WS_CHECK then p.pending = 0 planDecided(address, p) end
 	end
+	if not loading and meowy.WorkshopCheckTake then pumpGmaChecks() end
 	if loading and not pw.joining then
 		pw.joining = true
 		boostOn()
