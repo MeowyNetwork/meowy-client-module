@@ -388,7 +388,27 @@ and how many began where the file's last read ended. With the shader count on (`
 (the driver compiling), shaders made, and the textures, cube textures, vertex and index buffers
 created, each timed (CreateTexture, CreateCubeTexture, CreateVertexBuffer and CreateIndexBuffer go
 through the same device hooks, counted only), plus the join's vertex buffers by how they were asked
-for.
+for. On 64-bit it also lists the Steam Workshop calls the join made (ISteamUGC, by slot in its call
+table, in order with their times and the thread when not the main one): the game's ISteamUGC object
+is pointed at a copy of its call table whose entries note the call and jump on to Steam's own, with
+every argument as it came (only that object's table pointer changes). `tests/steam_slots.py` names
+the slots from `steam_api64.dll`'s flat exports. What it showed on our dev server: one batch query
+for all 31 items' details (~215-240 ms, the only request that leaves the PC), then per item
+`GetItemState` and `GetItemInstallInfo` twice, all under a millisecond, with the items ~27 ms apart
+on the main thread: the time per item is `client.dll`'s own pacing, not Steam.
+
+**Recycling the map's small vertex buffers (after 1.10.0, off by default: `meowy_vb_recycle 1`).**
+Every join of our map makes the same 1,409 small vertex buffers in "Fully connected!" (one per static
+prop; write-only, in video memory, 1.6 MB in all), ~0.25-0.3 ms each, and frees them when you leave.
+With this on, such a buffer made on the game's device (`D3DUSAGE_WRITEONLY`, `D3DPOOL_DEFAULT`, no
+FVF, 64 KB or less, not shared) gets its own copy of the vertex buffer call table with `Release`
+replaced: when the game lets go of its last reference, the pack keeps the buffer (at most 8,192, 32
+MB) instead of letting it be destroyed, and the next request for exactly that size gets it back, a
+valid buffer the game fills as it would a new one. Only that object's table pointer changes, never
+`d3d9.dll`'s data. Measured on the dev server: from the second join on, all 1,409 were reused and
+none made, and "Fully connected!" took ~1.78 s instead of ~1.97 s. The first join after the game
+starts makes them as before. Turned off, the kept buffers are released. Needs the device hooks (it
+puts them in itself); `meowy_vb_recycle_status` says what it kept and reused.
 
 **Recycling the map's small vertex buffers (after 1.10.0, off by default: `meowy_vb_recycle 1`).**
 Every join of our map makes the same 1,409 small vertex buffers in "Fully connected!" (one per static
