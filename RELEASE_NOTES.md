@@ -1,5 +1,6 @@
 **Coming in the next release:**
 
+- **Faster rejoins, opt-in.** With meowy_vb_recycle 1, the small graphics buffers a map makes for its props are kept when you leave and given back when you join again, instead of being made from scratch each time.
 - **The PC doctor knows about GModPatchTool.** Its report now says whether the game's built-in web browser is the stock one or GModPatchTool's replacement, with the Chromium version.
 - **Free up disk space.** The PC doctor's storage list now has buttons to clear the game cache, server downloads and old crash dumps. Two clicks, never while you're on a server, and the game fetches what it needs again.
 - **See how busy a server gets.** A server's details in Find servers now chart its players over the last two days, hour by hour, and say when it's busiest.
