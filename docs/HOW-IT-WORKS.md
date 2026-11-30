@@ -221,8 +221,19 @@ the switch on, the pack's open hook (the one used while a join loads) now answer
 neither try happens: the same 18 models made 2,334 file checks instead of 47,350. The frame did not
 get measurably shorter (547, 583 and 665 ms over three runs against 648 to 666 before): those
 checks were already answered in a microsecond or two each. What is left of the misses, 2,294 of
-them and about 100 ms, is all in `garrysmod\download`, a folder the pack never answers for because
+them and about 100 ms, is all in `garrysmod\download`, a folder the pack never answered for because
 downloads write to it.
+
+**The download folder, under a change watch (after 1.10.0, with the stutter switch).** While a
+server is played (never while one loads, which is when downloads land) the pack now answers for
+`garrysmod\download` too. It asks Windows to watch the whole folder for any name added, removed or
+renamed, and it asks that watch, with one call that doesn't wait, before every answer. A folder list
+made under the watch is used only while the watch has seen nothing since; any change, a watch that
+can't be kept, or a write the pack's own hooks see throws every such list away. If the folder can't
+be watched it is not answered for, as before. The 18 models again: 40 file checks instead of 2,334,
+opening files 2% of the frame instead of 18%, and the frame 446 and 454 ms (547 to 665 before). A
+test that has one thread make a file and another ask for it the instant the first says so got the
+right answer 40,000 times out of 40,000 (`fs_cache_watch_race`).
 
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what

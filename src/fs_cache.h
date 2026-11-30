@@ -83,6 +83,10 @@ namespace fs_cache
 	// no new join starts. An open that isn't there then costs the game one
 	// lookup here instead of both of FS_fopen's own tries (CreateFileA, then
 	// the C runtime's fopen), each of which reached file_probes' hooks.
+	// With it, garrysmod\download (excluded: downloads write to it past the
+	// hooks) is answered for under a change watch on the whole tree, asked
+	// before every answer; a listing made under the watch stands only while
+	// the watch has seen nothing since. Not watchable, not answered.
 	void SetPlayAnswers(bool on);
 
 	std::string Describe();
