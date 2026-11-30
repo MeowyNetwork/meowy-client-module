@@ -472,6 +472,7 @@ namespace shader_count
 
 #include "pe_image.h"
 #include "file_util.h"
+#include "dxvk.h"
 
 namespace shader_count
 {
@@ -1143,7 +1144,11 @@ namespace shader_count
 				if (n < max)
 					out[n++] = sig;
 			};
-			if (IDirect3D9* d3d = create9 ? create9(D3D_SDK_VERSION) : nullptr)
+			// Under DXVK (the Vulkan renderer, dxvk.h) every device is one C++ class,
+			// made the plain way or the Ex way, and each throwaway device is a whole
+			// Vulkan device: only the Ex one is made (the game's is Ex too).
+			const bool underDxvk = dxvk::Active(dxvk::LoadedD3d9());
+			if (IDirect3D9* d3d = create9 && !underDxvk ? create9(D3D_SDK_VERSION) : nullptr)
 			{
 				IDirect3DDevice9* device = nullptr;
 				D3DPRESENT_PARAMETERS mine = pp;
@@ -1660,6 +1665,14 @@ namespace shader_count
 		if (!g_device)
 		{
 			why = "the shader hooks aren't in place";
+			return false;
+		}
+		// DXVK (dxvk.h) turns each shader into Vulkan's when the game makes it, not
+		// at its first draw, and the driver keeps compiled pipelines on disk
+		// between starts: there's nothing for warming's draws to do.
+		if (dxvk::Active(dxvk::LoadedD3d9()))
+		{
+			why = "not needed under the Vulkan renderer (DXVK compiles shaders when the game makes them)";
 			return false;
 		}
 		if (g_warmOn.load())

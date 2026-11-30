@@ -51,6 +51,7 @@ add_library(meowy SHARED
 	src/workshop_fast.cpp
 	src/shader_count.cpp
 	src/client_db.cpp
+	src/dxvk.cpp
 	src/fs_cache.cpp
 	src/prewarm.cpp
 	src/pak_cache.cpp
@@ -116,6 +117,38 @@ if(WIN32)
 	endif()
 	target_include_directories(meowy PRIVATE ${webview2_SOURCE_DIR}/build/native/include)
 	target_link_libraries(meowy PRIVATE ${webview2_SOURCE_DIR}/build/native/${MEOWY_WV2_ARCH}/WebView2LoaderStatic.lib)
+
+	# DXVK 3.1.1 (zlib licence), pinned by the SHA-256 of GitHub's release file
+	# and of the one file the pack carries, x64/d3d9.dll: the opt-in Vulkan
+	# renderer (src/dxvk.h). 64-bit only. LZMS-packed by tools/blob/pack_blob.cpp
+	# (7.3 MB as a file) and carried as a resource of gmcl_meowy_win64.dll.
+	if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+		FetchContent_Declare(dxvk
+			URL https://github.com/doitsujin/dxvk/releases/download/v3.1.1/dxvk-3.1.1.tar.gz
+			URL_HASH SHA256=40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608
+			DOWNLOAD_NAME dxvk-3.1.1.tar.gz
+			DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+			SOURCE_SUBDIR do-not-build)
+		FetchContent_MakeAvailable(dxvk)
+		set(MEOWY_DXVK_DLL ${dxvk_SOURCE_DIR}/x64/d3d9.dll)
+		file(SHA256 ${MEOWY_DXVK_DLL} MEOWY_DXVK_SHA256)
+		if(NOT MEOWY_DXVK_SHA256 STREQUAL "c126316f7478eaff1ad8087702eda5930f2400187b9c8b3592219c34f6632780")
+			message(FATAL_ERROR "DXVK's x64/d3d9.dll isn't the pinned one (${MEOWY_DXVK_SHA256}); src/dxvk.h kDllSha256 must match it")
+		endif()
+		add_executable(meowy_pack_blob tools/blob/pack_blob.cpp)
+		set(MEOWY_DXVK_BLOB ${CMAKE_BINARY_DIR}/dxvk_d3d9.lzms)
+		add_custom_command(OUTPUT ${MEOWY_DXVK_BLOB}
+			COMMAND meowy_pack_blob ${MEOWY_DXVK_DLL} ${MEOWY_DXVK_BLOB}
+			DEPENDS meowy_pack_blob ${MEOWY_DXVK_DLL}
+			COMMENT "Packing DXVK's d3d9.dll")
+		file(WRITE ${CMAKE_BINARY_DIR}/dxvk_blob.rc
+			"#include \"${CMAKE_SOURCE_DIR}/src/resource.h\"\nIDR_DXVK_D3D9 RCDATA \"${MEOWY_DXVK_BLOB}\"\n")
+		add_custom_target(meowy_dxvk_blob DEPENDS ${MEOWY_DXVK_BLOB})
+		set_source_files_properties(${CMAKE_BINARY_DIR}/dxvk_blob.rc PROPERTIES OBJECT_DEPENDS ${MEOWY_DXVK_BLOB})
+		target_sources(meowy PRIVATE ${CMAKE_BINARY_DIR}/dxvk_blob.rc)
+		add_dependencies(meowy meowy_dxvk_blob)
+		target_compile_definitions(meowy PRIVATE MEOWY_DXVK_BLOB=1)
+	endif()
 endif()
 
 
@@ -189,6 +222,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/workshop_fast.cpp
 		src/shader_count.cpp
 		src/client_db.cpp
+		src/dxvk.cpp
 		src/fs_cache.cpp
 		src/hardware.cpp
 		src/launcher_pipe.cpp
@@ -269,6 +303,12 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(lua_profile_smoke)            # a join's client Lua by file: chunk names, owners, the top list
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
 	meowy_smoke(client_db_smoke SCRATCH)            # cl.db switched to WAL and back, through SQLite, on real databases
+	meowy_smoke(dxvk_smoke SCRATCH)                 # the Vulkan renderer switch: its files in a throwaway game folder, the crash guard
+	target_compile_definitions(dxvk_smoke PRIVATE "MEOWY_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\"")   # the installer's copy of its values
+	if(MEOWY_DXVK_BLOB)   # 64-bit: the packed DLL itself, unpacked and put in
+		add_dependencies(dxvk_smoke meowy_dxvk_blob)
+		target_compile_definitions(dxvk_smoke PRIVATE "MEOWY_DXVK_BLOB_PATH=\"${MEOWY_DXVK_BLOB}\"")
+	endif()
 	meowy_smoke(shader_count_smoke SCRATCH LIBS d3d9)         # the opt-in shader counter; its device part is skipped without a GPU
 	meowy_smoke(shader_warm_experiment MANUAL LIBS d3d9 d3dcompiler)   # shader_warm_experiment [pairs] [seed] [mode]: what the Direct3D 9 driver reuses
 	meowy_smoke(fs_cache_watch_race MANUAL)         # fs_cache_watch_race <scratch folder> [rounds]: how soon the download watch sees a file

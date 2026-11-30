@@ -2948,6 +2948,30 @@ check("settings: open Privacy again", w.click("Privacy"), true)
 check("settings: a setting this build lacks has no switch", toggleNamed("meowy_party"), nil)
 check("settings: one it has does", toggleNamed("meowy_updates") ~= nil, true)
 
+-- The Vulkan renderer (module.cpp, src/dxvk.h): a switch only where native
+-- offers it (64-bit gmod.exe: meowy.DxvkNote), with native's sentence; the
+-- crash guard's "off" shows as off, and a click starts the guard over.
+w = world({ settings = ON, menu = true, others = { meowy_dxvk = "1" } })
+w.concommands.meowy_settings()
+check("dxvk: open Performance", w.click("Performance"), true)
+check("dxvk: no switch where native doesn't offer it (32-bit)", toggleNamed("meowy_dxvk"), nil)
+w = world({ settings = ON, menu = true, others = { meowy_dxvk = "1" } })
+local dxvkChose = {}
+w.env.meowy.DxvkNote = function() return "NOTE-GUARD", true end
+w.env.meowy.DxvkPlayerChose = function(on) dxvkChose[#dxvkChose + 1] = on; return on and "on from the next start" or nil end
+w.concommands.meowy_settings()
+check("dxvk: open Performance, offered", w.click("Performance"), true)
+local dx = toggleNamed("meowy_dxvk")
+check("dxvk: a switch", dx ~= nil, true)
+check("dxvk: the crash guard's off shows off, though the setting is 1", dx and dx.on, false)
+check("dxvk: native's sentence is on it", dx and dx.desc and tostring(dx.desc.text):find("NOTE-GUARD", 1, true) ~= nil, true)
+if dx then dx:SetOn(true) end
+check("dxvk: on through the console", w.convars.meowy_dxvk, "1")
+check("dxvk: and told to native as the player's choice", dxvkChose[1], true)
+if dx then dx:SetOn(false) end
+check("dxvk: off through the console", w.convars.meowy_dxvk, "0")
+check("dxvk: off is the player's choice too", dxvkChose[2], false)
+
 -- Find servers on the home screen: Steam's list in batches, servers with
 -- players then the empty ones; the page asks for a server by its number.
 w = world({ settings = ON, menu = true, convars = PAGE_ON, joinServer = true })

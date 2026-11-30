@@ -809,6 +809,27 @@ local function openSettings(startTab)
 			.. "forgets them when the game closes. With this on, the pack keeps the shaders this PC drew with and, the next time "
 			.. "the game starts, has the driver compile them at the main menu and while a server loads, drawing nothing on screen. "
 			.. "The menu may run slower for a few seconds after the game starts. Off by default; takes effect at the main menu.", S(10))
+		-- The Vulkan renderer (module.cpp, src/dxvk.h): 64-bit Garry's Mod only
+		-- (meowy.DxvkNote is there only then). Its own switch: turning it on
+		-- starts its crash guard over, and the guard's "off" shows as off.
+		local dxvkSetting = meowy.DxvkNote and meowy.SettingOf and meowy.SettingOf("meowy_dxvk")
+		if dxvkSetting then
+			local note, guardOff = meowy.DxvkNote()
+			local text = "Draws the game through Vulkan instead of Direct3D 9, with DXVK 3.1.1 (the pack puts its d3d9.dll next to "
+				.. "gmod.exe, and takes it out again when you turn this off). On our server it ran smoother on the PC we tested: "
+				.. "about 25% more frames on average and no long hitches in a 10-minute run, but it was slower in singleplayer, so "
+				.. "it depends on the PC. Needs a graphics driver with Vulkan 1.3. Takes effect the next time the game starts. "
+				.. "If the game closes unexpectedly twice in a row with it, it's turned off and you're told. Off by default."
+			if isstring(note) and note ~= "" then text = text .. " " .. note end
+			local t = UI.Toggle(nil, "Vulkan renderer (DXVK)", text, dxvkSetting:GetBool() and not guardOff, function(on)
+				RunConsoleCommand("meowy_dxvk", on and "1" or "0")
+				local said = meowy.DxvkPlayerChose and meowy.DxvkPlayerChose(on)
+				if isstring(said) then MsgN("[Meowy Client Pack] Vulkan renderer: " .. said) end
+			end)
+			t.meowyToggle = "meowy_dxvk"
+			t.gapBefore = S(10)
+			blocks[#blocks + 1] = t
+		end
 		settingToggle(blocks, "meowy_frame_recorder", "Measure how smoothly the game runs",
 			"Counts frame times while you play: the average, the 1% low, and each hitch with the files the game opened "
 			.. "during it. Kept on this PC only; meowy_frames_status in the console shows it.", S(10))
@@ -1314,6 +1335,25 @@ if meowy.HookNotice then
 			icon = { "alert", "amber" },
 			title = title,
 			body = body,
+			closable = true,
+			buttons = { { "OK", "primary" } },
+		})
+	end)
+end
+-- The Vulkan renderer's crash guard turned it off at this start (module.cpp,
+-- src/dxvk.h), said once, the same way.
+if meowy.DxvkTripped and meowy.DxvkTripped() then
+	local started = SysTime()
+	hook.Add("Think", "MeowyClientPack.DxvkNotice", function()
+		if SysTime() - started < 4 or not menuVisible() or IsInGame() or IsInLoading()
+			or IsValid(overlay) or IsValid(UI.current) then return end
+		hook.Remove("Think", "MeowyClientPack.DxvkNotice")
+		UI.Prompt({
+			icon = { "alert", "amber" },
+			title = "The Vulkan renderer is off",
+			body = "Garry's Mod closed unexpectedly twice in a row while it ran on the Vulkan renderer (DXVK), so the pack "
+				.. "turned it off: from the next start the game uses Direct3D 9 again. To try it again, turn on Vulkan "
+				.. "renderer in Meowy settings, Performance.",
 			closable = true,
 			buttons = { { "OK", "primary" } },
 		})

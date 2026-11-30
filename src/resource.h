@@ -2,6 +2,7 @@
 // Resources in gmcl_meowy (src/meowy.rc).
 #define IDI_MEOWY 101        // the pack's icon: taskbar badge, tray icon, Start-menu shortcut (icon index 0)
 #define IDR_NOTIFY_PNG 102   // the toast's logo (written to %LOCALAPPDATA%\MeowyClientPack\notify_icon.png)
+#define IDR_DXVK_D3D9 160    // DXVK 3.1.1's x64 d3d9.dll, LZMS-packed (64-bit only: dxvk_blob.rc, made by CMakeLists.txt; src/dxvk.h)
 #define IDR_RESILIENCE_LOGIC_LUA 103   // src/lua/resilience_logic.lua: connection resilience's rules (menu state)
 #define IDR_RESILIENCE_LUA 104         // src/lua/resilience.lua: its menu glue and UI
 #define IDR_DOCTOR_LOGIC_LUA 105       // src/lua/doctor_logic.lua: the PC doctor's rules (menu state)
