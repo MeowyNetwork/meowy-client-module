@@ -375,7 +375,20 @@ file work per phase: checks and opens (how many weren't there, time in Windows),
 were small, how many MB), the folders asked about most and the files read most. Those are counted
 by the file probes' hooks on filesystem_stdio.dll and by three more on engine.dll's own imports
 (CreateFileA/W and ReadFile), which only count, and only during a profiled join. Nothing is
-sampled or counted when the sampler is off.
+sampled or counted when the sampler is off. Per phase it also says how many reads were overlapped
+and how many began where the file's last read ended.
+
+**Reading the map check ahead (after 1.10.0, off by default: `meowy_read_ahead 1`).** On every join
+the game checks the map by reading its file in 1 KB pieces: 68,638 reads of the map's 70 MB `.gma`
+on our dev server, all overlapped and in order. With this on, the game's main thread's small
+overlapped reads (4 KB or less) that run in order are answered from 1 MB of the same file read
+ahead with one real read: the map check took 306 ms instead of 734 ms (4 joins each). An answered
+read is finished the way Windows finishes a read from its cache at once (the read says done with
+its byte count, and its event is set). It uses the file probes' hook on `filesystem_stdio.dll`'s
+`ReadFile`, plus one on its `CloseHandle`, so a file's window is dropped when the game closes it;
+without that second hook nothing is answered. At most four files are read ahead at a time (4 MB).
+Big reads, reads out of order, other threads' reads and anything that fails go to Windows as
+before.
 
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what

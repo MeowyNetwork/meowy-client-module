@@ -1,8 +1,10 @@
 #include "file_probes.h"
 #include "fs_cache.h"
+#include "read_ahead.h"
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <unordered_map>
@@ -219,6 +221,7 @@ namespace file_probes
 		std::atomic<bool> g_join{ false };
 		std::atomic<DWORD> g_joinThread{ 0 };
 		std::vector<JoinBucket> g_joinBuckets;
+		uint64_t g_joinRaServed = 0, g_joinRaFills = 0;   // the read-ahead's counts when the join began
 		std::unordered_map<HANDLE, std::string> g_joinHandles;
 
 		bool Joining()
@@ -500,13 +503,148 @@ namespace file_probes
 			return ok;
 		}
 
+		// --- Read-ahead (SetReadAhead): small sequential overlapped reads ------------
+		// Only the thread that turned it on (the game's main thread), only reads
+		// with an OVERLAPPED (their offset given, no file pointer to keep right),
+		// only while filesystem_stdio's CloseHandle is hooked too (a handle's
+		// window is dropped when it closes, so a reused handle value can't be
+		// answered from another file's bytes). At most kRaFiles windows.
+		using CloseFn = BOOL(WINAPI*)(HANDLE);
+		CloseFn g_close = nullptr;
+		std::atomic<bool> g_raOn{ false };
+		std::atomic<DWORD> g_raThread{ 0 };
+		struct RaFile
+		{
+			HANDLE h = nullptr;
+			uint64_t used = 0;
+			read_ahead::Window w;
+		};
+		constexpr size_t kRaFiles = 4;
+		RaFile g_ra[kRaFiles];
+		uint64_t g_raTick = 0;
+		std::atomic<uint64_t> g_raServed{ 0 }, g_raFills{ 0 };
+		HANDLE g_raEvent = nullptr;
+		// The windows are the main thread's, but a handle can be closed on any thread.
+		std::mutex g_raLock;
+
+		RaFile* RaFor(HANDLE h)
+		{
+			RaFile* oldest = &g_ra[0];
+			for (RaFile& f : g_ra)
+			{
+				if (f.h == h)
+				{
+					f.used = ++g_raTick;
+					return &f;
+				}
+				if (f.used < oldest->used)
+					oldest = &f;
+			}
+			oldest->h = h;
+			oldest->used = ++g_raTick;
+			oldest->w = read_ahead::Window();
+			return oldest;
+		}
+
+		// A read as Windows would have finished it at once: the OVERLAPPED says
+		// done (GetOverlappedResult returns straight away with the count) and its
+		// event is set, as for a read Windows completes from its cache.
+		BOOL Completed(LPOVERLAPPED ov, LPDWORD read, DWORD n)
+		{
+			ov->Internal = 0;   // STATUS_SUCCESS
+			ov->InternalHigh = n;
+			if (ov->hEvent)
+				SetEvent(reinterpret_cast<HANDLE>(reinterpret_cast<ULONG_PTR>(ov->hEvent) & ~static_cast<ULONG_PTR>(1)));
+			if (read)
+				*read = n;
+			SetLastError(ERROR_SUCCESS);
+			return TRUE;
+		}
+
+		// The window refilled from `offset` with one real read of the same handle.
+		bool RaFill(HANDLE h, read_ahead::Window& w, uint64_t offset)
+		{
+			if (!g_raEvent)
+				g_raEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+			if (!g_raEvent)
+				return false;
+			OVERLAPPED mine = {};
+			mine.Offset = static_cast<DWORD>(offset);
+			mine.OffsetHigh = static_cast<DWORD>(offset >> 32);
+			ResetEvent(g_raEvent);
+			mine.hEvent = g_raEvent;
+			DWORD got = 0;
+			if (!g_read(h, w.Buffer(), read_ahead::kWindow, &got, &mine))
+			{
+				const DWORD e = GetLastError();
+				if (e == ERROR_HANDLE_EOF)
+					got = 0;
+				else if (e != ERROR_IO_PENDING || !GetOverlappedResult(h, &mine, &got, TRUE))
+				{
+					if (GetLastError() != ERROR_HANDLE_EOF)
+						return false;
+					got = 0;
+				}
+			}
+			else if (!GetOverlappedResult(h, &mine, &got, FALSE))
+			{
+				return false;
+			}
+			w.Filled(offset, got);
+			g_raFills.fetch_add(1, std::memory_order_relaxed);
+			return true;
+		}
+
+		// True when the read was answered (from the window); false to let Windows do it.
+		bool RaServe(HANDLE h, LPVOID buffer, DWORD length, LPDWORD read, LPOVERLAPPED ov, BOOL* result)
+		{
+			if (!ov || !buffer || !g_raOn.load(std::memory_order_relaxed) || !g_close || length > read_ahead::kSmall
+				|| GetCurrentThreadId() != g_raThread.load(std::memory_order_relaxed))
+				return false;
+			const uint64_t offset = static_cast<uint64_t>(ov->OffsetHigh) << 32 | ov->Offset;
+			std::lock_guard<std::mutex> lock(g_raLock);
+			RaFile* f = RaFor(h);
+			const read_ahead::Window::Plan plan = f->w.Consider(offset, length);
+			if (plan == read_ahead::Window::Plan::Pass)
+				return false;
+			if (plan == read_ahead::Window::Plan::Fill && !RaFill(h, f->w, offset))
+			{
+				f->w = read_ahead::Window();   // something went wrong: Windows answers, as before
+				return false;
+			}
+			const uint32_t n = f->w.Copy(offset, length, static_cast<char*>(buffer));
+			if (n == 0)
+				return false;   // at the end of the file: Windows says so in its own words
+			g_raServed.fetch_add(1, std::memory_order_relaxed);
+			*result = Completed(ov, read, n);
+			return true;
+		}
+
+		BOOL WINAPI HookClose(HANDLE h)
+		{
+			if (!g_raOn.load(std::memory_order_relaxed))   // off: no windows (SetReadAhead dropped them)
+				return g_close(h);
+			std::lock_guard<std::mutex> lock(g_raLock);
+			for (RaFile& f : g_ra)
+			{
+				if (f.h == h && h)
+				{
+					f.h = nullptr;
+					f.used = 0;
+					f.w = read_ahead::Window();
+				}
+			}
+			return g_close(h);
+		}
+
 		BOOL WINAPI HookRead(HANDLE h, LPVOID buffer, DWORD length, LPDWORD read, LPOVERLAPPED ov)
 		{
 			const bool watched = Watched(), joining = Joining();
+			BOOL served = FALSE;
 			if (!watched && !joining)
-				return g_read(h, buffer, length, read, ov);
+				return RaServe(h, buffer, length, read, ov, &served) ? served : g_read(h, buffer, length, read, ov);
 			const long long began = Qpc();
-			const BOOL ok = g_read(h, buffer, length, read, ov);
+			const BOOL ok = RaServe(h, buffer, length, read, ov, &served) ? served : g_read(h, buffer, length, read, ov);
 			const DWORD error = GetLastError();
 			const double ms = Since(began);
 			if (watched)
@@ -613,6 +751,7 @@ namespace file_probes
 			{ "SetFilePointer", reinterpret_cast<void*>(&HookSeek) },
 			{ "SetFilePointerEx", reinterpret_cast<void*>(&HookSeekEx) },
 			{ "GetDiskFreeSpaceA", reinterpret_cast<void*>(&HookDisk) },
+			{ "CloseHandle", reinterpret_cast<void*>(&HookClose) },
 		};
 
 		Slot g_slots[] = {
@@ -722,10 +861,16 @@ namespace file_probes
 				g_seek = reinterpret_cast<SeekFn>(s.original);
 			else if (std::strcmp(s.name, "SetFilePointerEx") == 0)
 				g_seekEx = reinterpret_cast<SeekExFn>(s.original);
+			else if (std::strcmp(s.name, "CloseHandle") == 0)
+				g_close = reinterpret_cast<CloseFn>(s.original);
 			else
 				g_disk = reinterpret_cast<DiskFn>(s.original);
 			if (!WriteSlot(s.at, s.hook))
+			{
 				s.at = nullptr;
+				if (std::strcmp(s.name, "CloseHandle") == 0)
+					g_close = nullptr;   // no window without it
+			}
 		}
 		g_installed = true;
 		return true;
@@ -736,6 +881,7 @@ namespace file_probes
 		if (!g_installed)
 			return true;
 		g_answering = false;
+		g_raOn = false;   // read-ahead needs both hooks: off before either goes
 		bool all = true;
 		for (Slot& s : g_slots)
 		{
@@ -833,6 +979,8 @@ namespace file_probes
 		{
 			return;
 		}
+		g_joinRaServed = g_raServed.load();
+		g_joinRaFills = g_raFills.load();
 		g_joinThread = GetCurrentThreadId();
 		g_join = true;
 	}
@@ -860,6 +1008,12 @@ namespace file_probes
 		std::snprintf(line, sizeof(line), "\nfile work by phase (the main thread's checks, opens and reads; filesystem: %s; engine.dll: %s)\n",
 			g_installed ? "counted" : "not counted (its hooks aren't in place)", g_engRead || g_engCreateW || g_engCreateA ? "counted" : "not counted");
 		out += line;
+		if (g_raOn.load() || g_raServed.load() != g_joinRaServed)
+		{
+			std::snprintf(line, sizeof(line), "read-ahead: %llu small reads answered from %llu reads of 1 MB\n",
+				static_cast<unsigned long long>(g_raServed.load() - g_joinRaServed), static_cast<unsigned long long>(g_raFills.load() - g_joinRaFills));
+			out += line;
+		}
 		auto side = [&](const char* name, const JoinSide& s) {
 			if (!s.opens && !s.reads)
 				return;
@@ -905,6 +1059,27 @@ namespace file_probes
 		return out;
 	}
 
+	bool SetReadAhead(bool on)
+	{
+		std::lock_guard<std::mutex> lock(g_raLock);
+		if (!on || !g_installed || !g_close || !g_read)
+		{
+			g_raOn = false;
+			for (RaFile& f : g_ra)
+				f = RaFile();
+			return !on;
+		}
+		g_raThread = GetCurrentThreadId();
+		g_raOn = true;
+		return true;
+	}
+
+	void ReadAheadCounts(uint64_t& served, uint64_t& fills)
+	{
+		served = g_raServed.load();
+		fills = g_raFills.load();
+	}
+
 	std::string Describe()
 	{
 		if (!g_installed)
@@ -919,6 +1094,8 @@ namespace file_probes
 	bool Uninstall() { return true; }
 	bool Installed() { return false; }
 	void Watch(bool) {}
+	bool SetReadAhead(bool on) { return !on; }
+	void ReadAheadCounts(uint64_t& served, uint64_t& fills) { served = fills = 0; }
 	void JoinBegin() {}
 	void JoinPhase(const std::string&) {}
 	std::string JoinEnd() { return std::string(); }

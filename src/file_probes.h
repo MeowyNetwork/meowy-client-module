@@ -69,6 +69,22 @@ namespace file_probes
 	// Every thread's, since Install: for the status line.
 	std::string Describe();
 
+	// --- Read-ahead (opt-in, meowy_read_ahead) --------------------------------
+	// The join profile (2026-11-30): the map check reads the map's .gma (70 MB)
+	// in 68,638 reads of 1 KB, all overlapped and in order, 226-389 ms in
+	// ReadFile on every join. With this on, the calling thread's (the game's main
+	// thread) small overlapped reads (4 KB or less) that run in order are
+	// answered from a 1 MB window of the same file, read ahead with one real read
+	// of the same handle (read_ahead.h). Answered reads are completed as Windows
+	// completes a read from its cache at once: the OVERLAPPED says done with the
+	// count, and its event is set. Up to 4 files' windows; a handle's window is
+	// dropped when filesystem_stdio closes it (its CloseHandle import is hooked
+	// for that), and nothing is served without that hook. Anything else, and
+	// anything that fails, goes to Windows as before.
+	// True when it's now as asked (on needs Install's hooks, CloseHandle's too).
+	bool SetReadAhead(bool on);
+	void ReadAheadCounts(uint64_t& served, uint64_t& fills);
+
 	// --- A join's file work, phase by phase (with the join profile) ----------
 	// From JoinBegin until JoinEnd, the calling thread's (the game's main thread)
 	// file checks, opens and reads are counted per phase of the join (JoinPhase:
