@@ -397,7 +397,7 @@ for all 31 items' details (~215-240 ms, the only request that leaves the PC), th
 `GetItemState` and `GetItemInstallInfo` twice, all under a millisecond, with the items ~27 ms apart
 on the main thread: the time per item is `client.dll`'s own pacing, not Steam.
 
-**Recycling the map's small vertex buffers (after 1.10.0, off by default: `meowy_vb_recycle 1`).**
+**Recycling the map's small vertex buffers (after 1.10.0, on by default: `meowy_vb_recycle 0` turns it off).**
 Every join of our map makes the same 1,409 small vertex buffers in "Fully connected!" (one per static
 prop; write-only, in video memory, 1.6 MB in all), ~0.25-0.3 ms each, and frees them when you leave.
 With this on, such a buffer made on the game's device (`D3DUSAGE_WRITEONLY`, `D3DPOOL_DEFAULT`, no
@@ -410,7 +410,7 @@ none made, and "Fully connected!" took ~1.78 s instead of ~1.97 s. The first joi
 starts makes them as before. Turned off, the kept buffers are released. Needs the device hooks (it
 puts them in itself); `meowy_vb_recycle_status` says what it kept and reused.
 
-**Workshop items several per frame (after 1.10.0, 64-bit, off by default: `meowy_fast_workshop 1`).**
+**Workshop items several per frame (after 1.10.0, 64-bit, on by default: `meowy_fast_workshop 0` turns it off).**
 With every item installed, a join's "Workshop items" step took ~30 ms per item (31 items: ~1-1.5 s on
 our dev server; 200 items would be 5+ s). The Steam trace above showed why: `client.dll`'s Workshop
 manager (`CServerAddons`) does at most one item per frame. Once the batch details request is back,
@@ -424,7 +424,7 @@ other build it isn't put in, and says so. Measured: "Workshop items" 364 ms inst
 average (8 pairs of joins, every time), in game ~0.5 s sooner. `meowy_fast_workshop_status` says how
 many items it did early.
 
-**Tuning the server's start-up Lua (after 1.10.0, off by default: `meowy_join_lua_tune 3`).** The
+**Tuning the server's start-up Lua (after 1.10.0, on by default as `3`: `meowy_join_lua_tune 0` turns it off).** The
 profile above showed LuaJIT spending ~530 ms compiling traces and ~290 ms collecting garbage while a
 server's start-up Lua runs, most of it for code that runs once. With this on, at the client state's
 first file (as for the profiler) the pack raises the state's garbage collector pause from 200 to 400
@@ -435,7 +435,7 @@ takes them with it. Measured on the dev server, alternating: in game after 14.8 
 (6 pairs, with the profiler) and 14.3 s instead of 16.3 s (8 pairs, without), and "Lua Started!" 2.0
 s instead of 3.5 s every time. `1` is the GC pause alone, `2` the thresholds alone.
 
-**Reading the map check ahead (after 1.10.0, off by default: `meowy_read_ahead 1`).** On every join
+**Reading the map check ahead (after 1.10.0, on by default: `meowy_read_ahead 0` turns it off).** On every join
 the game checks the map by reading its file in 1 KB pieces: 68,638 reads of the map's 70 MB `.gma`
 on our dev server, all overlapped and in order. With this on, the game's main thread's small
 overlapped reads (4 KB or less) that run in order are answered from 1 MB of the same file read
