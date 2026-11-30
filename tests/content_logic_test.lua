@@ -115,11 +115,36 @@ check("label: first failed try", (C.label({ state = "ready", items = 3, failed =
 text, button = C.label({ state = "ready", items = 3, failed = 2, failedRuns = 2 })
 check("label: failed again: restart Steam", text, "Not ready" .. DOT .. "2 items didn't download again" .. DOT .. "Restart Steam, then try again")
 check("label: failed again is still the button", button, true)
+text, button = C.label({ state = "ready", items = 0, damaged = 1 })
+check("label: a damaged item, nothing else needed", text, "1 item damaged in Steam's Workshop folder" .. DOT .. "the console says which to delete")
+check("label: damaged is no button", button, false)
+check("label: damaged, and items downloaded", (C.label({ state = "ready", items = 2, damaged = 2 })),
+	"2 items damaged in Steam's Workshop folder" .. DOT .. "the console says which to delete")
+check("label: a failed download says so first", (C.label({ state = "ready", items = 1, failed = 1, damaged = 1 })),
+	"Not ready" .. DOT .. "1 item didn't download" .. DOT .. "Try again")
 check("retry: none yet", C.retry(nil), true)
 check("retry: stopped", C.retry({ state = "stopped" }), true)
 check("retry: failed items", C.retry({ state = "ready", items = 2, failed = 1 }), true)
 check("retry: all downloaded", C.retry({ state = "ready", items = 2, failed = 0 }), false)
 check("retry: still going", C.retry({ state = "going" }), false)
+do
+	local track = {}
+	check("stall: first look", C.stalled(track, { { id = "1", done = 10 } }, 0), nil)
+	check("stall: moving", C.stalled(track, { { id = "1", done = 20 } }, 30), nil)
+	check("stall: not long enough", C.stalled(track, { { id = "1", done = 20 } }, 30 + C.STALL - 1), nil)
+	local id, waited = C.stalled(track, { { id = "1", done = 20 } }, 30 + C.STALL)
+	check("stall: a minute without a byte", id, "1")
+	check("stall: how long", waited, C.STALL)
+	local t2 = { ["1"] = { done = 5, at = 0 } }
+	check("stall: another item moving isn't stuck", C.stalled(t2, { { id = "1", done = 5 }, { id = "2", done = 1 } }, 100), nil)
+	check("stall: ... until it stops too", (C.stalled(t2, { { id = "1", done = 5 }, { id = "2", done = 1 } }, 100 + C.STALL)), "1")
+	local t3 = {}
+	C.stalled(t3, { { id = "9" } }, 0)
+	check("stall: no progress reported counts as none", (C.stalled(t3, { { id = "9" } }, C.STALL)), "9")
+	C.stalled(t3, {}, C.STALL + 1)
+	check("stall: an item no longer busy is forgotten", t3["9"], nil)
+	check("stall: nothing busy", C.stalled({}, {}, 5), nil)
+end
 
 -- Its lines go through M.T (menu_page.lua puts the language's lookup there).
 do

@@ -138,6 +138,7 @@
 #include "party_steam.h"
 #include "steam_ugc.h"
 #include "storage.h"
+#include "gma_check.h"
 #include "content_advert.h"
 #include "resilience.h"
 #include "doctor.h"
@@ -1809,6 +1810,14 @@ namespace
 		return 0;
 	}
 
+	// meowy.LoadingHint(text): a line for the player on the loading screen until
+	// the status changes (loading_screen.h).
+	int LoadingHint(lua_State* L)
+	{
+		loading_screen::Hint(L->luabase->CheckString(1));
+		return 0;
+	}
+
 	int LoadingCancelRequested(lua_State* L)
 	{
 		L->luabase->PushBool(loading_screen::CancelRequested());
@@ -3255,6 +3264,96 @@ namespace
 		}
 		LUA->PushNumber(static_cast<double>(done));
 		LUA->PushNumber(static_cast<double>(total));
+		return 2;
+	}
+
+	// WorkshopCheckStart(id, id, ...) -> count | false: checks that the installed
+	// copies of these items are whole .gma files, on a worker (gma_check.h): the
+	// game's unpacked copy for a legacy item (garrysmod\cache\workshop\<id>.gma,
+	// deleted when damaged), else the .gma in Steam's folder for it (only
+	// reported). Items not installed, or with no copy to check, are skipped.
+	// False while a check runs.
+	int WorkshopCheckStart(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		std::vector<gma_check::Item> items;
+		const int top = LUA->Top();
+		for (int at = 1; at <= top && items.size() < 1000; ++at)
+		{
+			const uint64_t id = WorkshopIdArg(LUA, at);
+			steam_ugc::ItemState st;
+			if (!id || !steam_ugc::State(id, st) || !st.installed || st.needsUpdate || st.busy)
+				continue;
+			gma_check::Item it;
+			it.id = std::to_string(static_cast<unsigned long long>(id));
+			if (st.legacy)
+			{
+				it.legacy = true;
+				it.path = GarrysModDir() + L"\\cache\\workshop\\" + std::wstring(it.id.begin(), it.id.end()) + L".gma";
+				if (GetFileAttributesW(it.path.c_str()) == INVALID_FILE_ATTRIBUTES)
+					continue;   // not unpacked yet: the join does that
+			}
+			else
+			{
+				if (st.folder.empty())
+					continue;
+				const int n = MultiByteToWideChar(CP_UTF8, 0, st.folder.c_str(), -1, nullptr, 0);
+				if (n <= 1)
+					continue;
+				std::wstring folder(static_cast<size_t>(n - 1), L'\0');
+				MultiByteToWideChar(CP_UTF8, 0, st.folder.c_str(), -1, &folder[0], n);
+				WIN32_FIND_DATAW f;
+				HANDLE h = FindFirstFileW((folder + L"\\*.gma").c_str(), &f);
+				if (h == INVALID_HANDLE_VALUE)
+					continue;
+				it.path = folder + L"\\" + f.cFileName;
+				FindClose(h);
+			}
+			items.push_back(std::move(it));
+		}
+		const size_t count = items.size();
+		if (count == 0)
+		{
+			LUA->PushNumber(0);
+			return 1;
+		}
+		if (!gma_check::Start(std::move(items)))
+		{
+			LUA->PushBool(false);
+			return 1;
+		}
+		LUA->PushNumber(static_cast<double>(count));
+		return 1;
+	}
+
+	// WorkshopCheckTake() -> { { id, verdict, legacy, deleted, size, needed }, ... }, done:
+	// the outcomes since the last call ("whole", "cut short", "not a gma", "unreadable").
+	int WorkshopCheckTake(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		bool done = false;
+		const std::vector<gma_check::Outcome> out = gma_check::Take(done);
+		LUA->CreateTable();
+		int i = 0;
+		for (const gma_check::Outcome& o : out)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(o.id.c_str());
+			LUA->SetField(-2, "id");
+			LUA->PushString(gma_check::Describe(o.result.verdict));
+			LUA->SetField(-2, "verdict");
+			LUA->PushBool(o.legacy);
+			LUA->SetField(-2, "legacy");
+			LUA->PushBool(o.deleted);
+			LUA->SetField(-2, "deleted");
+			LUA->PushNumber(static_cast<double>(o.result.size));
+			LUA->SetField(-2, "size");
+			LUA->PushNumber(static_cast<double>(o.result.needed));
+			LUA->SetField(-2, "needed");
+			LUA->SetTable(-3);
+		}
+		LUA->PushBool(done);
 		return 2;
 	}
 
@@ -5631,6 +5730,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "LoadingBeginOther", Guarded<LoadingBeginOther>);
 	SetFunction(LUA, "LoadingDetails", Guarded<LoadingDetails>);
 	SetFunction(LUA, "LoadingStatus", Guarded<LoadingStatus>);
+	SetFunction(LUA, "LoadingHint", Guarded<LoadingHint>);
 	SetFunction(LUA, "LoadingCancelRequested", Guarded<LoadingCancelRequested>);
 	SetFunction(LUA, "LoadingInGame", Guarded<LoadingInGame>);
 	SetFunction(LUA, "LoadingEnd", Guarded<LoadingEnd>);
@@ -5687,6 +5787,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "PrewarmWorkshop", Guarded<PrewarmWorkshop>);
 	SetFunction(LUA, "WorkshopItemState", Guarded<WorkshopItemState>);
 	SetFunction(LUA, "WorkshopItemProgress", Guarded<WorkshopItemProgress>);
+	SetFunction(LUA, "WorkshopCheckStart", Guarded<WorkshopCheckStart>);
+	SetFunction(LUA, "WorkshopCheckTake", Guarded<WorkshopCheckTake>);
 	SetFunction(LUA, "ContentAsk", Guarded<ContentAsk>);
 	SetFunction(LUA, "ContentTake", Guarded<ContentTake>);
 	SetFunction(LUA, "ContentState", Guarded<ContentState>);

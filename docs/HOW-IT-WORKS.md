@@ -846,6 +846,18 @@ on Meowy Network's servers.
         same from the console. When a second try in a row ends with items not downloaded, it reads **Not
         ready · 2 items didn't download again · Restart Steam, then try again**: a Steam that fails the same
         items every time usually has a stale copy of the game's Workshop info, which a restart rebuilds.
+      - **Whole files** (`gma_check`). Once per server and game start, the items its check found installed
+        and up to date are checked on a worker thread: each `.gma`'s header and file index (only those are
+        read) against its length. A cut-short or broken unpacked copy of a legacy item
+        (`garrysmod\cache\workshop\<id>.gma`) is deleted, and the next join unpacks it again. A damaged
+        `.gma` in Steam's Workshop folder is only reported: the row reads **1 item damaged in Steam's
+        Workshop folder · the console says which to delete**, and the console names the folder. The pack
+        never deletes anything there. On this PC all 491 real `.gma` files read as whole; a copy cut to
+        2 MB of 4.2 MB was found and removed at the menu, and the join unpacked it again, byte-identical.
+      - **A join stuck on Steam.** While a join loads, the server's items Steam is busy with are looked at
+        every 2 s. When none of them has had a byte for a minute, the loading screen says "Steam hasn't
+        sent any of “<item>” for a minute. If it stays stuck, restart Steam.", once per join (also in the
+        join log). Read-only: nothing is asked of Steam.
       - A server's answer is reused for 10 minutes and kept in memory only. A party's next server isn't
         asked before you follow it (see *Parties*).
       - The rule is only a list of Workshop IDs: all it can make the pack do is download Workshop items, which

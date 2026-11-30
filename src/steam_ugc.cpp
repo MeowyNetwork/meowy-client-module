@@ -61,7 +61,7 @@ namespace
 	}
 
 	// No C++ objects in these: they use structured exception handling.
-	bool Query(uint64_t id, uint32_t* flags, uint32_t* stamp, bool* haveInfo)
+	bool Query(uint64_t id, uint32_t* flags, uint32_t* stamp, bool* haveInfo, char* folder, uint32_t folderSize)
 	{
 		__try
 		{
@@ -69,9 +69,8 @@ namespace
 			if (!ugc)
 				return false;
 			*flags = g_state(ugc, id);
-			char folder[MAX_PATH];
 			uint64_t size = 0;
-			*haveInfo = (*flags & kInstalled) && g_info(ugc, id, &size, folder, sizeof(folder), stamp);
+			*haveInfo = (*flags & kInstalled) && g_info(ugc, id, &size, folder, folderSize, stamp);
 			return true;
 		}
 		__except (OnFault(GetExceptionCode()))
@@ -107,8 +106,12 @@ namespace steam_ugc
 			return false;
 		uint32_t flags = 0, stamp = 0;
 		bool haveInfo = false;
-		if (!Query(id, &flags, &stamp, &haveInfo))
+		char folder[MAX_PATH] = {};
+		if (!Query(id, &flags, &stamp, &haveInfo, folder, sizeof(folder)))
 			return false;
+		folder[sizeof(folder) - 1] = 0;
+		if (haveInfo)
+			out.folder = folder;
 		out.installed = (flags & kInstalled) != 0;
 		out.needsUpdate = (flags & kNeedsUpdate) != 0;
 		out.busy = (flags & (kDownloading | kDownloadPending)) != 0;

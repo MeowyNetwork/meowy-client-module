@@ -356,8 +356,49 @@ local function enqueue(address, p, first)
 	pump()
 end
 
+-- Whole files (gma_check.h): once per server and game start, the items its plan
+-- found installed and up to date are checked on a worker, one server at a time.
+-- A damaged unpacked copy of a legacy item is deleted there (the next join
+-- unpacks it again); a damaged copy in Steam's folder is only reported, on the
+-- row (Content.label) and in the console with the folder to delete.
+local gmaChecks = { queue = {}, seen = {}, running = nil }
+local function queueGmaCheck(address, p)
+	if gmaChecks.seen[address] or not meowy.WorkshopCheckStart then return end
+	gmaChecks.seen[address] = true
+	local ids = {}
+	for _, id in ipairs(p.order) do
+		if not p.need[id] then ids[#ids + 1] = id end
+	end
+	if #ids > 0 then gmaChecks.queue[#gmaChecks.queue + 1] = { address = address, ids = ids } end
+end
+local function pumpGmaChecks()
+	if gmaChecks.running then
+		local outs, done = meowy.WorkshopCheckTake()
+		for _, o in ipairs(outs or {}) do
+			if o.verdict ~= "whole" and o.verdict ~= "unreadable" then
+				if o.legacy then
+					log("content: the game's unpacked copy of Workshop item %s is %s (%d of %d bytes)%s", o.id, o.verdict, o.size, o.needed,
+						o.deleted and ": removed, the next join unpacks it again" or ": couldn't remove it")
+				else
+					log("content: Steam's copy of Workshop item %s is %s (%d of %d bytes): delete the folder steamapps\\workshop\\content\\4000\\%s and Steam downloads it again",
+						o.id, o.verdict, o.size, o.needed, o.id)
+					local p = plans[gmaChecks.running]
+					if p then p.damaged = (p.damaged or 0) + 1 end
+				end
+			end
+		end
+		if done then gmaChecks.running = nil end
+	elseif gmaChecks.queue[1] then
+		local job = table.remove(gmaChecks.queue, 1)
+		local n = meowy.WorkshopCheckStart(unpack(job.ids))
+		if n == false then table.insert(gmaChecks.queue, 1, job)   -- one already running
+		elseif n and n > 0 then gmaChecks.running = job.address end
+	end
+end
+
 local function planDecided(address, p)
 	if plans[address] ~= p or p.state ~= "checking" then return end
+	queueGmaCheck(address, p)
 	p.ids = {}
 	for _, id in ipairs(p.order) do
 		if p.need[id] then p.ids[#p.ids + 1] = id end
@@ -754,6 +795,7 @@ hook.Add("Think", "MeowyClientPack.Prewarm", function()
 	for address, p in pairs(plans) do   -- FileInfo that never answered: go on with what's known
 		if p.state == "checking" and now - p.started > WS_CHECK then p.pending = 0 planDecided(address, p) end
 	end
+	if not loading and meowy.WorkshopCheckTake then pumpGmaChecks() end
 	if loading and not pw.joining then
 		pw.joining = true
 		boostOn()
@@ -1290,6 +1332,53 @@ if concommand then
 			tostring(address), tostring(latency), tostring(loss), tostring(connected)))
 	end, nil, "Meowy Client Pack: the connection as the Escape menu's card reads it")
 end
+
+-- A join stuck on Steam (Content.stalled): while a join loads, the server's
+-- Workshop items Steam is busy with are looked at every 2 s. When none of them
+-- has had a byte for a minute, the loading screen says which item and that
+-- restarting Steam usually fixes it, once per join, and the join log notes it.
+-- Read-only: nothing is asked of Steam. The items are the server's advert and
+-- what its last join here mounted (a server never joined, without an advert,
+-- has none to look at).
+local stall = { next = 0 }
+hook.Add("Think", "MeowyClientPack.JoinStall", function()
+	local now = SysTime()
+	if not IsInLoading() then
+		if stall.address or stall.told then stall = { next = 0 } end
+		return
+	end
+	if stall.told or now < stall.next then return end
+	stall.next = now + 2
+	if not (meowy.WorkshopItemState and meowy.WorkshopItemProgress and meowy.LoadingHint and meowy.ServerNow) then return end
+	if not stall.address then
+		local address = meowy.ServerNow()
+		if not Home.validAddress(address) then return end
+		local a = adverts[address]
+		local learned = meowy.PrewarmWorkshop and meowy.PrewarmWorkshop(address)
+		stall.address, stall.track, stall.titles = address, {}, {}
+		stall.ids = Content.merge(a and a.ids or nil, istable(learned) and learned or nil)
+	end
+	local items = {}
+	for _, id in ipairs(stall.ids) do
+		local _, _, busy = meowy.WorkshopItemState(id)
+		if busy then
+			items[#items + 1] = { id = id, done = meowy.WorkshopItemProgress(id) }
+			if stall.titles[id] == nil and steamworks and steamworks.FileInfo then
+				stall.titles[id] = false
+				steamworks.FileInfo(id, function(info)
+					if istable(info) and isstring(info.title) then stall.titles[id] = info.title end
+				end)
+			end
+		end
+	end
+	local id, waited = Content.stalled(stall.track, items, now)
+	if not id then return end
+	stall.told = true
+	local title = stall.titles[id]
+	local name = isstring(title) and title ~= "" and ("\226\128\156" .. title .. "\226\128\157") or ("Workshop item " .. id)
+	log("content: join stuck on Steam: %s (%s) has had no bytes for %d s", id, tostring(title or "?"), math.floor(waited))
+	meowy.LoadingHint(Content.T("Steam hasn't sent any of {0} for a minute. If it stays stuck, restart Steam.", name))
+end)
 
 local failed = false
 hook.Add("Think", "MeowyClientPack.Home", function()

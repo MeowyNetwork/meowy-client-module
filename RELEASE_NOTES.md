@@ -1,5 +1,8 @@
 **Coming in the next release:**
 
+- **A join stuck on Steam says so.** If Steam stops sending a server's Workshop item for a minute while you join, the loading screen names the item and says that restarting Steam usually fixes it, instead of just sitting there.
+- **Damaged Workshop files are found before you join.** When the pack gets a server ready at the menu, it checks that the server's installed Workshop files are whole. A damaged copy the game unpacked is removed so the join unpacks it again; a damaged file in Steam's own folder is named on the server's row and in the console, with the folder to delete.
+
 - **No more "still starting up" dead end.** A server that just restarted turns joins away for a moment while it gets ready. The pack now tries again by itself every few seconds (up to 8 times) instead of leaving you at the error.
 - **Clearing the game cache keeps your unpacked Workshop items.** They were being unpacked again on the next join, which took several seconds. The cache's other files still go.
 - **When Steam keeps failing a download.** If "Get ready" fails for the same server twice in a row, the row now says to restart Steam first. A Steam with a stale copy of the game's Workshop info fails the same items every time, and a restart fixes it.

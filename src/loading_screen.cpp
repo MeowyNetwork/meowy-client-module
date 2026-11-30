@@ -111,6 +111,7 @@ namespace
 		ULONGLONG stageStart[STAGES] = {};
 		double expected[STAGES] = {};   // kDefaultSecs until the screen's thread has read this PC's own
 		std::wstring server = L"Meowy Network", map, status, steamid;
+		std::wstring hint;              // Hint: shown with the status until the status changes
 		bool other = false;             // another server's join: the neutral native screen, no web page
 		bool strip = false;             // another server with a loading page of its own: only the pill at the top
 		std::wstring address;           // that server's, for its own stage times
@@ -486,7 +487,7 @@ namespace
 		int stage = CONNECT;
 		double expected[STAGES] = {};
 		ULONGLONG starts[STAGES] = {}, begin = 0;
-		std::wstring server, map, status;
+		std::wstring server, map, status, hint;
 		bool other = false, known = true, strip = false;
 	};
 
@@ -504,6 +505,7 @@ namespace
 		s.server = g.server;
 		s.map = g.map;
 		s.status = g.status;
+		s.hint = g.hint;
 		s.other = g.other;
 		s.known = g.knownTimes;
 		s.strip = g.strip;
@@ -776,7 +778,9 @@ namespace
 		double frac = s.expected[stage] > 0 ? elapsed / s.expected[stage] : 1;
 		double shown = 0.95 * (1 - std::exp(-2.2 * frac));
 		std::wstring detail = s.status;
-		if (stage == SCRIPTS)
+		if (!s.hint.empty())
+			detail = s.hint;
+		else if (stage == SCRIPTS)
 			detail = L"Garry’s Mod may say “Not Responding” here. It’s working.";
 		else if (elapsed > 3 * s.expected[stage] && elapsed > 60)
 			detail = L"This is taking longer than usual.";
@@ -1105,8 +1109,11 @@ namespace
 			swprintf(num, 64, i ? L",%.1f" : L"%.1f", g.expected[i]);
 			j += num;
 		}
+		// A hint rides on the status too, so a page that only shows the status shows it.
 		j += L"],\"status\":";
-		JsonString(j, g.status);
+		JsonString(j, g.hint.empty() ? g.status : g.status + L" · " + g.hint);
+		j += L",\"hint\":";
+		JsonString(j, g.hint);
 		j += L",\"server\":";
 		JsonString(j, g.server);
 		j += L",\"map\":";
@@ -2027,6 +2034,7 @@ namespace loading_screen
 		g.address = address;
 		g.steamid.clear();
 		g.status = L"Connecting…";
+		g.hint.clear();
 		g_cancel = false;
 		// The usual times until the screen's thread has read this PC's own (a
 		// frame later): no ETA for another server until then.
@@ -2114,7 +2122,10 @@ namespace loading_screen
 		for (char& c : flat)
 			if (c == '\r' || c == '\n')
 				c = ' ';
-		g.status = Widen(flat);
+		const std::wstring next = Widen(flat);
+		if (next != g.status)
+			g.hint.clear();   // a hint is about the step it was given in
+		g.status = next;
 		// Ready comes from being in game (InGame), or from these statuses once the
 		// scripts stage has started; a stray one can't skip the join ahead.
 		int stage = StageFor(status);
@@ -2128,6 +2139,15 @@ namespace loading_screen
 		shader_count::JoinPhase(phase);
 		steam_trace::Phase(phase);
 		lua_profile::Phase(phase);
+	}
+
+	void Hint(const std::string& text)
+	{
+		std::lock_guard<std::mutex> lock(g.m);
+		if (!g.joining)
+			return;
+		g.hint = Widen(text);
+		Log("hint", text);
 	}
 
 	void ClientLuaStarted()
@@ -2224,6 +2244,7 @@ namespace loading_screen
 	void Park() {}
 	void Details(const std::string&, const std::string&, const std::string&) {}
 	void Status(const std::string&, unsigned) {}
+	void Hint(const std::string&) {}
 	void ClientLuaStarted() {}
 	void InGame() {}
 	void Done() {}

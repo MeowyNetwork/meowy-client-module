@@ -46,6 +46,10 @@ namespace loading_screen
 	void Details(const std::string& serverName, const std::string& map, const std::string& steamid);
 	// frames: the loading frames since the last status (for the join profile).
 	void Status(const std::string& status, unsigned frames = 0);
+	// A line for the player under the status (Steam stuck on a download, say),
+	// until the status changes. Also in the page's state message ("hint", and
+	// after the status). Logged.
+	void Hint(const std::string& text);
 	void ClientLuaStarted();
 	// The loading panel closed and the game is in: hold until Done (or a
 	// time-out), then fade out.
