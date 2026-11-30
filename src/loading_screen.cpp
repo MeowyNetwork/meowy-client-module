@@ -2001,10 +2001,9 @@ namespace loading_screen
 		// file work too (file_probes.h).
 		hitch_sampler::JoinBegin();
 		if (hitch_sampler::Joining())
-		{
 			file_probes::JoinBegin();
-			lua_profile::Begin();
-		}
+		// The client Lua: profiled with the join, and tuned (if that's on) either way.
+		lua_profile::Begin(hitch_sampler::Joining());
 		std::lock_guard<std::mutex> lock(g.m);
 		ULONGLONG now = GetTickCount64();
 		g.dataDir = dataDir;
