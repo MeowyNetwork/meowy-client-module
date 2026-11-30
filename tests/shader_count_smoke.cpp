@@ -12,6 +12,8 @@
 #include <d3d9.h>
 
 #include <cstdio>
+#include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -53,7 +55,7 @@ static const DWORD kPs2[] = {
 	0x02000001, 0x800F0800, 0x80E40000,
 	0x0000FFFF };
 
-int main()
+int main(int argc, char** argv)
 {
 	setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not take the lines before it along
 	// How long a shader's code is.
@@ -96,29 +98,134 @@ int main()
 		detail::Note(a, 5, true, &objA2);   // the same code, another object
 		detail::Note(b, 5, true, &objB);
 		detail::Note(a, 5, false, &objV);
-		Check(!detail::DrawIsFirst(), "drawn: nothing bound, nothing to mark");
+		Check(!detail::DrawIsFirst(false), "drawn: nothing bound, nothing to mark");
 		detail::Bind(&objA, true);
-		Check(detail::DrawIsFirst(), "drawn: a bound shader not drawn with yet makes the next draw a first");
-		detail::MarkDrawn(0);
-		Check(!detail::DrawIsFirst() && Read().drawn == 1 && Read().drawnPixel == 1 && Read().drawnBytes == 20, "drawn: one draw, one shader drawn with");
-		detail::MarkDrawn(0);
+		Check(detail::DrawIsFirst(false), "drawn: a bound shader not drawn with yet makes the next draw a first");
+		detail::MarkDrawn(0, 0);
+		Check(!detail::DrawIsFirst(false) && Read().drawn == 1 && Read().drawnPixel == 1 && Read().drawnBytes == 20, "drawn: one draw, one shader drawn with");
+		detail::MarkDrawn(0, 0);
 		Check(Read().drawn == 1, "drawn: drawing again counts nothing more");
 		detail::Bind(&objA2, true);
-		Check(detail::DrawIsFirst(), "drawn: another object is a first draw for that object");
-		detail::MarkDrawn(0);
+		Check(detail::DrawIsFirst(false), "drawn: another object is a first draw for that object");
+		detail::MarkDrawn(0, 0);
 		Check(Read().drawn == 1, "drawn: but the same code is still one shader");
 		detail::Bind(&objV, false);
 		detail::Bind(&objB, true);
-		detail::MarkDrawn(0);
+		detail::MarkDrawn(0, 0);
 		Check(Read().drawn == 3 && Read().drawnVertex == 1 && Read().drawnPixel == 2, "drawn: a vertex and a pixel shader in one draw");
 		detail::Bind(&unknown, true);
 		detail::Bind(nullptr, false);
-		Check(!detail::DrawIsFirst(), "drawn: an object not seen being made, and no shader, are not followed");
+		Check(!detail::DrawIsFirst(false), "drawn: an object not seen being made, and no shader, are not followed");
 		detail::Bind(&objV, true);
-		Check(!detail::DrawIsFirst(), "drawn: a vertex shader's object bound as a pixel shader is not followed");
+		Check(!detail::DrawIsFirst(false), "drawn: a vertex shader's object bound as a pixel shader is not followed");
 		Check(Read().distinct == 3 && Read().drawn == 3, "drawn: of three made, three drawn with");
 		detail::Reset();
-		Check(Read().drawn == 0 && !detail::DrawIsFirst(), "drawn: reset");
+		Check(Read().drawn == 0 && !detail::DrawIsFirst(false), "drawn: reset");
+		// With a clip plane on, a shader already drawn with is a first draw again; it is counted once.
+		int objC = 0;
+		detail::Note(a, 5, true, &objC);
+		detail::Bind(&objC, true);
+		detail::MarkDrawn(0, 0);
+		Check(!detail::DrawIsFirst(false) && detail::DrawIsFirst(true), "drawn: drawn without a clip plane, still new with one");
+		detail::MarkDrawn(0, 1);
+		Check(!detail::DrawIsFirst(true) && Read().drawn == 1, "drawn: and once with one, counted once");
+		detail::Reset();
+	}
+
+
+	// The warming file.
+	{
+		WarmSet set;
+		WarmShader v1, p1, p2;
+		v1.pixel = false;
+		v1.code.assign(kVs, kVs + sizeof(kVs) / 4);
+		p1.pixel = true;
+		p1.code.assign(kPs, kPs + sizeof(kPs) / 4);
+		p2.pixel = true;
+		p2.code.assign(kPs2, kPs2 + sizeof(kPs2) / 4);
+		set.shaders = { v1, p1, p2 };
+		set.pairs = { { 0, 1 }, { -1, 2, 3 } };
+		const std::string bytes = detail::Serialize(set);
+		WarmSet back;
+		Check(detail::Parse(bytes, back) && back.shaders.size() == 3 && back.pairs.size() == 2 && back.pairs[1].vertex == -1 && back.pairs[1].pixel == 2 && back.pairs[1].clip == 3
+			&& back.shaders[2].code == p2.code && back.shaders[0].pixel == false, "file: written and read back the same");
+		Check(!detail::Parse(bytes.substr(0, bytes.size() - 1), back) && back.pairs.empty(), "file: cut short, refused whole");
+		Check(!detail::Parse(bytes + "x", back), "file: anything after the end, refused");
+		std::string wrongMagic = bytes;
+		wrongMagic[0] ^= 1;
+		Check(!detail::Parse(wrongMagic, back) && !detail::Parse(std::string(), back), "file: not one of ours, or empty, refused");
+		WarmSet bad = set;
+		bad.pairs = { { 1, 1 } };   // a pixel shader where the vertex shader goes
+		Check(!detail::Parse(detail::Serialize(bad), back), "file: a pair with the wrong kind of shader, refused");
+		bad.pairs = { { 0, 7 } };
+		Check(!detail::Parse(detail::Serialize(bad), back), "file: a pair past the shaders, refused");
+		bad.pairs = { { -1, -1 } };
+		Check(!detail::Parse(detail::Serialize(bad), back), "file: a pair of nothing, refused");
+		bad = set;
+		bad.shaders[1].pixel = false;   // pixel code saved as a vertex shader
+		bad.pairs = { { 1, -1 } };
+		Check(!detail::Parse(detail::Serialize(bad), back), "file: code that isn't the kind it says, refused");
+		bad = set;
+		bad.shaders[0].code.pop_back();   // no end token
+		Check(!detail::Parse(detail::Serialize(bad), back), "file: a shader without its end, refused");
+
+		// Merging: newer first, each pair once, the same shader shared.
+		WarmSet newer;
+		newer.shaders = { v1, p2 };
+		newer.pairs = { { 0, 1 } };
+		const WarmSet merged = detail::Merge(newer, set);
+		Check(merged.pairs.size() == 3 && merged.shaders.size() == 3, "merge: three pairs, three shaders");
+		Check(merged.shaders[merged.pairs[0].pixel].code == p2.code && merged.pairs[0].vertex == 0, "merge: the newer pair first");
+		{
+			WarmSet clipped = set;
+			clipped.pairs = { { 0, 1, 1 } };
+			Check(detail::Merge(clipped, set).pairs.size() == 3, "merge: the same pair with a clip plane on is another");
+			clipped.pairs = { { 0, 1, 64 } };
+			Check(!detail::Parse(detail::Serialize(clipped), back), "file: a clip plane that doesn't exist, refused");
+		}
+		const WarmSet twice = detail::Merge(set, set);
+		Check(twice.pairs.size() == 2 && twice.shaders.size() == 3, "merge: a pair already there isn't added again");
+		WarmSet many;
+		for (size_t i = 0; i < kMaxWarmShaders + 20; ++i)
+		{
+			WarmShader sh = p1;
+			sh.code[3] = static_cast<uint32_t>(i);   // def c0's first value: another shader each time
+			many.shaders.push_back(sh);
+			many.pairs.push_back({ -1, static_cast<int32_t>(i) });
+		}
+		const WarmSet capped = detail::Merge(many, set);
+		Check(capped.shaders.size() == kMaxWarmShaders && capped.pairs.size() == kMaxWarmShaders, "merge: no more than the limit is kept");
+	}
+
+	// Recording first draws, with their code.
+	{
+		detail::Reset();
+		detail::SetRecording(true);
+		int oV = 0, oP = 0, oP2 = 0, oLate = 0;
+		detail::Note(reinterpret_cast<const uint32_t*>(kVs), sizeof(kVs) / 4, false, &oV);
+		detail::Note(reinterpret_cast<const uint32_t*>(kPs), sizeof(kPs) / 4, true, &oP);
+		detail::Note(reinterpret_cast<const uint32_t*>(kPs2), sizeof(kPs2) / 4, true, &oP2);
+		detail::Bind(&oV, false);
+		detail::Bind(&oP, true);
+		detail::MarkDrawn(0, 0);
+		detail::MarkDrawn(0, 0);   // not a first draw: nothing more
+		detail::Bind(nullptr, false);
+		detail::Bind(&oP2, true);
+		if (detail::DrawIsFirst(false))
+			detail::MarkDrawn(0, 0);
+		const WarmSet rec = detail::Recorded();
+		Check(rec.pairs.size() == 3 && rec.shaders.size() == 3, "record: each first draw, with the shaders' code");
+		Check(rec.pairs[0].vertex >= 0 && rec.pairs[0].pixel >= 0 && rec.pairs[2].vertex == -1, "record: a pair, and a pixel shader with none");
+		// A shader made before recording began: its code isn't known, so its draws aren't kept.
+		detail::SetRecording(false);
+		const uint32_t late[] = { 0xFFFF0200, 0x02000001, 0x800F0800, 0xA0E40002, 0x0000FFFF };
+		detail::Note(late, 5, true, &oLate);
+		detail::SetRecording(true);
+		detail::Bind(&oLate, true);
+		detail::MarkDrawn(0, 0);
+		Check(detail::Recorded().pairs.size() == 3, "record: not a shader whose code wasn't kept");
+		detail::SetRecording(false);
+		detail::Reset();
 	}
 
 	// Without the game.
@@ -310,6 +417,140 @@ int main()
 			after->Release();
 	}
 	Check(detail::Hook(device, why) && Uninstall(), "hook: in and out again");
+
+	// Warming, on the device: drawn with, nothing written, every state as it was.
+	{
+		char tempDir[MAX_PATH] = {};
+		if (argc > 1)
+			std::snprintf(tempDir, sizeof(tempDir), "%s", argv[1]);
+		else
+			GetTempPathA(MAX_PATH, tempDir);
+		const std::string fileA = std::string(tempDir) + "\\shader_warm_test.bin";
+		std::wstring file(fileA.begin(), fileA.end());
+		DeleteFileA(fileA.c_str());
+		{
+			WarmSet set;
+			WarmShader v1, p1, p2;
+			v1.code.assign(kVs, kVs + sizeof(kVs) / 4);
+			p1.pixel = true;
+			p1.code.assign(kPs, kPs + sizeof(kPs) / 4);
+			p2.pixel = true;
+			p2.code.assign(kPs2, kPs2 + sizeof(kPs2) / 4);
+			set.shaders = { v1, p1, p2 };
+			set.pairs = { { 0, 1 }, { -1, 2 }, { 0, 2 } };
+			const std::string bytes = detail::Serialize(set);
+			std::ofstream(fileA, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+		}
+		detail::Reset();
+		why.clear();
+		Check(detail::Hook(device, why), "warm: the hooks go in");
+		Check(Warm(true, file, why) && ReadWarm().filePairs == 3 && ReadWarm().fileShaders == 3, "warm: the saved pairs are read");
+		// What the game had set: none of it may change.
+		IDirect3DPixelShader9* gamePs = nullptr;
+		device->CreatePixelShader(kPs2, &gamePs);
+		device->SetPixelShader(gamePs);
+		device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+		device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
+		device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+		device->SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
+		D3DVIEWPORT9 vpBefore = {};
+		device->GetViewport(&vpBefore);
+		const uint64_t drawnBefore = Read().drawn;
+		// The back buffer, cleared to one colour: still that colour after warming.
+		device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(10, 20, 30), 1.0f, 0);
+		device->BeginScene();
+		const size_t first = detail::WarmRound();
+		const size_t second = detail::WarmRound();
+		const size_t third = detail::WarmRound();
+		device->EndScene();
+		Check(first == 2 && second == 1 && third == 0 && ReadWarm().warmedPairs == 3 && ReadWarm().warmedShaders == 3,
+			"warm: two pairs a round, then the last, then nothing");
+		DWORD v = 0;
+		device->GetRenderState(D3DRS_COLORWRITEENABLE, &v);
+		bool same = v == 0xF;
+		device->GetRenderState(D3DRS_ZENABLE, &v);
+		same = same && v == D3DZB_TRUE;
+		device->GetRenderState(D3DRS_SCISSORTESTENABLE, &v);
+		same = same && v == FALSE;
+		device->GetRenderState(D3DRS_CULLMODE, &v);
+		same = same && v == D3DCULL_CW;
+		IDirect3DPixelShader9* nowPs = nullptr;
+		device->GetPixelShader(&nowPs);
+		same = same && nowPs == gamePs;
+		if (nowPs)
+			nowPs->Release();
+		D3DVIEWPORT9 vpAfter = {};
+		device->GetViewport(&vpAfter);
+		same = same && std::memcmp(&vpBefore, &vpAfter, sizeof(vpAfter)) == 0;
+		Check(same, "warm: the device's state is as the game left it");
+		Check(Read().drawn == drawnBefore, "warm: the pack's own draws aren't counted as the game's");
+		{
+			IDirect3DSurface9* back = nullptr;
+			IDirect3DSurface9* copy = nullptr;
+			device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back);
+			D3DSURFACE_DESC desc = {};
+			if (back)
+				back->GetDesc(&desc);
+			device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &copy, nullptr);
+			bool untouched = back && copy && SUCCEEDED(device->GetRenderTargetData(back, copy));
+			D3DLOCKED_RECT locked = {};
+			if (untouched && SUCCEEDED(copy->LockRect(&locked, nullptr, D3DLOCK_READONLY)))
+			{
+				for (UINT y = 0; y < desc.Height && untouched; ++y)
+				{
+					const DWORD* row = reinterpret_cast<const DWORD*>(static_cast<const char*>(locked.pBits) + y * locked.Pitch);
+					for (UINT x = 0; x < desc.Width && untouched; ++x)
+						untouched = (row[x] & 0xFFFFFF) == 0x0A141E;
+				}
+				copy->UnlockRect();
+			}
+			else
+			{
+				untouched = false;
+			}
+			Check(untouched, "warm: not a pixel written");
+			if (copy)
+				copy->Release();
+			if (back)
+				back->Release();
+		}
+		// Through the game's own frame: a round at EndScene, only while allowed.
+		Warm(false, file, why);
+		Check(Warm(true, file, why) && ReadWarm().warmedPairs == 3, "warm: once a start; turned on again, nothing is warmed twice");
+		// Recording: a first draw with a shader made from now on is kept, and saved ahead of what was there.
+		const DWORD fresh[] = {
+			0xFFFF0200, 0x05000051, 0xA00F0000, 0x3E800000, 0x3E800000, 0x3E800000, 0x3F800000,
+			0x02000001, 0x800F0000, 0xA0E40000, 0x02000001, 0x800F0800, 0x80E40000, 0x0000FFFF };
+		IDirect3DPixelShader9* freshPs = nullptr;
+		device->CreatePixelShader(fresh, &freshPs);
+		struct V { float x, y, z, w; };
+		const V tri[3] = { { 1, 1, 0.5f, 1 }, { 9, 1, 0.5f, 1 }, { 1, 9, 0.5f, 1 } };
+		device->BeginScene();
+		device->SetFVF(D3DFVF_XYZRHW);
+		device->SetVertexShader(nullptr);
+		device->SetPixelShader(freshPs);
+		device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, tri, sizeof(V));
+		WarmAllowed(true);
+		device->EndScene();
+		WarmAllowed(false);
+		Check(ReadWarm().recordedPairs >= 1, "record: the game's first draw is kept");
+		Check(WarmSave(why), "save: written");
+		{
+			std::ifstream in(fileA, std::ios::binary);
+			const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			WarmSet saved;
+			const bool read = detail::Parse(bytes, saved);
+			bool newestFirst = read && !saved.pairs.empty() && saved.pairs[0].pixel >= 0
+				&& saved.shaders[static_cast<size_t>(saved.pairs[0].pixel)].code == std::vector<uint32_t>(fresh, fresh + sizeof(fresh) / 4);
+			Check(read && saved.pairs.size() == 4 && newestFirst, "save: this start's first draw ahead of the three that were there");
+		}
+		Check(Uninstall() && !Installed() && ReadWarm().on == false, "warm: taken out with the hooks");
+		if (freshPs)
+			freshPs->Release();
+		if (gamePs)
+			gamePs->Release();
+		DeleteFileA(fileA.c_str());
+	}
 
 	for (IUnknown* u : { static_cast<IUnknown*>(vs), static_cast<IUnknown*>(vsAgain), static_cast<IUnknown*>(ps), static_cast<IUnknown*>(ps2) })
 		if (u)

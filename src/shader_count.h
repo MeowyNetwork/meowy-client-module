@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace shader_count
 {
@@ -54,9 +55,59 @@ namespace shader_count
 		uint64_t drawnPixel = 0;
 		uint64_t drawnBytes = 0;
 		double firstDrawMs = 0;   // inside the draw calls that were a shader's first
+		uint64_t drawnWarmed = 0; // of `drawn`: shaders the warming file had
 	};
 	Totals Read();
 	std::string Describe();
+
+	// --- Warming (meowy_shader_warm, off by default) --------------------------
+	// The driver compiles a shader at its first draw, per device, and keeps it
+	// for as long as the device lives (tests/shader_warm_experiment.cpp). With
+	// warming on, the pack keeps the code of the shaders the game draws with,
+	// and each first draw as the pair it was made with, in shader_warm.bin. On
+	// the next start, while the game isn't in a server, it draws each saved
+	// pair once on the game's own device, inside the game's frame, writing
+	// nothing (colour off, depth off, an empty scissor rectangle; every state
+	// captured before and put back after). The game's own first draws with
+	// those shaders then compile nothing.
+	struct WarmShader
+	{
+		bool pixel = false;
+		std::vector<uint32_t> code;
+	};
+	struct WarmPair
+	{
+		int32_t vertex = -1;   // index into shaders, -1 for none
+		int32_t pixel = -1;
+		uint32_t clip = 0;     // the user clip planes on at the draw (D3DRS_CLIPPLANEENABLE)
+	};
+	struct WarmSet
+	{
+		std::vector<WarmShader> shaders;
+		std::vector<WarmPair> pairs;
+	};
+	constexpr size_t kMaxWarmShaders = 1500;
+	constexpr size_t kMaxWarmPairs = 3000;
+
+	// On: keep what is drawn (from now) and warm what `file` has, at most
+	// kWarmPerFrame pairs a frame while warming is allowed. Off: stop both.
+	// Needs Install. Main thread.
+	bool Warm(bool on, const std::wstring& file, std::string& why);
+	// Whether warming may draw now (the menu, and while a server loads; never in game).
+	void WarmAllowed(bool allowed);
+	// Writes what this start drew first, newest first, ahead of what the file
+	// had. Main thread, outside a server.
+	bool WarmSave(std::string& why);
+	struct WarmState
+	{
+		size_t filePairs = 0, fileShaders = 0;
+		size_t warmedPairs = 0, warmedShaders = 0;
+		double warmMs = 0;           // inside the pack's warming, on the render thread
+		size_t recordedPairs = 0;    // this start's first draws so far
+		bool on = false, stopped = false;
+	};
+	WarmState ReadWarm();
+	constexpr size_t kWarmPerFrame = 2;
 
 	namespace detail
 	{
@@ -70,16 +121,33 @@ namespace shader_count
 		// The device was told to draw with this object (null, or one not seen
 		// being made: nothing to follow).
 		void Bind(const void* object, bool pixel);
-		// Whether a draw now would be the first with either bound shader.
-		bool DrawIsFirst();
+		// Whether a shader is bound at all (the cheap test, before the clip state is read).
+		bool AnyBound();
+		// Whether a draw now would be the first with either bound shader, with
+		// or without a clip plane on (the driver compiles the two apart).
+		bool DrawIsFirst(bool clip);
 		// A draw happened: the bound shaders are drawn with. `ticks`: how long
-		// the draw call took, in performance-counter ticks.
-		void MarkDrawn(long long ticks);
+		// the draw call took, in performance-counter ticks. `clip`: the clip planes on.
+		void MarkDrawn(long long ticks, uint32_t clip);
 		void Reset();
 		// The Direct3D 9 device a loaded module keeps a pointer to, in its
 		// own data or one step from it: null if none is found.
 		void* FindDeviceIn(void* module);
 		// The swap itself, on a device found some other way (the smoke test's own).
 		bool Hook(void* device, std::string& why);
+
+		// The warming file, as bytes; Parse refuses anything that isn't whole.
+		std::string Serialize(const WarmSet& set);
+		bool Parse(const std::string& bytes, WarmSet& set);
+		// `newer` ahead of `older`, each pair once, within the limits.
+		WarmSet Merge(const WarmSet& newer, const WarmSet& older);
+		void SetRecording(bool on);
+		// The shaders `set` has, for counting first draws of warmed shaders.
+		void NoteWarmSet(const WarmSet& set);
+		// This start's first draws whose shaders' code was kept.
+		WarmSet Recorded();
+		// One round of warming on the hooked device, now (the smoke test calls
+		// it inside a scene; the game's frame does it at EndScene).
+		size_t WarmRound();
 	}
 }

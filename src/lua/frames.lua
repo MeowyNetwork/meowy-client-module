@@ -63,7 +63,7 @@ local function probesNow()
 	return { calls = calls or 0, missed = missed or 0, answered = answered or 0, ms = ms or 0,
 		reads = io.reads or 0, bytes = io.bytes or 0, readMs = io.readMs or 0, seeks = io.seeks or 0, seekMs = io.seekMs or 0,
 		sizeAsks = io.sizeAsks or 0, sizeAskMs = io.sizeAskMs or 0, allCalls = io.allCalls or 0, openAnswered = io.openAnswered or 0,
-		shadersMade = io.shadersMade or 0, shadersNew = io.shadersNew or 0, shadersDrawn = io.shadersDrawn or 0 }
+		shadersMade = io.shadersMade or 0, shadersNew = io.shadersNew or 0, shadersDrawn = io.shadersDrawn or 0, shadersWarmed = io.shadersWarmed or 0 }
 end
 -- For measuring by script, with the game left in the background: frames count
 -- there too (they're slower: Windows and fps_max_nofocus hold the game back).

@@ -261,7 +261,7 @@ do
 	local marked = M.decode(w.file)
 	check("glue: the join is marked", marked.joining, true)
 	check("glue: with the time", marked.started, 1000)
-	check("glue: with the hooks that are on", list(marked.active), "file_checks,file_probes,shader_count,lua_lookup,mat_reload")
+	check("glue: with the hooks that are on", list(marked.active), "file_checks,file_probes,shader_count,shader_warm,lua_lookup,mat_reload")
 	w.loading, w.inGame = false, true
 	w.think()
 	check("glue: in game, the marker is gone", M.decode(w.file).joining, false)

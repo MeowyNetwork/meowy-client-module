@@ -893,6 +893,8 @@ namespace
 			LUA->SetField(-2, "shadersNew");
 			LUA->PushNumber(static_cast<double>(shaders.drawn));
 			LUA->SetField(-2, "shadersDrawn");
+			LUA->PushNumber(static_cast<double>(shaders.drawnWarmed));
+			LUA->SetField(-2, "shadersWarmed");
 		}
 		return 5;
 	}
@@ -938,6 +940,40 @@ namespace
 		const std::string text = shader_count::Describe();
 		L->luabase->PushString(text.c_str());
 		return 1;
+	}
+
+	// Menu only (shader_count.h, "Warming"). meowy.ShaderWarm(on) -> true |
+	// false, reason; meowy.ShaderWarmAllowed(on): may it draw now (not in a
+	// server); meowy.ShaderWarmSave() -> true | false, reason.
+	int ShaderWarm(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const bool on = LUA->IsType(1, Type::Bool) && LUA->GetBool(1);
+		std::string why;
+		const bool ok = shader_count::Warm(on, DataDir() + L"\\shader_warm.bin", why);
+		LUA->PushBool(ok);
+		if (ok)
+			return 1;
+		LUA->PushString(why.c_str());
+		return 2;
+	}
+
+	int ShaderWarmAllowed(lua_State* L)
+	{
+		shader_count::WarmAllowed(L->luabase->IsType(1, Type::Bool) && L->luabase->GetBool(1));
+		return 0;
+	}
+
+	int ShaderWarmSave(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		std::string why;
+		const bool ok = shader_count::WarmSave(why);
+		LUA->PushBool(ok);
+		if (ok)
+			return 1;
+		LUA->PushString(why.c_str());
+		return 2;
 	}
 
 	int FileProbesState(lua_State* L)
@@ -4977,24 +5013,67 @@ end)
 -- change nothing; off by default, and put in or taken out at the menu only.
 local shaderCount = meowy.Setting("meowy_shader_count", "0",
 	"Meowy Client Pack: count the shaders the game makes, for finding out what a hitch compiled (1 = on; takes effect at the menu)")
-local shadersApplied
+-- Warming (shader_count.h, "Warming"): the shaders this PC's game drew with are
+-- kept in shader_warm.bin; at the next start they are drawn once each, while the
+-- game is at the menu or loading a server, so their first use in a server
+-- compiles nothing. Needs the same two hooks as the count; off by default.
+local shaderWarm = meowy.Setting("meowy_shader_warm", "0",
+	"Meowy Client Pack: compile the shaders this PC used before, at the menu, so new things appear without the driver's pause (1 = on; takes effect at the menu)")
+local shadersApplied, warmApplied, warmAllowedNow
+local warmSavedAt, warmWasAway = 0, false
 local function applyShaderCount()
 	if not meowy.ShaderCount then return end
-	local want = shaderCount:GetBool() and hookAllowed("shader_count")
-	if want == shadersApplied then return end
-	shadersApplied = want
-	local ok, why = meowy.ShaderCount(want)
-	hookResult("shader_count", want, ok, why)
-	if not ok then print("[Meowy Client Pack] shader count: " .. tostring(why)) end
+	local count = shaderCount:GetBool() and hookAllowed("shader_count")
+	local warm = shaderWarm:GetBool() and hookAllowed("shader_warm") and meowy.ShaderWarm ~= nil
+	local want = count or warm
+	if want ~= shadersApplied then
+		if not want and warmApplied then
+			meowy.ShaderWarmSave()
+			meowy.ShaderWarm(false)
+			warmApplied = false
+		end
+		shadersApplied = want
+		local ok, why = meowy.ShaderCount(want)
+		if not ok then shadersApplied = false end
+		hookResult("shader_count", count, ok, why)
+		if not ok then print("[Meowy Client Pack] shader count: " .. tostring(why)) end
+	end
+	local warmWant = warm and shadersApplied == true
+	if warmWant ~= (warmApplied or false) then
+		if not warmWant then meowy.ShaderWarmSave() end
+		local ok, why = meowy.ShaderWarm(warmWant)
+		warmApplied = warmWant and ok
+		hookResult("shader_warm", warmWant, ok, why)
+		if not ok then print("[Meowy Client Pack] shader warming: " .. tostring(why)) end
+	end
 end
 if startsAtMenu then applyShaderCount() end
 hook.Add("Think", "MeowyClientPack.ShaderCount", function()
 	if not meowy.ShaderCount then return end
-	if not (IsInLoading() or IsInGame()) then applyShaderCount() end
+	local inGame = IsInGame()
+	local away = IsInLoading() or inGame
+	if not away then applyShaderCount() end
+	if not warmApplied then return end
+	-- Drawn at the menu and while a server loads, never in a server.
+	local allowed = not inGame
+	if allowed ~= warmAllowedNow then
+		warmAllowedNow = allowed
+		meowy.ShaderWarmAllowed(allowed)
+	end
+	-- Kept when the player is back at the menu, and every two minutes in a
+	-- server (a game closed from a server never comes back to the menu).
+	local now = SysTime()
+	if (warmWasAway and not away) or (inGame and now - warmSavedAt > 120) then
+		warmSavedAt = now
+		local ok, why = meowy.ShaderWarmSave()
+		if not ok then print("[Meowy Client Pack] shader warming: " .. tostring(why)) end
+	end
+	warmWasAway = away
 end)
 concommand.Add("meowy_shader_count_status", function()
 	if not meowy.ShaderCountState then return end
-	print("[Meowy Client Pack] shader count: " .. (shaderCount:GetBool() and "on" or "off (meowy_shader_count 0)") .. ", " .. meowy.ShaderCountState())
+	print("[Meowy Client Pack] shader count: " .. (shaderCount:GetBool() and "on" or "off (meowy_shader_count 0)")
+		.. (shaderWarm:GetBool() and ", warming on" or "") .. ", " .. meowy.ShaderCountState())
 end)
 
 -- meowy_fast_file_probes_recent: the last checks the game made, and how each ended
@@ -5507,6 +5586,9 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FileProbesRecent", Guarded<FileProbesRecent>);
 	SetFunction(LUA, "ShaderCount", Guarded<ShaderCount>);
 	SetFunction(LUA, "ShaderCountState", Guarded<ShaderCountState>);
+	SetFunction(LUA, "ShaderWarm", Guarded<ShaderWarm>);
+	SetFunction(LUA, "ShaderWarmAllowed", Guarded<ShaderWarmAllowed>);
+	SetFunction(LUA, "ShaderWarmSave", Guarded<ShaderWarmSave>);
 	SetFunction(LUA, "FastFileChecksState", Guarded<FastFileChecksState>);
 	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
 	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);

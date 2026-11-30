@@ -315,6 +315,34 @@ with none of them. The frame after it made none and drew with 26 for the first t
 and the driver compiles on its own thread, and the game waits at the end of the frame. So what a
 session needs warmed is a few dozen shaders and a hundred kilobytes, not the nine hundred it makes.
 
+**Shaders prepared before you join (after 1.10.0, off by default).** With `meowy_shader_warm 1` ("Prepare
+shaders before you join" under Performance; it takes effect at the main menu) the pack keeps the code
+of every shader the game draws with, and each first draw as the pair of shaders it used, in
+`shader_warm.bin` in its folder: when the player is back at the menu, and every two minutes in a
+server. At the next start, from the main menu on and while a server loads (never in a server), it
+draws each saved pair once on the game's own device, two pairs every 33 ms, so the driver compiles
+them then. The draws are made inside the game's own frame, just before it ends, and write nothing:
+colour writes off, depth and stencil off, an empty scissor rectangle; every state the game had is
+captured before (a state block) and put back after. The menu runs slower for the second or two this
+takes.
+
+What the experiments found on the way (`shader_warm_experiment`, one NVIDIA driver):
+  - A compile is per device: warming on a second device of the pack's own does nothing for the
+    game's (modes 3 and 4). So it has to be the game's device.
+  - A draw that writes nothing compiles in full (modes 5 and 6).
+  - Textures, sampler and render states, sRGB, alpha test, fog, the vertex layout, boolean and integer
+    constants, the render target's format and multisampling: none makes the driver compile again
+    (modes 7 to 10).
+  - Two things do. A device Reset throws every compiled shader away; the pack warms again after one.
+    And a user clip plane: a shader drawn with one is compiled again. Source draws a third of its
+    first draws with a clip plane on (27 of 77 here), so each first draw is kept with the clip planes
+    that were on, and warmed with the same ones.
+
+The same PC, map and 18 models, with the switch on: the 0.2 to 0.4 second frame after the models
+appear is gone (two starts in a row; the start just before, recording, had it at 235 ms). Warming the
+68 saved pairs (77 shaders) took the pack 120 ms of its own time at the menu. The model frame itself
+(about 0.3 s: reading the models and making their shaders) is not changed by this.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the
