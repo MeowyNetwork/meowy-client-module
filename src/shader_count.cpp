@@ -538,6 +538,48 @@ namespace shader_count
 		std::atomic<uint64_t> g_jSize[kJoinPhases][kJKinds];   // textures: pixels of the top level (cube: x6); buffers: bytes
 		std::vector<std::string> g_joinLabels;                    // main thread
 
+		// The join's vertex buffers by how they were asked for (usage, pool, FVF):
+		// count, time, smallest and largest. At most kVbKinds kinds; more go uncounted.
+		struct VbKind
+		{
+			DWORD usage = 0, fvf = 0;
+			D3DPOOL pool = D3DPOOL_DEFAULT;
+			uint32_t count = 0, minLength = 0, maxLength = 0;
+			long long ticks = 0;
+			std::string phase;   // where the first of them was made
+		};
+		constexpr size_t kVbKinds = 8;
+		std::mutex g_vbLock;
+		std::vector<VbKind> g_vbKinds;
+
+		void NoteVbKind(DWORD usage, DWORD fvf, D3DPOOL pool, UINT length, long long ticks)
+		{
+			std::lock_guard<std::mutex> lock(g_vbLock);
+			for (VbKind& k : g_vbKinds)
+			{
+				if (k.usage == usage && k.fvf == fvf && k.pool == pool)
+				{
+					++k.count;
+					k.ticks += ticks;
+					k.minLength = length < k.minLength ? length : k.minLength;
+					k.maxLength = length > k.maxLength ? length : k.maxLength;
+					return;
+				}
+			}
+			if (g_vbKinds.size() >= kVbKinds)
+				return;
+			VbKind k;
+			k.usage = usage;
+			k.fvf = fvf;
+			k.pool = pool;
+			k.count = 1;
+			k.ticks = ticks;
+			k.minLength = k.maxLength = length;
+			const int p = g_joinPhase.load();
+			k.phase = p >= 0 && p < static_cast<int>(g_joinLabels.size()) ? g_joinLabels[p] : std::string("?");
+			g_vbKinds.push_back(k);
+		}
+
 		inline bool JoinOn()
 		{
 			return g_joinPhase.load(std::memory_order_relaxed) >= 0;
@@ -682,7 +724,15 @@ namespace shader_count
 				return Original<CreateVbFn>(kCreateVb)(self, length, usage, fvf, pool, out, shared);
 			const long long began = Ticks();
 			const HRESULT hr = Original<CreateVbFn>(kCreateVb)(self, length, usage, fvf, pool, out, shared);
-			JoinNote(kJVb, Ticks() - began, length);
+			const long long took = Ticks() - began;
+			JoinNote(kJVb, took, length);
+			try
+			{
+				NoteVbKind(usage, fvf, pool, length, took);
+			}
+			catch (...)
+			{
+			}
 			return hr;
 		}
 
@@ -1393,6 +1443,10 @@ namespace shader_count
 				g_jSize[p][k] = 0;
 			}
 		g_joinLabels.assign(1, "Connecting");
+		{
+			std::lock_guard<std::mutex> lock(g_vbLock);
+			g_vbKinds.clear();
+		}
 		if (g_device)
 			g_joinPhase = 0;
 	}
@@ -1434,6 +1488,14 @@ namespace shader_count
 				static_cast<unsigned long long>(g_jCount[p][kJCube].load()), ms(p, kJCube),
 				static_cast<unsigned long long>(g_jCount[p][kJVb].load()), static_cast<double>(g_jSize[p][kJVb].load()) / 1e6, ms(p, kJVb),
 				static_cast<unsigned long long>(g_jCount[p][kJIb].load()), static_cast<double>(g_jSize[p][kJIb].load()) / 1e6, ms(p, kJIb));
+			out += line;
+		}
+		std::lock_guard<std::mutex> lock(g_vbLock);
+		for (const VbKind& k : g_vbKinds)
+		{
+			std::snprintf(line, sizeof(line), "  vertex buffers usage 0x%lx pool %d fvf 0x%lx: %u, %u-%u bytes, %.0f ms (first in %s)\n",
+				static_cast<unsigned long>(k.usage), static_cast<int>(k.pool), static_cast<unsigned long>(k.fvf), k.count, k.minLength, k.maxLength,
+				static_cast<double>(k.ticks) / perMs, k.phase.c_str());
 			out += line;
 		}
 		return out;
