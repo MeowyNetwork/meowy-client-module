@@ -1089,13 +1089,19 @@ namespace
 	// running). meowy.PlayProfileEnd() -> the text, also written to play_profile.txt.
 	int PlayProfileBegin(lua_State* L)
 	{
-		L->luabase->PushBool(hitch_sampler::PlayBegin());
+		const bool on = hitch_sampler::PlayBegin();
+		if (on)
+			lua_profile::PlayBegin();   // the Lua part, when there's a client state
+		L->luabase->PushBool(on);
 		return 1;
 	}
 
 	int PlayProfileEnd(lua_State* L)
 	{
-		const std::string text = hitch_sampler::PlayEnd();
+		std::string text = hitch_sampler::PlayEnd();
+		const std::string lua = lua_profile::PlayEnd();
+		if (!text.empty())
+			text += lua;
 		if (!text.empty())
 			file_util::WriteAtomic(DataDir() + L"\\play_profile.txt", text, file_util::Durability::Relaxed);
 		L->luabase->PushString(text.c_str());

@@ -125,7 +125,12 @@ namespace lua_profile
 			// hook dispatcher the engine calls each frame). So files are ranked by
 			// their Lua work, with the C beside it.
 			std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> files;
+			// In game only (PlayBegin): the same, per function ("file:name", or
+			// "file:line" where it was defined, for one without a name).
+			std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> funcs;
 		};
+		bool g_play = false;               // PlayBegin's profile is running
+		unsigned long long g_playStart = 0;
 		std::vector<PhaseCounts> g_phases;
 		std::string g_phase = "Connecting";
 		constexpr size_t kMaxFiles = 5000;
@@ -168,6 +173,17 @@ namespace lua_profile
 					it = p.files.emplace(file, std::make_pair(0u, 0u)).first;
 				if (it != p.files.end())
 					(vmstate == 'C' ? it->second.second : it->second.first) += n;
+				if (g_play)
+				{
+					len = 0;
+					const char* fn = g_dump ? g_dump(L, "pF", 1, &len) : nullptr;
+					const std::string name = fn && len ? std::string(fn, len) : std::string("(no Lua frame)");
+					auto f = p.funcs.find(name);
+					if (f == p.funcs.end() && p.funcs.size() < kMaxFiles)
+						f = p.funcs.emplace(name, std::make_pair(0u, 0u)).first;
+					if (f != p.funcs.end())
+						(vmstate == 'C' ? f->second.second : f->second.first) += n;
+				}
 			}
 			catch (...)
 			{
@@ -240,6 +256,7 @@ namespace lua_profile
 	void Begin(bool profile)
 	{
 		StopLocked();
+		g_play = false;   // a play profile still running ends with the server
 		g_phases.clear();
 		g_phase = "Connecting";
 		g_profiling = profile;
@@ -365,11 +382,95 @@ namespace lua_profile
 		g_phases.clear();
 		return out;
 	}
+
+	bool PlayBegin()
+	{
+		if (g_armed || g_play || (g_profiling && g_state))
+			return false;   // a join is being profiled
+		if (!Resolve() || !WrapClose())
+			return false;
+		void** vtable = *static_cast<void***>(g_shared);
+		void* iface = reinterpret_cast<GetFn>(vtable[6])(g_shared, 0);
+		if (!iface)
+			return false;
+		lua_State* state = *reinterpret_cast<lua_State**>(static_cast<char*>(iface) + sizeof(void*));
+		if (!state || reinterpret_cast<void*>(state->luabase) != iface)
+			return false;
+		g_phases.clear();
+		g_phase = "In game";
+		g_iface = iface;
+		g_state = state;
+		g_profiling = true;
+		g_play = true;
+		g_playStart = GetTickCount64();
+		g_start(state, "fi1", &OnSample, nullptr);
+		return true;
+	}
+
+	std::string PlayEnd()
+	{
+		if (!g_play)
+			return std::string();
+		g_play = false;
+		const double seconds = (GetTickCount64() - g_playStart) / 1000.0;
+		StopLocked();   // stops the profiler if the state is still there
+		g_profiling = false;
+		std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> files, owners, funcs;
+		uint32_t total = 0, vm[5] = {};
+		for (const PhaseCounts& p : g_phases)
+		{
+			total += p.samples;
+			for (int i = 0; i < 5; ++i)
+				vm[i] += p.vm[i];
+			for (const auto& f : p.files)
+			{
+				auto& a = files[f.first];
+				a.first += f.second.first;
+				a.second += f.second.second;
+				auto& o = owners[detail::OwnerOf(f.first)];
+				o.first += f.second.first;
+				o.second += f.second.second;
+			}
+			for (const auto& f : p.funcs)
+			{
+				auto& a = funcs[f.first];
+				a.first += f.second.first;
+				a.second += f.second.second;
+			}
+		}
+		g_phases.clear();
+		std::string out;
+		char line[700];
+		const double perSecond = seconds > 0 ? (total - vm[2]) / seconds : 0;
+		std::snprintf(line, sizeof(line),
+			"\nclient Lua in game (LuaJIT's profiler, one sample per ms, %.0f s): %u ms of Lua work (%.0f ms a second;\n"
+			"  interpreted %u, compiled %u, GC %u, JIT compiler %u) and %u ms in C (a C function Lua called, or the game\n"
+			"  outside Lua, charged to the next Lua to run)\n",
+			seconds, total - vm[2], perSecond, vm[0], vm[1], vm[3], vm[4], vm[2]);
+		out += line;
+		auto rows = [&](const char* title, const std::unordered_map<std::string, std::pair<uint32_t, uint32_t>>& m, size_t most) {
+			std::vector<detail::Count> all;
+			for (const auto& f : m)
+				all.push_back({ f.first, f.second.first, f.second.second });
+			out += title;
+			for (const detail::Count& c : detail::Top(all, most))
+			{
+				std::snprintf(line, sizeof(line), "      %5u ms Lua  %5u ms C  %s\n", c.samples, c.c, c.name.c_str());
+				out += line;
+			}
+		};
+		rows("  by addon or gamemode:\n", owners, 15);
+		rows("  the files with the most Lua work:\n", files, 20);
+		rows("  the functions with the most Lua work (where the sample was running):\n", funcs, 25);
+		return out;
+	}
 #else
 	void Begin(bool) {}
 	void SetTune(int) {}
 	void Phase(const std::string&) {}
 	std::string End() { return std::string(); }
 	void Poke() {}
+	bool PlayBegin() { return false; }
+	std::string PlayEnd() { return std::string(); }
 #endif
 }
