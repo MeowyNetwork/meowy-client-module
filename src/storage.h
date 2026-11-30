@@ -6,7 +6,9 @@
 // only when the player asks, and only in three folders the game refills.
 //
 // Measured, each on its own line:
-//   cache      garrysmod\cache      (unpacked Workshop items, Lua and other caches; rebuilt when needed)
+//   cache      garrysmod\cache      (Lua and other caches; rebuilt when needed), without
+//              cache\workshop: the unpacked Workshop items are neither counted nor cleared
+//              (kCacheKept), since unpacking them again takes 1.5-7 s on the next join
 //   downloads  garrysmod\download and garrysmod\downloads (what servers sent: maps, models, sounds)
 //   addons     garrysmod\addons     (addons put there by hand)
 //   data       garrysmod\data       (addons' saved data: not rebuildable)
@@ -52,7 +54,7 @@ namespace storage
 
 	// Clearing, on the player's click only. Three folders, each refilled by the
 	// game or its servers when needed:
-	//   "cache"      every file under garrysmod\cache
+	//   "cache"      every file under garrysmod\cache, except under cache\workshop
 	//   "downloads"  every file under garrysmod\download and garrysmod\downloads
 	//   "crashes"    the game's crash dumps (crashes\ next to garrysmod\), except the
 	//                kCrashesKept newest crashes, each a .dmp with its .txt
@@ -62,6 +64,7 @@ namespace storage
 	// folders themselves stay. Nothing outside them is touched: gameDir has to
 	// be a "garrysmod" folder under "steamapps\common", or nothing happens.
 	constexpr size_t kCrashesKept = 3;
+	constexpr const wchar_t* kCacheKept = L"workshop";   // the subfolder of garrysmod\cache left alone
 	struct CleanResult
 	{
 		bool running = false;
@@ -79,8 +82,9 @@ namespace storage
 	{
 		// The bytes and files under `dir` (links and junctions not followed).
 		// False when `dir` isn't a folder. `capped` when kMaxFiles was reached.
+		// `skip`: a subfolder of `dir` itself that isn't counted (nullptr: none).
 		bool Measure(const std::wstring& dir, unsigned long long& bytes, unsigned long long& files, bool& capped,
-			unsigned long long maxFiles = kMaxFiles);
+			unsigned long long maxFiles = kMaxFiles, const wchar_t* skip = nullptr);
 		// "D:\lib\steamapps\common\GarrysMod\garrysmod" -> "D:\lib\steamapps\workshop\content\4000", or "".
 		std::wstring WorkshopDirOf(const std::wstring& gameDir);
 		// The scan itself, on the calling thread (what the worker runs).
