@@ -45,6 +45,7 @@ add_library(meowy SHARED
 	src/lua_find.cpp
 	src/font_loads.cpp
 	src/file_probes.cpp
+	src/read_ahead.cpp
 	src/shader_count.cpp
 	src/client_db.cpp
 	src/fs_cache.cpp
@@ -178,6 +179,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/file_util.cpp
 		src/font_loads.cpp
 		src/file_probes.cpp
+		src/read_ahead.cpp
 		src/shader_count.cpp
 		src/client_db.cpp
 		src/fs_cache.cpp
@@ -254,6 +256,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(discord_switch_smoke)             # the player's Discord status switch
 	meowy_smoke(file_probes_bench MANUAL)           # file_probes_bench <scratch folder>: what one answered check costs
 	meowy_smoke(file_probes_smoke SCRATCH)          # the game's file checks answered from folder listings
+	meowy_smoke(read_ahead_smoke)             # small sequential reads answered from a window read ahead
 	meowy_smoke(font_loads_smoke SCRATCH)         # the font pass's gdi32 loads, on its own imports and a real font
 	meowy_smoke(client_db_smoke SCRATCH)            # cl.db switched to WAL and back, through SQLite, on real databases
 	meowy_smoke(shader_count_smoke SCRATCH LIBS d3d9)         # the opt-in shader counter; its device part is skipped without a GPU
