@@ -295,8 +295,14 @@ local function planLine(address, p)
 		address, p.total, p.items or 0, Content.size(p.bytes), p.ok or 0, p.failed or 0, SysTime() - p.started)
 end
 
+local failedRuns = {}       -- address -> tries in a row that ended with items not downloaded (Content.label)
+
 local function planEnd(address, p, state)
 	p.state = state
+	if state == "ready" then
+		failedRuns[address] = (p.failed or 0) > 0 and (failedRuns[address] or 0) + 1 or nil
+		p.failedRuns = failedRuns[address]
+	end
 	run.result = (state == "stopped" and "stopped preparing " or "checked ") .. planLine(address, p)
 	log("content: %s", run.result)
 end
