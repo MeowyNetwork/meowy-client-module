@@ -524,15 +524,99 @@ int main(int argc, char** argv)
 	SetActiveForTest(true);   // the next join
 	Check("next join: answers again", OpenForTest(oomB.c_str(), "rb", &RealOpen) == nullptr && g_realOpens == 3);
 	SetActiveForTest(false);
-	// In game (the fast file probes setting): it answers there too, with no join window.
+	// In game (the fast file probes setting): it answers there too, with no join
+	// window, but only from a listing made under a change watch: a file another
+	// program makes while you play never passes the hooks.
 	{
+		Clear();
+		const std::string mod = root + "\\steamapps\\common\\Game\\mod";
+		for (const char* d : { "\\steamapps", "\\steamapps\\common", "\\steamapps\\common\\Game", "\\steamapps\\common\\Game\\mod",
+			"\\steamapps\\common\\Game\\mod\\lua", "\\steamapps\\common\\Game\\mod\\lua\\autorun", "\\steamapps\\common\\Game\\mod\\materials" })
+			CreateDirectoryA((root + d).c_str(), nullptr);
+		const std::string there = mod + "\\lua\\autorun\\there.lua", gone = mod + "\\lua\\autorun\\gone.lua";
+		Put(there);
+		fs_cache::detail::SetWatchReuseForTest(0);   // asked before every answer: the test asks the instant a file is made
 		const int before = g_realOpens;
-		Check("in game, off: every open goes to the game", OpenForTest(oomB.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 1);
+		Check("in game, off: every open goes to the game", OpenForTest(gone.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 1);
 		fs_cache::detail::SetPlayAnswersForTest(true);
-		Check("in game, on: a file that isn't there is not opened", OpenForTest(oomB.c_str(), "rb", &RealOpen) == nullptr && g_realOpens == before + 1);
-		Check("in game, on: a file that is there is opened", OpenForTest(oomA.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 2);
+		Check("in game, on: a file that isn't there is not opened", OpenForTest(gone.c_str(), "rb", &RealOpen) == nullptr && g_realOpens == before + 1);
+		Check("in game, on: a file that is there is opened", OpenForTest(there.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 2);
+		// What went wrong before the watch: a new file saved by another program was "not there" for the session.
+		Put(gone);
+		Check("in game: a file another program made is found at once", Ask(gone) == Answer::Present &&
+			OpenForTest(gone.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 3);
+		DeleteFileA(gone.c_str());
+		Check("in game: and gone again once it is removed", Ask(gone) == Answer::Absent);
+		CreateDirectoryA((mod + "\\lua\\newfolder").c_str(), nullptr);
+		Put(mod + "\\lua\\newfolder\\x.lua");
+		Check("in game: a folder another program made, and the file in it", Ask(mod + "\\lua\\newfolder\\x.lua") == Answer::Present);
+		// Missing folders beside one another: the first is listed, the rest come from the folder above, in the same tree.
+		{
+			Ask(mod + "\\materials\\models\\a\\x.vtf");
+			const long long l0 = Listed(), i0 = Inferred();
+			Check("in game: the next missing folders cost no listing", Ask(mod + "\\materials\\models\\b\\x.vtf") == Answer::Absent &&
+				Ask(mod + "\\materials\\models\\c\\x.vtf") == Answer::Absent && Listed() == l0 && Inferred() == i0 + 2);
+			CreateDirectoryA((mod + "\\materials\\models").c_str(), nullptr);
+			CreateDirectoryA((mod + "\\materials\\models\\b").c_str(), nullptr);
+			Put(mod + "\\materials\\models\\b\\x.vtf");
+			Check("in game: one of them made by another program is found", Ask(mod + "\\materials\\models\\b\\x.vtf") == Answer::Present);
+			Check("in game: the others are still absent", Ask(mod + "\\materials\\models\\c\\x.vtf") == Answer::Absent);
+		}
+		// A top folder that isn't there can't be watched itself: the folder above it says so.
+		Check("in game: below a top folder that isn't there", Ask(mod + "\\shaders\\psh\\x.vcs") == Answer::Absent && Ask(mod + "\\shaders\\vsh\\y.vcs") == Answer::Absent);
+		CreateDirectoryA((mod + "\\shaders").c_str(), nullptr);
+		CreateDirectoryA((mod + "\\shaders\\psh").c_str(), nullptr);
+		Put(mod + "\\shaders\\psh\\x.vcs");
+		Check("in game: that top folder made by another program, and a file in it", Ask(mod + "\\shaders\\psh\\x.vcs") == Answer::Present);
+		Check("in game: what it still lacks is absent", Ask(mod + "\\shaders\\vsh\\y.vcs") == Answer::Absent);
+		// A file right in the game's own folder: watched alone, for its names.
+		Check("in game: a file missing from the folder above the top ones", Ask(mod + "\\gameinfo.txt") == Answer::Absent);
+		Put(mod + "\\gameinfo.txt");
+		Check("in game: made by another program, found", Ask(mod + "\\gameinfo.txt") == Answer::Present);
+		// Nothing outside a Steam library's games is answered for in game.
+		Check("in game: a folder that can't be put under a watch is not answered for", Ask(oomB) == Answer::Unknown &&
+			OpenForTest(oomB.c_str(), "rb", &RealOpen) == &g_realOpens);
+		// A listing made while a join loaded is not trusted in game until it is made again under the watch.
+		{
+			fs_cache::detail::SetPlayAnswersForTest(false);
+			Clear();
+			SetActiveForTest(true);
+			Check("a join: absent, as ever", Ask(mod + "\\lua\\autorun\\later.lua") == Answer::Absent);
+			SetActiveForTest(false);
+			Put(mod + "\\lua\\autorun\\later.lua");   // another program, between the join and the game
+			fs_cache::detail::SetPlayAnswersForTest(true);
+			Check("in game: the join's listing is not used as it is", Ask(mod + "\\lua\\autorun\\later.lua") == Answer::Present);
+			// While a join loads with the setting on, the join's rules hold.
+			SetActiveForTest(true);
+			Check("loading with the setting on: answered as in any join", Ask(mod + "\\lua\\autorun\\never.lua") == Answer::Absent);
+			SetActiveForTest(false);
+		}
+		// As shipped: outside the download folder a watch is asked at most once a millisecond.
+		{
+			fs_cache::detail::SetWatchReuseForTest(1000);
+			const std::string soon = mod + "\\lua\\autorun\\soon.lua";
+			Check("in game, as shipped: not there yet", Ask(soon) == Answer::Absent);
+			Put(soon);
+			Sleep(5);
+			Check("in game, as shipped: a file another program made is found a few milliseconds on", Ask(soon) == Answer::Present);
+			DeleteFileA(soon.c_str());
+			Sleep(5);
+			Check("in game, as shipped: and gone again", Ask(soon) == Answer::Absent);
+			fs_cache::detail::SetWatchReuseForTest(0);
+		}
 		fs_cache::detail::SetPlayAnswersForTest(false);
-		Check("in game, off again: opened as before", OpenForTest(oomB.c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == before + 3);
+		const int after = g_realOpens;
+		Check("in game, off again: opened as before", OpenForTest((mod + "\\lua\\autorun\\never.lua").c_str(), "rb", &RealOpen) == &g_realOpens && g_realOpens == after + 1);
+		for (const char* f : { "@lua@autorun@there.lua", "@lua@autorun@later.lua", "@lua@newfolder@x.lua", "@materials@models@b@x.vtf", "@shaders@psh@x.vcs", "@gameinfo.txt" })
+		{
+			std::string path = mod + f;
+			for (char& c : path)
+				if (c == '@')
+					c = '/';
+			DeleteFileA(path.c_str());
+		}
+		fs_cache::detail::SetWatchReuseForTest(1000);
+		Clear();
 	}
 
 	// The download folder: excluded, but answered for in game under a change watch.

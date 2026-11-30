@@ -17,7 +17,7 @@
 - **What a hitch was doing.** A new switch under Performance (off by default) has the pack look at what the game was busy with during each long frame: scripts, files, models, materials, the graphics driver or waiting. meowy_frames_status shows it.
 - **Less stutter when new things appear (to try).** A new switch under Performance, off by default: while you play, the pack answers the game's checks for files that aren't there from each folder's list of files instead of asking Windows thousands of times.
 - **Faster file checks.** When the game looks for one file in many folders that don't exist, the pack now asks Windows once for the whole group instead of once per folder.
-- **The stutter switch does more.** With it on, the pack also answers for files missing from the game's `download` folder while you play, and notices at once when a download adds one. In our test a freeze from loading 18 new models went from about 0.6 to 0.45 seconds.
+- **The stutter switch does more.** With it on, the pack also answers for files missing from the game's `download` folder while you play, and notices at once when a download adds one. It also notices files other programs add to the game's folders while you play (a new Lua file saved from an editor, say). In our test a freeze from loading 18 new models went from about 2 seconds with the switch off to about 0.5 with it on.
 - **Hitch reports say where the time really went.** Each sampled hitch now lists where the game was actually running, not only what was on its stack.
 - **Fixed:** holding Shift in another program while Garry's Mod started in the background could start the pack in safe mode.
 - **Fixed:** the frame recorder ignored freezes longer than 2 seconds, so the worst ones were never counted.
