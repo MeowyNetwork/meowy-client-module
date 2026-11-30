@@ -87,6 +87,8 @@ where it's run from or asks the player first.
 -- meowy.ShaderCount(on) -> true | false, reason; meowy.ShaderCountState() -> text
 --   (after 1.10.0; src/shader_count.h: the shaders the game makes, counted; FileProbesCount's table
 --   also has shadersMade, shadersNew, shadersDrawn and shadersWarmed)
+-- meowy.FastClientDb(on) -> "wal" | "default" | "in use" | why it was left alone; meowy.ClientDbMode() -> cl.db's journal mode
+--   (after 1.10.0; src/client_db.h: cl.db in WAL mode, through the pack's own SQLite, at the menu)
 -- meowy.ShaderWarm(on) -> true | false, reason; meowy.ShaderWarmAllowed(on); meowy.ShaderWarmSave() -> true | false, reason
 --   (after 1.10.0; shader_count.h, "Warming": the shaders drawn before, compiled at the menu)
 -- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchLast() -> { samples, missed,

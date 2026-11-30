@@ -343,6 +343,26 @@ appear is gone (two starts in a row; the start just before, recording, had it at
 68 saved pairs (77 shaders) took the pack 120 ms of its own time at the menu. The model frame itself
 (about 0.3 s: reading the models and making their shaders) is not changed by this.
 
+**Faster model loading: the game's database in WAL mode (after 1.10.0, off by default).** Every time
+a model loads, the game writes a row about it to the `modelinfo` table of its own client database,
+`garrysmod\cl.db`, one transaction each. In SQLite's default journal mode each of those creates a
+journal file, writes it, locks the database and deletes the journal again: in the hitch sampler that
+was `WriteFile`, `LockFile` and `CreateFile` from inside the game's `ClientsideModel`, about a tenth
+of the frame. In WAL mode a transaction is one append to `cl.db-wal`. One PC, 300 of the game's own
+models loaded at once, the files already in Windows' cache, two runs each, alternating: 1,307 and
+1,038 ms in the default mode, 624 and 632 ms in WAL. Eighteen models in one frame: 297 and 262 ms.
+
+SQLite keeps WAL mode in the database file, so once switched the game opens `cl.db` that way from
+then on. The game's own SQLite can't be asked from the menu (the menu has its own database, and that
+SQLite has no `ATTACH`), so the pack carries SQLite 3.54.1 itself (public domain, downloaded at build
+time and pinned by the SHA3-256 sqlite.org publishes; about 1.1 MB per DLL) and uses it for this one
+thing, at the main menu: only when nothing has `cl.db` open (true at the menu of a fresh start; after
+a game the game keeps it open, and it is done at the next start), only for a database SQLite's
+`quick_check` finds whole, and only between the game's default mode and WAL. Going back, SQLite
+first writes in what `cl.db-wal` still holds: the game never closes `cl.db`, so a WAL is always
+left after a game. A marker file records that the pack switched it, and only then is it switched
+back. `meowy_fast_client_db_status` says what mode `cl.db` is in.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the
