@@ -184,7 +184,7 @@ int main()
 			frames[500] = 30.0f;
 			const FrameStats s = Stats(frames);
 			Check(s.frames == 1000 && s.medianMs == 4.0 && s.p99Ms == 9.0, "frames: median and the 99th percentile");
-			Check(s.slowMs == 9.0, "frames: slow is the longer of twice the median and the 1% low");
+			Check(s.slowMs == 9.0, "frames: slow is the 1% low's own threshold");
 			Check(s.averageMs > 4.0 && s.averageMs < 4.1, "frames: average");
 			std::vector<float> even(200, 5.0f);
 			Check(Stats(even).slowMs == 10.0, "frames: twice the median when the 1% low is the median");

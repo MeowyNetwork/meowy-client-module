@@ -335,8 +335,9 @@ namespace hitch_sampler
 		s.averageMs = total / static_cast<double>(sorted.size());
 		s.medianMs = sorted[sorted.size() / 2];
 		s.p99Ms = sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)];
-		// Slow: at least twice the median, and never below the 1% low's own threshold.
-		s.slowMs = std::max(2.0 * s.medianMs, s.p99Ms);
+		// Slow: the frames behind the 1% low (its own threshold), or twice the
+		// median when the slowest 1% are no slower than the median.
+		s.slowMs = s.p99Ms > s.medianMs ? s.p99Ms : 2.0 * s.medianMs;
 		return s;
 	}
 

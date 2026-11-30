@@ -175,8 +175,8 @@ namespace hitch_sampler
 	// 1% low (~8 ms at 120 fps) are never seen. PlayBegin has the watchdog sample
 	// the main thread every kEveryMs in every frame (at most kMaxPlaySamples), each
 	// sample tagged with its frame; Beat notes each frame's length. PlayEnd splits
-	// the frames into slow ones (at least twice the median, or the slowest 1%,
-	// whichever is longer) and the rest, and gives both tallies (what the main
+	// the frames into slow ones (the slowest 1%: the 1% low's own threshold; twice
+	// the median if those are no slower than the median) and the rest, and gives both tallies (what the main
 	// thread was doing, running in, waiting in, the busiest code) side by side,
 	// with the frame times, as text. Hitches aren't sampled the usual way while it
 	// runs. Main thread.
