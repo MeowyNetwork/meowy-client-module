@@ -250,6 +250,15 @@ game. The download folder's watch is asked before every answer; the others at mo
 millisecond, because asking is a system call and one frame can ask 20,000 times. The 18 models with
 all of this: 492 and 505 ms (446 and 454 before the fix, 1,989 ms with the switch off).
 
+**What the other threads were doing (after 1.10.0).** A frame can be long because the game's main
+thread waits for another thread. Once a frame is 50 ms old, the sampler looks at the process's other
+threads every 10 ms: which have used the processor since the last look, and where each of those is
+(stopped only for the one call that reads that). The list of threads is made ahead of time, between hitches. A hitch then says, for example, "other threads:
+nvgpucomp64.dll 88%". That is what it says for the 0.33 to 0.40 second frame that follows a frame
+in which new models first appear: the main thread waits (`WaitForMultipleObjects`, 96% of its
+samples) while the graphics driver's shader compiler works. It is there with or without the pack's
+test tools. The share is of the looks taken, and passes 100% when several threads are busy.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the

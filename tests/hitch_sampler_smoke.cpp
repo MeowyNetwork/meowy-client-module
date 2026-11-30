@@ -162,6 +162,34 @@ int main()
 		Check(Tally({}, mods).samples == 0 && Tally({}, mods).kinds.empty(), "tally: nothing from nothing");
 		Check(r.throughPack == 0, "tally: nothing went through the pack");
 		{
+			// The other threads: by module, a Windows call by its name, a wait not at all.
+			auto named = [](const Module& m, uintptr_t rva) -> std::string {
+				if (m.name != "ntdll.dll")
+					return std::string();
+				return rva < 0x100 ? "ZwWaitForSingleObject+0x14" : rva < 0x200 ? "NtRemoveIoCompletion+0x14" : "ZwReadFile+0x14";
+			};
+			const std::vector<uintptr_t> ips = { 0x30200, 0x30300, 0x20100, 0x10010, 0x10110, 0x10210, 0x999999 };
+			const std::vector<Kind> others = TallyOthers(ips, mods, named);
+			unsigned engine = 0, lua = 0, read = 0, unknown = 0, waits = 0;
+			for (const Kind& k : others)
+			{
+				if (k.name == "engine.dll")
+					engine = k.samples;
+				if (k.name == "lua_shared.dll")
+					lua = k.samples;
+				if (k.name == "ZwReadFile")
+					read = k.samples;
+				if (k.name == "?")
+					unknown = k.samples;
+				if (k.name.find("Wait") != std::string::npos || k.name.find("RemoveIo") != std::string::npos || k.name == "ntdll.dll")
+					++waits;
+			}
+			Check(engine == 2 && lua == 1 && !others.empty() && others[0].name == "engine.dll", "others: by module, most first");
+			Check(read == 1 && unknown == 1, "others: a Windows call by its name, and nowhere known");
+			Check(waits == 0, "others: a thread that went to sleep is not counted");
+			Check(TallyOthers({}, mods, named).empty(), "others: nothing from nothing");
+		}
+		{
 			// Where it was running: the sample's own address only, by module and by stretch of code.
 			unsigned ntdll = 0, lua = 0, unknown = 0;
 			for (const Kind& k : r.running)

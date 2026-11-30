@@ -84,6 +84,18 @@ function M.work(report)
 			out.spots[#out.spots + 1] = { where = where, share = math.min(1, n / samples) }
 		end
 	end
+	-- What the other threads were running while this one may have waited: a share
+	-- of the looks taken (it can pass 100%: several threads at once).
+	local rounds = math.floor(tonumber(report.otherRounds) or 0)
+	if rounds > 0 then
+		out.others = {}
+		for _, k in ipairs(type(report.others) == "table" and report.others or {}) do
+			local n = tonumber(type(k) == "table" and k.samples or nil) or 0
+			if n > 0 and type(k.name) == "string" and #out.others < 6 then
+				out.others[#out.others + 1] = { name = string.sub(string.gsub(k.name, "[^%w%._%-%?]", ""), 1, 40), share = n / rounds }
+			end
+		end
+	end
 	local through = math.floor(tonumber(report.through) or 0)
 	if through > 0 then out.through = math.min(1, through / samples) end
 	-- Which of Windows' own calls it was inside (reading, asking about a file, waiting).
@@ -251,6 +263,16 @@ function M.runningLine(w)
 	return table.concat(parts, ", ")
 end
 
+-- What the other threads were running: "shaderapidx9.dll 61%, nvd3dumx.dll 22%",
+-- "nothing" when they were looked at and none had run.
+function M.othersLine(w)
+	if type(w) ~= "table" or type(w.others) ~= "table" then return nil end
+	if #w.others == 0 then return "nothing" end
+	local parts = {}
+	for i, k in ipairs(w.others) do parts[i] = string.format("%s %d%%", k.name, math.floor(k.share * 100 + 0.5)) end
+	return table.concat(parts, ", ")
+end
+
 -- Which of Windows' calls a hitch sat in: "NtReadFile 40%, NtQueryAttributesFile 12%".
 function M.leafLine(w)
 	if type(w) ~= "table" or type(w.leaves) ~= "table" or #w.leaves == 0 then return nil end
@@ -296,6 +318,8 @@ function M.dump(s, at, server, pack, before)
 			if inside then lines[#lines + 1] = "      in Windows: " .. inside end
 			local running = M.runningLine(h.work)
 			if running then lines[#lines + 1] = "      running in: " .. running end
+			local others = M.othersLine(h.work)
+			if others then lines[#lines + 1] = "      other threads: " .. others end
 			for _, spot in ipairs(h.work.spots or {}) do
 				lines[#lines + 1] = string.format("      at %3d%%  %s", math.floor(spot.share * 100 + 0.5), spot.where)
 			end

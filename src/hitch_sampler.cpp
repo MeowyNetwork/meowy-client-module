@@ -319,6 +319,51 @@ namespace hitch_sampler
 	}
 }
 
+namespace hitch_sampler
+{
+	std::vector<Kind> TallyOthers(const std::vector<uintptr_t>& ips, const std::vector<Module>& modules,
+		std::string (*label)(const Module&, uintptr_t rva))
+	{
+		std::vector<Kind> out;
+		for (const uintptr_t ip : ips)
+		{
+			const int m = ModuleOf(modules, ip);
+			std::string name = "?";
+			if (m >= 0)
+			{
+				const Module& mod = modules[static_cast<size_t>(m)];
+				name = mod.name;
+				if (IsSystem(mod.name))
+				{
+					std::string call = label ? label(mod, ip - mod.base) : std::string();
+					call = call.substr(0, call.find('+'));
+					// It ran and then went to sleep: not what it was busy with.
+					if (call.find("Wait") != std::string::npos || call.find("Delay") != std::string::npos
+						|| call.find("RemoveIoCompletion") != std::string::npos || call.find("GetMessage") != std::string::npos
+						|| call.find("Yield") != std::string::npos)
+						continue;
+					if (!call.empty())
+						name = call;
+				}
+			}
+			bool found = false;
+			for (Kind& k : out)
+				if (k.name == name)
+				{
+					++k.samples;
+					found = true;
+					break;
+				}
+			if (!found)
+				out.push_back({ name, 1 });
+		}
+		std::stable_sort(out.begin(), out.end(), [](const Kind& a, const Kind& b) { return a.samples > b.samples; });
+		if (out.size() > 8)
+			out.resize(8);
+		return out;
+	}
+}
+
 #ifdef _WIN32
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -329,6 +374,7 @@ namespace hitch_sampler
 #endif
 #include <windows.h>
 #include <psapi.h>
+#include <tlhelp32.h>
 
 #include "pe_image.h"
 #include "thread_util.h"
@@ -361,6 +407,21 @@ namespace hitch_sampler
 		std::vector<Sample> g_current, g_last;
 		unsigned g_currentMissed = 0, g_lastMissed = 0;
 		std::vector<Module> g_modules;
+		// The other threads: where the ones that had been running were found, and how many looks.
+		std::vector<uintptr_t> g_currentOthers, g_lastOthers;
+		unsigned g_currentRounds = 0, g_lastRounds = 0;
+		DWORD g_targetId = 0;
+		constexpr size_t kMaxOthers = 256;         // threads looked at
+		constexpr size_t kMaxOtherSamples = 8000;  // kept per frame
+		constexpr int kOthersStartMs = 50;         // only in a frame this old
+		constexpr int kOthersEvery = 5;            // every this many samples of the watched thread (10 ms)
+		struct Other
+		{
+			DWORD id = 0;
+			HANDLE h = nullptr;
+			ULONG64 cycles = 0;
+			bool known = false;   // cycles is from an earlier look
+		};
 		std::map<uintptr_t, std::vector<ExportRaw>> g_exports;   // by module base, sorted by rva
 
 		long long Now()
@@ -562,9 +623,79 @@ namespace hitch_sampler
 			return buf;
 		}
 
+		// The process's threads but the watched one and this one. Not while anything is suspended.
+		void RefreshOthers(std::vector<Other>& others)
+		{
+			for (Other& o : others)
+				if (o.h)
+					CloseHandle(o.h);
+			others.clear();
+			const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+			if (snap == INVALID_HANDLE_VALUE)
+				return;
+			const DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+			THREADENTRY32 te;
+			te.dwSize = sizeof(te);
+			if (Thread32First(snap, &te))
+			{
+				do
+				{
+					if (te.th32OwnerProcessID != pid || te.th32ThreadID == self || te.th32ThreadID == g_targetId)
+						continue;
+					Other o;
+					o.id = te.th32ThreadID;
+					o.h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION, FALSE, o.id);
+					if (o.h)
+						others.push_back(o);
+				} while (others.size() < kMaxOthers && Thread32Next(snap, &te));
+			}
+			CloseHandle(snap);
+		}
+
+		// One look: where each thread that used the processor since the look
+		// before is now. Suspended only for the one call that reads where it is.
+		size_t LookAtOthers(std::vector<Other>& others, uintptr_t* ips, size_t max)
+		{
+			size_t n = 0;
+			for (Other& o : others)
+			{
+				ULONG64 cycles = 0;
+				if (!QueryThreadCycleTime(o.h, &cycles))
+					continue;
+				const bool ran = o.known && cycles != o.cycles;
+				o.cycles = cycles;
+				o.known = true;
+				if (!ran || n >= max)
+					continue;
+				if (SuspendThread(o.h) == static_cast<DWORD>(-1))
+					continue;
+				CONTEXT ctx;
+				ctx.ContextFlags = CONTEXT_CONTROL;
+				uintptr_t ip = 0;
+				if (GetThreadContext(o.h, &ctx))
+				{
+#ifdef _WIN64
+					ip = static_cast<uintptr_t>(ctx.Rip);
+#else
+					ip = static_cast<uintptr_t>(ctx.Eip);
+#endif
+				}
+				ResumeThread(o.h);
+				g_suspensions.fetch_add(1);
+				if (ip)
+					ips[n++] = ip;
+			}
+			return n;
+		}
+
 		void Watch()
 		{
 			std::vector<uintptr_t> words(kStackWords);
+			std::vector<Other> others;
+			others.reserve(kMaxOthers);
+			std::vector<uintptr_t> otherIps(kMaxOthers);
+			long long othersAt = 0, othersBeat = 0;
+			int sinceOthers = 0;
 			std::vector<Module> modules;
 			long long modulesAt = 0;
 			// Sleep's steps are as coarse as the system timer (15.6 ms unless a
@@ -583,9 +714,39 @@ namespace hitch_sampler
 					RefreshModules(modules);
 					modulesAt = Now();
 				}
+				// The thread list ahead of time, between hitches: listing every thread on
+				// the PC takes tens of milliseconds, and a hitch is when samples count.
+				const long long beatNow = g_beat.load();
+				if ((othersAt == 0 || now - othersAt > 10000 * g_qpcPerMs) && (beatNow == 0 || now - beatNow < static_cast<long long>(kStartMs) * g_qpcPerMs))
+				{
+					RefreshOthers(others);
+					othersAt = Now();
+					othersBeat = 0;
+					continue;
+				}
 				const long long beat = g_beat.load();
 				if (beat == 0 || now - beat < static_cast<long long>(kStartMs) * g_qpcPerMs)
 					continue;
+				// A frame this old: what are the other threads doing? (The watched one may be waiting for one.)
+				size_t otherGot = 0;
+				bool looked = false;
+				if (now - beat >= static_cast<long long>(kOthersStartMs) * g_qpcPerMs && ++sinceOthers >= kOthersEvery)
+				{
+					sinceOthers = 0;
+					if (othersBeat != beat)
+					{
+						// The first look of a frame only notes how much each has run so far.
+						for (Other& o : others)
+							o.known = false;
+						othersBeat = beat;
+						LookAtOthers(others, otherIps.data(), otherIps.size());
+					}
+					else
+					{
+						otherGot = LookAtOthers(others, otherIps.data(), otherIps.size());
+						looked = true;
+					}
+				}
 				Sample s;
 				uintptr_t ip = 0;
 				const size_t got = Capture(g_target, g_stackLow, g_stackHigh, words.data(), words.size(), &ip);
@@ -603,9 +764,18 @@ namespace hitch_sampler
 					++g_currentMissed;
 				else
 					g_current.push_back(s);
+				if (looked)
+				{
+					++g_currentRounds;
+					for (size_t i = 0; i < otherGot && g_currentOthers.size() < kMaxOtherSamples; ++i)
+						g_currentOthers.push_back(otherIps[i]);
+				}
 			}
 			if (timer)
 				CloseHandle(timer);
+			for (Other& o : others)
+				if (o.h)
+					CloseHandle(o.h);
 		}
 	}
 
@@ -631,8 +801,14 @@ namespace hitch_sampler
 			g_current.reserve(kMaxSamples);
 			g_last.reserve(kMaxSamples);
 			g_currentMissed = g_lastMissed = 0;
+			g_currentOthers.clear();
+			g_lastOthers.clear();
+			g_currentOthers.reserve(kMaxOtherSamples);
+			g_lastOthers.reserve(kMaxOtherSamples);
+			g_currentRounds = g_lastRounds = 0;
 		}
 		g_target = self;
+		g_targetId = GetCurrentThreadId();
 		g_stackLow = low;
 		g_stackHigh = high;
 		g_beat = 0;
@@ -683,6 +859,10 @@ namespace hitch_sampler
 		g_current.clear();
 		g_lastMissed = g_currentMissed;
 		g_currentMissed = 0;
+		g_lastOthers.swap(g_currentOthers);
+		g_currentOthers.clear();
+		g_lastRounds = g_currentRounds;
+		g_currentRounds = 0;
 		g_beat = Now();
 	}
 
@@ -693,6 +873,9 @@ namespace hitch_sampler
 			return Report();
 		Report r = Tally(g_last, g_modules, LabelLocked);
 		r.missed = g_lastMissed;
+		r.otherRounds = g_lastRounds;
+		if (g_lastRounds > 0)
+			r.others = TallyOthers(g_lastOthers, g_modules, LabelLocked);
 		return r;
 	}
 

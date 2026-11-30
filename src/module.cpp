@@ -1040,6 +1040,21 @@ namespace
 			LUA->SetTable(-3);
 		}
 		LUA->SetField(-2, "spots");
+		LUA->PushNumber(r.otherRounds);
+		LUA->SetField(-2, "otherRounds");
+		LUA->CreateTable();
+		i = 0;
+		for (const hitch_sampler::Kind& k : r.others)
+		{
+			LUA->PushNumber(++i);
+			LUA->CreateTable();
+			LUA->PushString(k.name.c_str());
+			LUA->SetField(-2, "name");
+			LUA->PushNumber(k.samples);
+			LUA->SetField(-2, "samples");
+			LUA->SetTable(-3);
+		}
+		LUA->SetField(-2, "others");
 		return 1;
 	}
 
