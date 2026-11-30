@@ -202,6 +202,9 @@ namespace file_probes
 		struct JoinSide
 		{
 			uint64_t opens = 0, missed = 0, answered = 0, reads = 0, readBytes = 0, smallReads = 0;
+			// Reads with an OVERLAPPED (their offset given), and reads that began
+			// where the last read of the same file ended (no seek in between).
+			uint64_t overlapped = 0, followOn = 0;
 			double openMs = 0, readMs = 0;
 		};
 		struct JoinBucket
@@ -258,7 +261,25 @@ namespace file_probes
 			}
 		}
 
-		void JoinRead(bool engine, HANDLE h, DWORD length, double ms)
+		// Per handle: where its last read ended (an overlapped read's offset plus
+		// its length), or UINT64_MAX once something else moved its file pointer.
+		std::unordered_map<HANDLE, uint64_t> g_joinReadEnd;
+		constexpr uint64_t kUnknownEnd = ~0ull;
+
+		void JoinSeeked(HANDLE h)
+		{
+			try
+			{
+				const auto it = g_joinReadEnd.find(h);
+				if (it != g_joinReadEnd.end())
+					it->second = kUnknownEnd;
+			}
+			catch (...)
+			{
+			}
+		}
+
+		void JoinRead(bool engine, HANDLE h, DWORD length, double ms, const OVERLAPPED* ov)
 		{
 			if (g_joinBuckets.empty())
 				return;
@@ -271,6 +292,16 @@ namespace file_probes
 				if (length <= kSmallRead)
 					++side.smallReads;
 				side.readMs += ms;
+				// Sequential? An overlapped read says where; a plain one follows on
+				// unless the file pointer was moved since the last read.
+				const uint64_t at = ov ? (static_cast<uint64_t>(ov->OffsetHigh) << 32 | ov->Offset) : kUnknownEnd;
+				if (ov)
+					++side.overlapped;
+				const auto last = g_joinReadEnd.find(h);
+				if (last != g_joinReadEnd.end() && last->second != kUnknownEnd && (ov ? at == last->second : true))
+					++side.followOn;
+				if (last != g_joinReadEnd.end() || g_joinReadEnd.size() < kJoinHandles)
+					g_joinReadEnd[h] = ov ? at + length : 0;   // plain: "known", the pointer is where the read left it
 				const auto known = g_joinHandles.find(h);
 				const std::string key = (engine ? "[engine] " : "") + (known == g_joinHandles.end() ? std::string("(opened before the join)") : known->second);
 				auto it = b.files.find(key);
@@ -485,7 +516,7 @@ namespace file_probes
 				g_totals.readMs += ms;
 			}
 			if (joining)
-				JoinRead(false, h, length, ms);
+				JoinRead(false, h, length, ms, ov);
 			SetLastError(error);
 			return ok;
 		}
@@ -528,13 +559,15 @@ namespace file_probes
 			const long long began = Qpc();
 			const BOOL ok = g_engRead(h, buffer, length, read, ov);
 			const DWORD error = GetLastError();
-			JoinRead(true, h, length, Since(began));
+			JoinRead(true, h, length, Since(began), ov);
 			SetLastError(error);
 			return ok;
 		}
 
 		DWORD WINAPI HookSeek(HANDLE h, LONG distance, PLONG high, DWORD method)
 		{
+			if (Joining())
+				JoinSeeked(h);
 			if (!Watched())
 				return g_seek(h, distance, high, method);
 			const long long began = Qpc();
@@ -548,6 +581,8 @@ namespace file_probes
 
 		BOOL WINAPI HookSeekEx(HANDLE h, LARGE_INTEGER distance, PLARGE_INTEGER out, DWORD method)
 		{
+			if (Joining())
+				JoinSeeked(h);
 			if (!Watched())
 				return g_seekEx(h, distance, out, method);
 			const long long began = Qpc();
@@ -790,6 +825,7 @@ namespace file_probes
 		{
 			g_joinBuckets.clear();
 			g_joinHandles.clear();
+			g_joinReadEnd.clear();
 			g_joinBuckets.emplace_back();
 			g_joinBuckets.back().label = "Connecting";
 		}
@@ -827,9 +863,10 @@ namespace file_probes
 		auto side = [&](const char* name, const JoinSide& s) {
 			if (!s.opens && !s.reads)
 				return;
-			std::snprintf(line, sizeof(line), "           %s: %llu checks/opens (%llu not there, %llu answered from listings) %.0f ms; %llu reads (%llu of 4 KB or less) %.1f MB %.0f ms\n",
+			std::snprintf(line, sizeof(line), "           %s: %llu checks/opens (%llu not there, %llu answered from listings) %.0f ms; %llu reads (%llu of 4 KB or less, %llu overlapped, %llu right after the file's last) %.1f MB %.0f ms\n",
 				name, static_cast<unsigned long long>(s.opens), static_cast<unsigned long long>(s.missed), static_cast<unsigned long long>(s.answered), s.openMs,
-				static_cast<unsigned long long>(s.reads), static_cast<unsigned long long>(s.smallReads), static_cast<double>(s.readBytes) / 1e6, s.readMs);
+				static_cast<unsigned long long>(s.reads), static_cast<unsigned long long>(s.smallReads), static_cast<unsigned long long>(s.overlapped),
+				static_cast<unsigned long long>(s.followOn), static_cast<double>(s.readBytes) / 1e6, s.readMs);
 			out += line;
 		};
 		for (const JoinBucket& b : g_joinBuckets)
@@ -864,6 +901,7 @@ namespace file_probes
 		g_joinBuckets.clear();
 		g_joinBuckets.shrink_to_fit();
 		g_joinHandles.clear();
+		g_joinReadEnd.clear();
 		return out;
 	}
 
