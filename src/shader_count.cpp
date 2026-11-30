@@ -1066,42 +1066,54 @@ namespace shader_count
 				return nullptr;
 			MEMORY_BASIC_INFORMATION cache = {};
 			MEMORY_BASIC_INFORMATION inner = {};
-			const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
-			for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s, ++sec)
+			// First every pointer the module keeps itself, then (only if none is a
+			// device) one step through the objects they point to. A module that
+			// keeps the device's own pointer (shaderapidx9 does) is answered with
+			// that pointer, never with one found by reading past an object's end
+			// into whatever the heap has next to it.
+			for (int pass = 0; pass < 2; ++pass)
 			{
-				if (!(sec->Characteristics & IMAGE_SCN_MEM_WRITE))
-					continue;
-				auto* words = reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(holder) + sec->VirtualAddress);
-				const size_t count = sec->Misc.VirtualSize / sizeof(void*);
-				for (size_t i = 0; i < count; ++i)
+				const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+				for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s, ++sec)
 				{
-					void* p = words[i];
-					if (reinterpret_cast<uintptr_t>(p) < 0x10000)
+					if (!(sec->Characteristics & IMAGE_SCN_MEM_WRITE))
 						continue;
-					if (IsDevice(p, sigs, known, cache))
+					auto* words = reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(holder) + sec->VirtualAddress);
+					const size_t count = sec->Misc.VirtualSize / sizeof(void*);
+					for (size_t i = 0; i < count; ++i)
 					{
-						NoteFound(p, s, i, -1);
-						return p;
-					}
-					// One step on: an object of the module's own that holds the device.
-					if ((reinterpret_cast<uintptr_t>(p) % sizeof(void*)) != 0 || !HeapLike(p, 32 * sizeof(void*), cache))
-						continue;
-					void** object = static_cast<void**>(p);
-					for (size_t k = 0; k < 32; ++k)
-					{
-						void* q = nullptr;
-						__try
+						void* p = words[i];
+						if (reinterpret_cast<uintptr_t>(p) < 0x10000)
+							continue;
+						if (pass == 0)
 						{
-							q = object[k];
+							if (IsDevice(p, sigs, known, cache))
+							{
+								NoteFound(p, s, i, -1);
+								return p;
+							}
+							continue;
 						}
-						__except (EXCEPTION_EXECUTE_HANDLER)
+						// One step on: an object of the module's own that holds the device.
+						if ((reinterpret_cast<uintptr_t>(p) % sizeof(void*)) != 0 || !HeapLike(p, 32 * sizeof(void*), cache))
+							continue;
+						void** object = static_cast<void**>(p);
+						for (size_t k = 0; k < 32; ++k)
 						{
-							break;
-						}
-						if (reinterpret_cast<uintptr_t>(q) >= 0x10000 && IsDevice(q, sigs, known, inner))
-						{
-							NoteFound(q, s, i, static_cast<int>(k));
-							return q;
+							void* q = nullptr;
+							__try
+							{
+								q = object[k];
+							}
+							__except (EXCEPTION_EXECUTE_HANDLER)
+							{
+								break;
+							}
+							if (reinterpret_cast<uintptr_t>(q) >= 0x10000 && IsDevice(q, sigs, known, inner))
+							{
+								NoteFound(q, s, i, static_cast<int>(k));
+								return q;
+							}
 						}
 					}
 				}
