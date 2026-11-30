@@ -42,6 +42,7 @@ M.HOOKS = {
 	{ id = "shader_count", setting = "meowy_shader_count", name = "shader count" },
 	{ id = "shader_warm", setting = "meowy_shader_warm", name = "shader warming" },
 	{ id = "vb_recycle", setting = "meowy_vb_recycle", name = "vertex buffer recycling" },
+	{ id = "workshop_fast", setting = "meowy_fast_workshop", name = "fast Workshop items" },
 	{ id = "lua_lookup", setting = "meowy_fast_lua_lookup", name = "fast Lua lookup" },
 	{ id = "lua_find", setting = "meowy_fast_lua_find", name = "fast file.Find" },
 	{ id = "fonts", setting = "meowy_fast_fonts", name = "fast fonts" },

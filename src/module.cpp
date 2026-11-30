@@ -105,6 +105,7 @@
 #include "file_probes.h"
 #include "lua_profile.h"
 #include "shader_count.h"
+#include "workshop_fast.h"
 #include "client_db.h"
 #include "file_util.h"
 #include "hardware.h"
@@ -962,6 +963,28 @@ namespace
 	int VbRecycleState(lua_State* L)
 	{
 		L->luabase->PushString(shader_count::DescribeRecycle().c_str());
+		return 1;
+	}
+
+	// meowy.FastWorkshop(on) -> true | false, why (workshop_fast.h).
+	// meowy.FastWorkshopState() -> text.
+	int FastWorkshop(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const bool on = LUA->IsType(1, Type::Bool) && LUA->GetBool(1);
+		std::string why;
+		const bool ok = !on || workshop_fast::Install(why);
+		workshop_fast::SetOn(on && ok);
+		LUA->PushBool(ok);
+		if (ok)
+			return 1;
+		LUA->PushString(why.c_str());
+		return 2;
+	}
+
+	int FastWorkshopState(lua_State* L)
+	{
+		L->luabase->PushString(workshop_fast::Describe().c_str());
 		return 1;
 	}
 
@@ -5186,6 +5209,25 @@ hook.Add("Think", "MeowyClientPack.ShaderCount", function()
 	end
 	warmWasAway = away
 end)
+-- The join's Workshop items without one frame per item (workshop_fast.h): off by
+-- default, put in or changed at the menu only.
+local fastWorkshop = meowy.Setting("meowy_fast_workshop", "0",
+	"Meowy Client Pack: check the server's installed Workshop items several per frame while joining, not one (1 = on; takes effect at the menu)")
+local fastWorkshopApplied
+hook.Add("Think", "MeowyClientPack.FastWorkshop", function()
+	if not meowy.FastWorkshop or IsInLoading() or IsInGame() then return end
+	local want = fastWorkshop:GetBool() and hookAllowed("workshop_fast")
+	if want == fastWorkshopApplied then return end
+	fastWorkshopApplied = want
+	local ok, why = meowy.FastWorkshop(want)
+	hookResult("workshop_fast", want, ok, why)
+	if not ok then print("[Meowy Client Pack] fast Workshop items: " .. tostring(why)) end
+end)
+concommand.Add("meowy_fast_workshop_status", function()
+	if not meowy.FastWorkshopState then return end
+	print("[Meowy Client Pack] fast Workshop items: " .. (fastWorkshop:GetBool() and "set on" or "off (meowy_fast_workshop 0)")
+		.. ", " .. meowy.FastWorkshopState())
+end)
 concommand.Add("meowy_vb_recycle_status", function()
 	if not meowy.VbRecycleState then return end
 	print("[Meowy Client Pack] vertex buffer recycling: " .. (vbRecycle:GetBool() and "set on" or "off (meowy_vb_recycle 0)")
@@ -5716,6 +5758,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "ShaderCount", Guarded<ShaderCount>);
 	SetFunction(LUA, "VbRecycle", Guarded<VbRecycle>);
 	SetFunction(LUA, "VbRecycleState", Guarded<VbRecycleState>);
+	SetFunction(LUA, "FastWorkshop", Guarded<FastWorkshop>);
+	SetFunction(LUA, "FastWorkshopState", Guarded<FastWorkshopState>);
 	SetFunction(LUA, "ShaderCountState", Guarded<ShaderCountState>);
 	SetFunction(LUA, "ShaderWarm", Guarded<ShaderWarm>);
 	SetFunction(LUA, "ShaderWarmAllowed", Guarded<ShaderWarmAllowed>);
