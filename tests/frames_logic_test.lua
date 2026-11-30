@@ -434,7 +434,7 @@ do
 	w.frames(2, 5)
 	w.inGame = false
 	w.think()
-	check("sampler glue: stopped when the session ends", tostring(w.sampling), "false")
+	check("sampler glue: still on, idle, when the session ends (a join is profiled from the menu)", tostring(w.sampling), "true")
 	check("sampler glue: the session's hitches kept as text", (w.hitchFile or ""):find("[models 100%]", 1, true) ~= nil, true)
 	check("sampler glue: the sessions file is its own", w.writeKind, "frames")
 end

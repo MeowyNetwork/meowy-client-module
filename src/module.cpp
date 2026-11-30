@@ -1020,6 +1020,13 @@ namespace
 		return 0;
 	}
 
+	// meowy.HitchIdle(): no frame is being timed now (hitch_sampler::Idle).
+	int HitchIdle(lua_State*)
+	{
+		hitch_sampler::Idle();
+		return 0;
+	}
+
 	int HitchLast(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
@@ -5645,6 +5652,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "FastFileChecksState", Guarded<FastFileChecksState>);
 	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
 	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);
+	SetFunction(LUA, "HitchIdle", Guarded<HitchIdle>);
 	SetFunction(LUA, "HitchLast", Guarded<HitchLast>);
 	SetFunction(LUA, "FileOpenWatch", Guarded<FileOpenWatch>);
 	SetFunction(LUA, "FileOpenCount", Guarded<FileOpenCount>);

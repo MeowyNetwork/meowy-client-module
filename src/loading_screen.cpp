@@ -10,6 +10,8 @@
 #include <shobjidl.h>   // ITaskbarList3: the join's progress on the game's taskbar button
 
 #include "loading_webview.h"
+#include "hitch_sampler.h"
+#include "file_util.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1993,6 +1995,8 @@ namespace loading_screen
 			ghostingOff = true;
 		}
 
+		// With the hitch sampler on, the join is profiled (hitch_sampler.h).
+		hitch_sampler::JoinBegin();
 		std::lock_guard<std::mutex> lock(g.m);
 		ULONGLONG now = GetTickCount64();
 		g.dataDir = dataDir;
@@ -2105,6 +2109,7 @@ namespace loading_screen
 			stage = -1;
 		Advance(stage, GetTickCount64());
 		Log("status", status);
+		hitch_sampler::JoinPhase(hitch_sampler::JoinPhaseOf(status));
 	}
 
 	void ClientLuaStarted()
@@ -2114,6 +2119,7 @@ namespace loading_screen
 			return;
 		Advance(SCRIPTS, GetTickCount64());
 		Log("client lua");
+		hitch_sampler::JoinPhase("Client Lua running");
 	}
 
 	void InGame()
@@ -2129,6 +2135,10 @@ namespace loading_screen
 		if (g.other && !g.quick)
 			QueueSaveTimes(now);
 		Log("in game");
+		// The join's profile, if it was profiled: kept beside the join's log.
+		const std::string profile = hitch_sampler::JoinEnd();
+		if (!profile.empty() && !g.dataDir.empty())
+			file_util::WriteAtomic(g.dataDir + L"\\join_profile.txt", profile, file_util::Durability::Relaxed);
 		Wake();
 	}
 

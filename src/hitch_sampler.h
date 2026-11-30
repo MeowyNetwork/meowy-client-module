@@ -135,6 +135,17 @@ namespace hitch_sampler
 	std::vector<Kind> TallyOthers(const std::vector<uintptr_t>& ips, const std::vector<Module>& modules,
 		std::string (*label)(const Module&, uintptr_t rva) = nullptr);
 
+	// --- Joins: where the loading time goes ---------------------------------
+	// While a join loads, the main thread is in one long "frame" for seconds at
+	// a time. With the sampler running, JoinBegin has the watchdog sample it every
+	// 2 ms for the whole join (at most kMaxJoinSamples), each sample filed under
+	// the join's phase at the time (JoinPhase: the loading screen's status, in
+	// general words). JoinEnd stops and gives, per phase, its time and what the
+	// main thread was running and doing, as text ("" when nothing was sampled).
+	constexpr size_t kMaxJoinSamples = 20000;   // 40 s
+	// The phase a loading-screen status belongs to: Workshop item lines in one.
+	std::string JoinPhaseOf(const std::string& status);
+
 	// --- The running sampler (Windows) -------------------------------------
 	// Start: from the thread to be watched (the game's main thread). False if
 	// the watchdog couldn't be started. Stop ends it and waits for it.
@@ -143,6 +154,12 @@ namespace hitch_sampler
 	bool Running();
 	// The watched thread, once a frame: the frame under way ends here.
 	void Beat();
+	// No frame is being timed (the menu, a server loading): the watchdog only
+	// samples for a join (JoinBegin) until the next Beat.
+	void Idle();
+	void JoinBegin();
+	void JoinPhase(const std::string& label);
+	std::string JoinEnd();
 	// The frame that ended at the last Beat: empty when it wasn't sampled.
 	Report Last();
 	// How many times the watched thread was suspended since Start.

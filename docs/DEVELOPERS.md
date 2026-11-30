@@ -91,7 +91,7 @@ where it's run from or asks the player first.
 --   (after 1.10.0; src/client_db.h: cl.db in WAL mode, through the pack's own SQLite, at the menu)
 -- meowy.ShaderWarm(on) -> true | false, reason; meowy.ShaderWarmAllowed(on); meowy.ShaderWarmSave() -> true | false, reason
 --   (after 1.10.0; shader_count.h, "Warming": the shaders drawn before, compiled at the menu)
--- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchLast() -> { samples, missed,
+-- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchIdle(); meowy.HitchLast() -> { samples, missed,
 --   through, kinds = { { name, samples }, ... }, sites = { { module, rva, label, samples }, ... },
 --   running = { { name, samples }, ... }, spots = { { module, rva, label, samples }, ... } } | nil
 --   (running and spots: where the thread itself was, not what was on its stack; plus otherRounds

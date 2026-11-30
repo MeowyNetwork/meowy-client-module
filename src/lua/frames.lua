@@ -82,7 +82,6 @@ local function finish()
 	local done = rec
 	rec = nil
 	watch(false)
-	sample(false)
 	-- What the sampler saw, kept as text for reading later (hitches.txt).
 	if meowy.MenuFileWrite and meowy.MenuFileRead then
 		local before = meowy.MenuFileRead("hitches")
@@ -105,6 +104,11 @@ hook.Add("Think", "MeowyClientPack.Frames", function()
 	local playing = IsInGame() and not IsInLoading()
 	if not playing or not on() then
 		if rec then finish() end
+		-- The sampler stays on with its setting, from the menu on: a join is
+		-- profiled from its first moment (hitch_sampler.h, "Joins"). No frame is
+		-- timed here, so nothing else is sampled.
+		sample(samplerOn())
+		if sampling and meowy.HitchIdle then meowy.HitchIdle() end
 		return
 	end
 	local now = SysTime()
