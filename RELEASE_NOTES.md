@@ -19,7 +19,7 @@
 - **Faster file checks.** When the game looks for one file in many folders that don't exist, the pack now asks Windows once for the whole group instead of once per folder.
 - **The stutter switch does more.** With it on, the pack also answers for files missing from the game's `download` folder while you play, and notices at once when a download adds one. It also notices files other programs add to the game's folders while you play (a new Lua file saved from an editor, say). In our test a freeze from loading 18 new models went from about 2 seconds with the switch off to about 0.5 with it on.
 - **Hitch reports say where the time really went.** Each sampled hitch now lists where the game was actually running, not only what was on its stack. When the game was waiting on another thread, it says what that thread was busy with.
-- **For developers:** `meowy_shader_count 1` counts the shaders the game makes, and each sampled hitch says how many it made.
+- **For developers:** `meowy_shader_count 1` counts the shaders the game makes and the ones it draws with, and each sampled hitch says how many of each.
 - **Fixed:** holding Shift in another program while Garry's Mod started in the background could start the pack in safe mode.
 - **Fixed:** the frame recorder ignored freezes longer than 2 seconds, so the worst ones were never counted.
 

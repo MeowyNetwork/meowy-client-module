@@ -86,7 +86,7 @@ where it's run from or asks the player first.
 --   (after 1.10.0; src/file_probes.h: the game's file checks, counted and answered from folder listings)
 -- meowy.ShaderCount(on) -> true | false, reason; meowy.ShaderCountState() -> text
 --   (after 1.10.0; src/shader_count.h: the shaders the game makes, counted; FileProbesCount's table
---   also has shadersMade and shadersNew)
+--   also has shadersMade, shadersNew and shadersDrawn)
 -- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchLast() -> { samples, missed,
 --   through, kinds = { { name, samples }, ... }, sites = { { module, rva, label, samples }, ... },
 --   running = { { name, samples }, ... }, spots = { { module, rva, label, samples }, ... } } | nil

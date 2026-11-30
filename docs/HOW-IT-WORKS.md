@@ -298,7 +298,22 @@ game makes many more shaders than it draws with (every variant of a material's s
 only the ones drawn are compiled: at the 20 ms a pair the experiment above found, the 0.3 to 0.4
 second frame is 15 to 20 of those 85. So warming every shader the game makes would cost about as
 many seconds as there are hundreds of them, and warming only the ones drawn needs the pack to know
-which those are. That is not counted yet.
+which those are.
+
+**Which shaders are drawn with (after 1.10.0, with the count on).** The count also follows each
+shader from the object it became to the first draw with it: the calls that set the vertex and the
+pixel shader and the four that draw go through the pack as well, again changing nothing. A draw
+with a shader nothing was drawn with before is its first, and that is when the driver compiles it.
+Direct3D puts its own calls back into a device's table when the device's state changes kind; the
+pack looks once a frame and replaces any entry that is no longer its own.
+
+The same run: of the 832 different shaders made by the time the map was up, 48 had been drawn with
+(17 vertex, 31 pixel; 59 KB of code). The frame the 18 models appear in made 371 shaders and drew
+with none of them. The frame after it made none and drew with 26 for the first time, and took
+364 ms: 14 ms a shader, the driver's compiler at 92% of the other threads' time. In all 917 made,
+75 drawn with, 109 KB. The first draws themselves took no measurable time: the draw call returns
+and the driver compiles on its own thread, and the game waits at the end of the frame. So what a
+session needs warmed is a few dozen shaders and a hundred kilobytes, not the nine hundred it makes.
 
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
