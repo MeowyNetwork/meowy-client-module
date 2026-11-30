@@ -988,6 +988,12 @@ namespace
 		return 1;
 	}
 
+	int FastWorkshopLog(lua_State* L)
+	{
+		L->luabase->PushString(workshop_fast::Log().c_str());
+		return 1;
+	}
+
 	int ShaderCountState(lua_State* L)
 	{
 		const std::string text = shader_count::Describe();
@@ -5223,6 +5229,10 @@ hook.Add("Think", "MeowyClientPack.FastWorkshop", function()
 	hookResult("workshop_fast", want, ok, why)
 	if not ok then print("[Meowy Client Pack] fast Workshop items: " .. tostring(why)) end
 end)
+concommand.Add("meowy_fast_workshop_log", function()
+	if not meowy.FastWorkshopLog then return end
+	for l in string.gmatch(meowy.FastWorkshopLog(), "[^\n]+") do print("[Meowy Client Pack] workshop " .. l) end
+end)
 concommand.Add("meowy_fast_workshop_status", function()
 	if not meowy.FastWorkshopState then return end
 	print("[Meowy Client Pack] fast Workshop items: " .. (fastWorkshop:GetBool() and "set on" or "off (meowy_fast_workshop 0)")
@@ -5760,6 +5770,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "VbRecycleState", Guarded<VbRecycleState>);
 	SetFunction(LUA, "FastWorkshop", Guarded<FastWorkshop>);
 	SetFunction(LUA, "FastWorkshopState", Guarded<FastWorkshopState>);
+	SetFunction(LUA, "FastWorkshopLog", Guarded<FastWorkshopLog>);
 	SetFunction(LUA, "ShaderCountState", Guarded<ShaderCountState>);
 	SetFunction(LUA, "ShaderWarm", Guarded<ShaderWarm>);
 	SetFunction(LUA, "ShaderWarmAllowed", Guarded<ShaderWarmAllowed>);
