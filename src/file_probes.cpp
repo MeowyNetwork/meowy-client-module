@@ -1,5 +1,6 @@
 #include "file_probes.h"
 #include "fs_cache.h"
+#include "lua_profile.h"
 #include "read_ahead.h"
 
 #include <algorithm>
@@ -232,6 +233,8 @@ namespace file_probes
 		// Nothing may leave a hook: a failed allocation just isn't counted.
 		void JoinOpen(bool engine, const char* path, bool answered, bool notThere, double ms, HANDLE h)
 		{
+			// The client state's Lua profiler starts at its first file once it's set up.
+			lua_profile::Poke();
 			if (g_joinBuckets.empty())
 				return;
 			try
