@@ -168,6 +168,14 @@ int main()
 		Check(JoinPhaseOf("Loading the map...") == "Loading the map" && JoinPhaseOf("Sending client info...") == "Sending client info"
 			&& JoinPhaseOf("Lua Started!") == "Lua Started!", "join: other statuses are their own phase, without the trailing dots");
 		Check(JoinPhaseOf(std::string(200, 'x')).size() == 60 && JoinPhaseOf("") == "", "join: a long status is cut, an empty one stays empty");
+		// How a phase was paced.
+		Check(JoinPacing(0, 100, {}, {}).empty(), "pacing: nothing without frames or lines");
+		Check(JoinPacing(10, 300, {}, {}) == "           frames: 10 (one every 30 ms)\n", "pacing: frames");
+		{
+			const std::string p = JoinPacing(30, 900, { 30, 10, 50 }, { 1, 1, 2 });
+			Check(p.find("lines: 3 more, one every 30 ms (median; longest 50 ms), 1 frames each (median; most 2)") != std::string::npos, "pacing: lines, median and most");
+		}
+		Check(JoinPacing(0, 100, { 30 }, { 1 }).empty() && JoinPacing(0, 100, { 30, 40 }, { 1 }).empty(), "pacing: one line, or lines that don't match, say nothing");
 		{
 			// The other threads: by module, a Windows call by its name, a wait not at all.
 			auto named = [](const Module& m, uintptr_t rva) -> std::string {

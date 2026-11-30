@@ -145,6 +145,11 @@ namespace hitch_sampler
 	constexpr size_t kMaxJoinSamples = 20000;   // 40 s
 	// The phase a loading-screen status belongs to: Workshop item lines in one.
 	std::string JoinPhaseOf(const std::string& status);
+	// How a phase was paced, for the profile: the loading frames it took (the
+	// menu's Think runs once per loading frame) and, for a phase of many lines
+	// (the Workshop items), the time and frames between one line and the next.
+	// "" when there is nothing to say.
+	std::string JoinPacing(unsigned frames, double ms, const std::vector<float>& lineGapMs, const std::vector<unsigned>& lineFrames);
 
 	// --- The running sampler (Windows) -------------------------------------
 	// Start: from the thread to be watched (the game's main thread). False if
@@ -158,8 +163,12 @@ namespace hitch_sampler
 	// samples for a join (JoinBegin) until the next Beat.
 	void Idle();
 	void JoinBegin();
-	void JoinPhase(const std::string& label);
+	// frames: the loading frames since the last call (they belong to the phase
+	// before this status). A status in the same phase is one more line of it.
+	void JoinPhase(const std::string& label, unsigned frames = 0);
 	std::string JoinEnd();
+	// A join is being profiled (JoinBegin with the sampler running, until JoinEnd).
+	bool Joining();
 	// The frame that ended at the last Beat: empty when it wasn't sampled.
 	Report Last();
 	// How many times the watched thread was suspended since Start.

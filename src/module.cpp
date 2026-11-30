@@ -1742,9 +1742,12 @@ namespace
 		return 1;
 	}
 
+	// meowy.LoadingStatus(status [, frames]): frames are the loading frames since the last status.
 	int LoadingStatus(lua_State* L)
 	{
-		loading_screen::Status(L->luabase->CheckString(1));
+		ILuaBase* LUA = L->luabase;
+		const double frames = LUA->IsType(2, Type::Number) ? LUA->GetNumber(2) : 0;
+		loading_screen::Status(LUA->CheckString(1), frames > 0 && frames < 1e9 ? static_cast<unsigned>(frames) : 0);
 		return 0;
 	}
 
@@ -4858,6 +4861,7 @@ local everywhere = meowy.Setting("meowy_loadingscreen_everywhere", "1",
 local strip = meowy.Setting("meowy_loading_strip", "1",
 	"Meowy Client Pack: on servers with a loading page of their own, a small live status strip at the top while the join loads (0 = nothing over their page)")
 local active, sure, lastStatus, details = false, false, nil, nil
+local loadFrames = 0   -- loading frames since the last status (meowy.LoadingStatus)
 
 -- The screen's page is loaded ahead (hidden, so a join shows it at once) and
 -- unloaded while you play or the game sits in the background: home.lua.
@@ -5209,6 +5213,7 @@ hook.Add("Think", "MeowyClientPack.Loading", function()
 				local onlyStrip = not full and details[4] and strip:GetBool()
 				if full or onlyStrip then
 					active, sure, lastStatus = true, true, GetLoadStatus()
+					loadFrames = 0
 					meowy.LoadingBeginOther((SysTime() - panelSince) * 1000, details[1], details[2], onlyStrip and true or false)
 				end
 			end
@@ -5217,6 +5222,7 @@ hook.Add("Think", "MeowyClientPack.Loading", function()
 		-- Whatever status is showing now is left over from the last join (a retry
 		-- starts on "Ready to play!"), so only changes from here on count.
 		active, sure, lastStatus = true, confirmed, GetLoadStatus()
+		loadFrames = 0
 		meowy.LoadingBegin((SysTime() - panelSince) * 1000)
 		if sure and details then meowy.LoadingDetails(details[1], details[2], details[3]) end
 	end
@@ -5233,10 +5239,12 @@ hook.Add("Think", "MeowyClientPack.Loading", function()
 	end
 	if meowy.LoadingCancelRequested() then RunConsoleCommand("disconnect") end
 	if loading then
+		loadFrames = loadFrames + 1
 		local s = GetLoadStatus()
 		if isstring(s) and s ~= lastStatus then
 			lastStatus = s
-			meowy.LoadingStatus(s)
+			meowy.LoadingStatus(s, loadFrames)
+			loadFrames = 0
 		end
 	else
 		active, sure, details = false, false, nil

@@ -10,6 +10,7 @@
 #include <shobjidl.h>   // ITaskbarList3: the join's progress on the game's taskbar button
 
 #include "loading_webview.h"
+#include "file_probes.h"
 #include "hitch_sampler.h"
 #include "file_util.h"
 
@@ -1995,8 +1996,11 @@ namespace loading_screen
 			ghostingOff = true;
 		}
 
-		// With the hitch sampler on, the join is profiled (hitch_sampler.h).
+		// With the hitch sampler on, the join is profiled (hitch_sampler.h), its
+		// file work too (file_probes.h).
 		hitch_sampler::JoinBegin();
+		if (hitch_sampler::Joining())
+			file_probes::JoinBegin();
 		std::lock_guard<std::mutex> lock(g.m);
 		ULONGLONG now = GetTickCount64();
 		g.dataDir = dataDir;
@@ -2091,7 +2095,7 @@ namespace loading_screen
 		Log("details", serverName + " / " + map);
 	}
 
-	void Status(const std::string& status)
+	void Status(const std::string& status, unsigned frames)
 	{
 		std::lock_guard<std::mutex> lock(g.m);
 		if (!g.joining || status.empty())
@@ -2109,7 +2113,9 @@ namespace loading_screen
 			stage = -1;
 		Advance(stage, GetTickCount64());
 		Log("status", status);
-		hitch_sampler::JoinPhase(hitch_sampler::JoinPhaseOf(status));
+		const std::string phase = hitch_sampler::JoinPhaseOf(status);
+		hitch_sampler::JoinPhase(phase, frames);
+		file_probes::JoinPhase(phase);
 	}
 
 	void ClientLuaStarted()
@@ -2120,6 +2126,7 @@ namespace loading_screen
 		Advance(SCRIPTS, GetTickCount64());
 		Log("client lua");
 		hitch_sampler::JoinPhase("Client Lua running");
+		file_probes::JoinPhase("Client Lua running");
 	}
 
 	void InGame()
@@ -2136,7 +2143,10 @@ namespace loading_screen
 			QueueSaveTimes(now);
 		Log("in game");
 		// The join's profile, if it was profiled: kept beside the join's log.
-		const std::string profile = hitch_sampler::JoinEnd();
+		std::string profile = hitch_sampler::JoinEnd();
+		const std::string files = file_probes::JoinEnd();
+		if (!profile.empty())
+			profile += files;
 		if (!profile.empty() && !g.dataDir.empty())
 			file_util::WriteAtomic(g.dataDir + L"\\join_profile.txt", profile, file_util::Durability::Relaxed);
 		Wake();
@@ -2195,7 +2205,7 @@ namespace loading_screen
 	void Prewarm(const std::wstring&) {}
 	void Park() {}
 	void Details(const std::string&, const std::string&, const std::string&) {}
-	void Status(const std::string&) {}
+	void Status(const std::string&, unsigned) {}
 	void ClientLuaStarted() {}
 	void InGame() {}
 	void Done() {}
