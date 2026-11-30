@@ -117,7 +117,11 @@ end
 -- A server's row: what its content plan shows, and whether it's the button.
 -- plan = { state = "checking" | "ask" | "going" | "ready" | "stopped",
 --          bytes (needed), done (bytes so far), items (needing work),
---          failed (items Steam didn't download: the button stays, to try again) }.
+--          failed (items Steam didn't download: the button stays, to try again),
+--          failedRuns (how many tries in a row ended with some not downloaded:
+--          from the second, the line says to restart Steam first: a Steam that
+--          fails the same items again usually has a stale copy of the game's
+--          Workshop info, which a restart of Steam rebuilds) }.
 -- nil when there's nothing worth a line (checking, nothing needed, stopped).
 function M.label(plan)
 	if type(plan) ~= "table" then return nil end
@@ -130,7 +134,10 @@ function M.label(plan)
 		return T("Getting ready \194\183 {0} of {1}", M.size(done), M.size(bytes)), false
 	elseif plan.state == "ready" and items > 0 then
 		local failed = math.min(tonumber(plan.failed) or 0, items)
-		if failed > 0 then
+		if failed > 0 and (tonumber(plan.failedRuns) or 0) >= 2 then
+			return T("Not ready \194\183 {0} didn't download again \194\183 Restart Steam, then try again",
+				failed == 1 and T("1 item") or T("{0} items", failed)), true
+		elseif failed > 0 then
 			return T(failed == items and "Not ready \194\183 {0} didn't download \194\183 Try again" or "Partly ready \194\183 {0} didn't download \194\183 Try again",
 				failed == 1 and T("1 item") or T("{0} items", failed)), true
 		end

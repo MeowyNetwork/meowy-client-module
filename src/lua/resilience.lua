@@ -1366,6 +1366,40 @@ local episode            -- { s, address, phase = "waiting" | "probing" | "joini
 local stoppedUntil = 0   -- how long the "couldn't reconnect" note stays
 local probeId = 0
 
+-- A join turned away because the server is still starting up (gluapack, after
+-- a restart: Logic.startingUp) is tried again by itself, a few times. Not while
+-- a rejoin is running: that has its own retries (classifyRefusal says "retry").
+do
+	local seenAt, streak, retryAt, retryTo
+	hook.Add("Think", "MeowyClientPack.StartupRetry", function()
+		if not meowy.ResilienceLastDisconnect then return end
+		local now = SysTime()
+		if retryAt then
+			-- (Not IsInLoading: it stays true while the refusal's message is up.)
+			if episode or IsInGame() then retryAt = nil return end   -- something else is joining, or in
+			if now >= retryAt then
+				retryAt = nil
+				log("join: %s was still starting up: trying again (%d of %d)", retryTo, streak.count, Logic.STARTUP_RETRY_MAX)
+				join(retryTo)
+			end
+			return
+		end
+		local reason, ago, address = meowy.ResilienceLastDisconnect()
+		if not (isnumber(ago) and ago < 3 and Logic.startingUp(reason)) then return end
+		local at = now - ago
+		if seenAt and math.abs(at - seenAt) < 0.5 then return end   -- this one is handled
+		seenAt = at
+		if episode then return end
+		local go
+		streak, go = Logic.startupRetry(streak, address, now)
+		if go then
+			retryAt, retryTo = now + Logic.STARTUP_RETRY_DELAY, address
+		else
+			log("join: %s still starting up after %d tries: not trying again", show(address), streak and streak.count or 0)
+		end
+	end)
+end
+
 local function closeNote()
 	stoppedUntil = 0
 	hideOverlay()

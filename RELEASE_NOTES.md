@@ -1,5 +1,9 @@
 **Coming in the next release:**
 
+- **No more "still starting up" dead end.** A server that just restarted turns joins away for a moment while it gets ready. The pack now tries again by itself every few seconds (up to 8 times) instead of leaving you at the error.
+- **Clearing the game cache keeps your unpacked Workshop items.** They were being unpacked again on the next join, which took several seconds. The cache's other files still go.
+- **When Steam keeps failing a download.** If "Get ready" fails for the same server twice in a row, the row now says to restart Steam first. A Steam with a stale copy of the game's Workshop info fails the same items every time, and a restart fixes it.
+
 - **Workshop items checked faster when you join.** The game checks a server's installed Workshop items several per frame instead of one: about 0.7 s off the join on our server, more on servers with many items (64-bit; meowy_fast_workshop 0 turns it off).
 - **Faster rejoins.** The small graphics buffers a map makes for its props are kept when you leave and given back when you join again, instead of being made from scratch each time (meowy_vb_recycle 0 turns it off).
 - **The PC doctor knows about GModPatchTool.** Its report now says whether the game's built-in web browser is the stock one or GModPatchTool's replacement, with the Chromium version.

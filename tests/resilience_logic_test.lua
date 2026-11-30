@@ -212,6 +212,26 @@ check("refusal: bad address -> retry", M.classifyRefusal("Bad server address."),
 check("refusal: banned -> final", M.classifyRefusal("You are banned from this server"), "final")
 check("refusal: whitelist -> final", M.classifyRefusal("You are not whitelisted"), "final")
 check("refusal: unknown -> nil", M.classifyRefusal(nil), nil)
+local UP = "The server is still starting up. Please try again in a moment."
+check("refusal: still starting up -> retry", M.classifyRefusal(UP), "retry")
+check("starting up: gluapack's line", M.startingUp(UP), true)
+check("starting up: other reasons", M.startingUp("You are banned from this server"), false)
+check("starting up: nil", M.startingUp(nil), false)
+do
+	local streak, go = M.startupRetry(nil, "1.2.3.4:27015", 100)
+	check("startup retry: the first", go, true)
+	for i = 2, M.STARTUP_RETRY_MAX do streak, go = M.startupRetry(streak, "1.2.3.4:27015", 100 + i * 6) end
+	check("startup retry: up to the max", go, true)
+	streak, go = M.startupRetry(streak, "1.2.3.4:27015", 160)
+	check("startup retry: not past the max", go, false)
+	local other
+	other, go = M.startupRetry(streak, "5.6.7.8:27015", 161)
+	check("startup retry: another server starts over", go and other.count == 1, true)
+	streak, go = M.startupRetry(streak, "1.2.3.4:27015", 160 + M.STARTUP_RETRY_RESET + 1)
+	check("startup retry: an old streak starts over", go and streak.count == 1, true)
+	local _, none = M.startupRetry(nil, nil, 1)
+	check("startup retry: no address, no retry", none, false)
+end
 check("past the cap, no answer -> stops", M.onProbe(M.start("timeout", 0, 0.5), false, false, 190, 0.5), "stop")
 
 s = M.start("timeout", 0, 0.5)

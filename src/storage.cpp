@@ -25,7 +25,7 @@ namespace storage
 	namespace detail
 	{
 		bool Measure(const std::wstring& dir, unsigned long long& bytes, unsigned long long& files, bool& capped,
-			unsigned long long maxFiles)
+			unsigned long long maxFiles, const wchar_t* skip)
 		{
 			bytes = 0;
 			files = 0;
@@ -49,7 +49,8 @@ namespace storage
 					{
 						const bool dots = f.cFileName[0] == L'.' && (f.cFileName[1] == 0 || (f.cFileName[1] == L'.' && f.cFileName[2] == 0));
 						// A link or junction leads somewhere else: not this folder's bytes.
-						if (!dots && !(f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+						const bool skipped = skip && at == dir && _wcsicmp(f.cFileName, skip) == 0;
+						if (!dots && !skipped && !(f.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
 							todo.push_back(at + L"\\" + f.cFileName);
 						continue;
 					}
@@ -104,9 +105,9 @@ namespace storage
 		{
 			Result r;
 			const ULONGLONG began = GetTickCount64();
-			struct Folder { const char* id; std::vector<std::wstring> dirs; };
+			struct Folder { const char* id; std::vector<std::wstring> dirs; const wchar_t* skip = nullptr; };
 			const std::vector<Folder> folders = {
-				{ "cache", { gameDir + L"\\cache" } },
+				{ "cache", { gameDir + L"\\cache" }, kCacheKept },
 				{ "downloads", { gameDir + L"\\download", gameDir + L"\\downloads" } },
 				{ "workshop", { WorkshopDirOf(gameDir) } },
 				{ "addons", { gameDir + L"\\addons" } },
@@ -124,7 +125,7 @@ namespace storage
 						continue;
 					unsigned long long bytes = 0, files = 0;
 					bool capped = false;
-					if (!Measure(dir, bytes, files, capped))
+					if (!Measure(dir, bytes, files, capped, kMaxFiles, f.skip))
 						continue;
 					item.present = true;
 					item.bytes += bytes;
@@ -160,8 +161,9 @@ namespace storage
 		}
 
 		// Deletes the files under `dir` (not `dir` itself), emptied subfolders
-		// after them. Links and junctions are left alone, whole.
-		void ClearTree(const std::wstring& dir, storage::CleanResult& r)
+		// after them. Links and junctions are left alone, whole, and so is the
+		// subfolder of `dir` named `skip` (if any).
+		void ClearTree(const std::wstring& dir, storage::CleanResult& r, const wchar_t* skip = nullptr)
 		{
 			const DWORD attrs = GetFileAttributesW(dir.c_str());
 			if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
@@ -182,7 +184,7 @@ namespace storage
 				if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				{
 					const bool dots = f.cFileName[0] == L'.' && (f.cFileName[1] == 0 || (f.cFileName[1] == L'.' && f.cFileName[2] == 0));
-					if (!dots)
+					if (!dots && !(skip && _wcsicmp(f.cFileName, skip) == 0))
 						subdirs.push_back(path);
 					continue;
 				}
@@ -290,7 +292,7 @@ namespace storage
 			while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/'))
 				dir.pop_back();
 			if (id == "cache")
-				ClearTree(dir + L"\\cache", r);
+				ClearTree(dir + L"\\cache", r, kCacheKept);
 			else if (id == "downloads")
 			{
 				ClearTree(dir + L"\\download", r);

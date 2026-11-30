@@ -79,12 +79,13 @@ int main(int argc, char** argv)
 	const std::wstring game = root + L"\\lib\\steamapps\\common\\GarrysMod\\garrysmod";
 	const std::wstring workshop = root + L"\\lib\\steamapps\\workshop\\content\\4000";
 	const std::wstring pack = root + L"\\pack";
-	for (const std::wstring& d : { game + L"\\cache\\workshop", game + L"\\cache\\lua", game + L"\\download\\maps", game + L"\\downloads\\server",
+	for (const std::wstring& d : { game + L"\\cache\\workshop", game + L"\\cache\\lua", game + L"\\cache\\old", game + L"\\download\\maps", game + L"\\downloads\\server",
 		game + L"\\addons", game + L"\\data\\some_addon", workshop + L"\\123", workshop + L"\\456", pack })
 		MakeDirs(d);
 	WriteFileOf(game + L"\\cache\\workshop\\1.gma", 1000);
 	WriteFileOf(game + L"\\cache\\lua\\a.lua", 24);
 	WriteFileOf(game + L"\\cache\\top.bin", 1);
+	WriteFileOf(game + L"\\cache\\old\\x.bin", 4);
 	WriteFileOf(game + L"\\download\\maps\\x.bsp", 500);
 	WriteFileOf(game + L"\\downloads\\server\\y.dat", 70);
 	WriteFileOf(game + L"\\data\\some_addon\\save.txt", 9);
@@ -96,7 +97,9 @@ int main(int argc, char** argv)
 	unsigned long long bytes = 0, files = 0;
 	bool capped = false;
 	Check("measure: a folder's files, through its subfolders", detail::Measure(game + L"\\cache", bytes, files, capped)
-		&& bytes == 1025 && files == 3 && !capped);
+		&& bytes == 1029 && files == 4 && !capped);
+	Check("measure: a skipped subfolder isn't counted (any case)", detail::Measure(game + L"\\cache", bytes, files, capped, kMaxFiles, L"WorkShop")
+		&& bytes == 29 && files == 3 && !capped);
 	Check("measure: an empty folder", detail::Measure(game + L"\\addons", bytes, files, capped) && bytes == 0 && files == 0);
 	Check("measure: not a folder", !detail::Measure(game + L"\\nothing_here", bytes, files, capped) && bytes == 0 && files == 0);
 	Check("measure: a file isn't a folder", !detail::Measure(game + L"\\cache\\top.bin", bytes, files, capped));
@@ -116,7 +119,7 @@ int main(int argc, char** argv)
 	const Item* crashes = Find(r, "crashes");
 	const Item* data = Find(r, "data");
 	const Item* ours = Find(r, "pack");
-	Check("scan: the cache", cache && cache->present && cache->bytes == 1025 && cache->files == 3);
+	Check("scan: the cache, without its unpacked Workshop items", cache && cache->present && cache->bytes == 29 && cache->files == 3);
 	Check("scan: download and downloads together", downloads && downloads->bytes == 570 && downloads->files == 2);
 	Check("scan: Steam's Workshop folder", ws && ws->present && ws->bytes == 7000 && ws->files == 2);
 	Check("scan: an empty folder is there, with nothing", addons && addons->present && addons->files == 0);
@@ -172,10 +175,11 @@ int main(int argc, char** argv)
 		&& GetFileAttributesW((game + L"\\data\\some_addon\\save.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
 
 	CleanResult cleared = detail::Clean(game, "cache");
-	Check("clean: the cache's free files go, counted", cleared.done && cleared.id == "cache" && cleared.files == 2 && cleared.bytes == 1001);
+	Check("clean: the cache's free files go, counted", cleared.done && cleared.id == "cache" && cleared.files == 2 && cleared.bytes == 5);
+	Check("clean: the unpacked Workshop items stay", GetFileAttributesW((game + L"\\cache\\workshop\\1.gma").c_str()) != INVALID_FILE_ATTRIBUTES);
 	Check("clean: a file in use stays, and is counted", held != INVALID_HANDLE_VALUE && cleared.kept >= 1
 		&& GetFileAttributesW((game + L"\\cache\\lua\\a.lua").c_str()) != INVALID_FILE_ATTRIBUTES);
-	Check("clean: an emptied subfolder goes, the cache folder stays", GetFileAttributesW((game + L"\\cache\\workshop").c_str()) == INVALID_FILE_ATTRIBUTES
+	Check("clean: an emptied subfolder goes, the cache folder stays", GetFileAttributesW((game + L"\\cache\\old").c_str()) == INVALID_FILE_ATTRIBUTES
 		&& GetFileAttributesW((game + L"\\cache").c_str()) != INVALID_FILE_ATTRIBUTES);
 	if (linked)
 	{
