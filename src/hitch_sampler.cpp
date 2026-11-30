@@ -321,6 +321,21 @@ namespace hitch_sampler
 
 namespace hitch_sampler
 {
+	std::string JoinPhaseOf(const std::string& status)
+	{
+		std::string s = status;
+		for (char& c : s)
+			if (c == '\r' || c == '\n')
+				c = ' ';
+		if (s.find("Downloaded!") != std::string::npos || s.find("Checking for updates") != std::string::npos
+			|| s.find("Fetching info about workshop") != std::string::npos || s.find("Downloading") != std::string::npos
+			|| s.find("Extracting") != std::string::npos)
+			return "Workshop items";
+		while (!s.empty() && (s.back() == ' ' || s.back() == '.'))
+			s.pop_back();
+		return s.substr(0, 60);
+	}
+
 	std::vector<Kind> TallyOthers(const std::vector<uintptr_t>& ips, const std::vector<Module>& modules,
 		std::string (*label)(const Module&, uintptr_t rva))
 	{
@@ -408,6 +423,21 @@ namespace hitch_sampler
 		unsigned g_currentMissed = 0, g_lastMissed = 0;
 		std::vector<Module> g_modules;
 		// The other threads: where the ones that had been running were found, and how many looks.
+		// The join's profile (JoinBegin): every sample with its phase, and the phases.
+		struct JoinSample
+		{
+			int phase;
+			Sample s;
+		};
+		struct JoinPhaseAt
+		{
+			std::string label;
+			long long at;
+		};
+		std::atomic<bool> g_joinOn{ false };
+		std::vector<JoinSample> g_joinSamples;
+		std::vector<JoinPhaseAt> g_joinPhases;
+		long long g_joinStart = 0;
 		std::vector<uintptr_t> g_currentOthers, g_lastOthers;
 		unsigned g_currentRounds = 0, g_lastRounds = 0;
 		DWORD g_targetId = 0;
@@ -714,6 +744,31 @@ namespace hitch_sampler
 					RefreshModules(modules);
 					modulesAt = Now();
 				}
+				// A join loading: every tick, filed under the join's phase.
+				if (g_joinOn.load(std::memory_order_acquire))
+				{
+					Sample js;
+					uintptr_t jip = 0;
+					const size_t jgot = Capture(g_target, g_stackLow, g_stackHigh, words.data(), words.size(), &jip);
+					g_suspensions.fetch_add(1);
+					if (jgot > 0)
+					{
+						js.frames[0] = jip;
+						js.count = 1 + ScanGuarded(words.data(), jgot, &modules, js.frames + 1, kMaxFrames - 1);
+						std::lock_guard<std::mutex> lock(g_lock);
+						if (g_joinOn.load() && g_joinSamples.size() < kMaxJoinSamples)
+						{
+							try
+							{
+								g_joinSamples.push_back({ static_cast<int>(g_joinPhases.size()) - 1, js });
+							}
+							catch (...)
+							{
+							}
+						}
+					}
+					continue;
+				}
 				// The thread list ahead of time, between hitches: listing every thread on
 				// the PC takes tens of milliseconds, and a hitch is when samples count.
 				const long long beatNow = g_beat.load();
@@ -866,6 +921,108 @@ namespace hitch_sampler
 		g_beat = Now();
 	}
 
+	void Idle()
+	{
+		if (!g_run.load())
+			return;
+		std::lock_guard<std::mutex> lock(g_lock);
+		g_current.clear();
+		g_currentMissed = 0;
+		g_beat = 0;
+	}
+
+	void JoinBegin()
+	{
+		if (!g_run.load())
+			return;
+		std::lock_guard<std::mutex> lock(g_lock);
+		try
+		{
+			g_joinSamples.clear();
+			g_joinSamples.reserve(4096);
+			g_joinPhases.clear();
+			g_joinPhases.push_back({ "Connecting", Now() });
+		}
+		catch (...)
+		{
+			return;
+		}
+		g_joinStart = Now();
+		g_joinOn = true;
+	}
+
+	void JoinPhase(const std::string& label)
+	{
+		if (!g_joinOn.load())
+			return;
+		std::lock_guard<std::mutex> lock(g_lock);
+		if (!g_joinPhases.empty() && g_joinPhases.back().label == label)
+			return;
+		try
+		{
+			g_joinPhases.push_back({ label, Now() });
+		}
+		catch (...)
+		{
+		}
+	}
+
+	std::string JoinEnd()
+	{
+		if (!g_joinOn.exchange(false))
+			return std::string();
+		std::lock_guard<std::mutex> lock(g_lock);
+		const long long end = Now();
+		std::string out;
+		char line[512];
+		std::snprintf(line, sizeof(line), "join profile: %zu samples of the main thread over %.1f s (one every %u ms)\n", g_joinSamples.size(),
+			static_cast<double>(end - g_joinStart) / static_cast<double>(g_qpcPerMs) / 1000.0, kEveryMs);
+		out += line;
+		for (size_t p = 0; p < g_joinPhases.size(); ++p)
+		{
+			const long long from = g_joinPhases[p].at;
+			const long long to = p + 1 < g_joinPhases.size() ? g_joinPhases[p + 1].at : end;
+			std::vector<Sample> mine;
+			for (const JoinSample& js : g_joinSamples)
+				if (js.phase == static_cast<int>(p))
+					mine.push_back(js.s);
+			const double ms = static_cast<double>(to - from) / static_cast<double>(g_qpcPerMs);
+			std::snprintf(line, sizeof(line), "%7.0f ms  %s  (%zu samples)\n", ms, g_joinPhases[p].label.c_str(), mine.size());
+			out += line;
+			if (mine.size() < 5)
+				continue;
+			const Report r = Tally(mine, g_modules, LabelLocked);
+			auto list = [&](const char* head, const std::vector<Kind>& kinds, size_t most) {
+				std::string text;
+				for (size_t i = 0; i < kinds.size() && i < most; ++i)
+				{
+					std::snprintf(line, sizeof(line), "%s%s %u%%", i ? ", " : "", kinds[i].name.c_str(),
+						static_cast<unsigned>(kinds[i].samples * 100 / (r.samples ? r.samples : 1)));
+					text += line;
+				}
+				if (!text.empty())
+					out += std::string("           ") + head + text + "\n";
+			};
+			list("doing: ", r.kinds, 6);
+			list("running in: ", r.running, 6);
+			list("in Windows: ", r.leaves, 4);
+			std::string sites;
+			for (size_t i = 0; i < r.spots.size() && i < 4; ++i)
+			{
+				std::snprintf(line, sizeof(line), "%s%s+0x%llx%s%s %u%%", i ? ", " : "", r.spots[i].module.c_str(),
+					static_cast<unsigned long long>(r.spots[i].rva), r.spots[i].label.empty() ? "" : " ", r.spots[i].label.c_str(),
+					static_cast<unsigned>(r.spots[i].samples * 100 / (r.samples ? r.samples : 1)));
+				sites += line;
+			}
+			if (!sites.empty())
+				out += "           at: " + sites + "\n";
+		}
+		g_joinSamples.clear();
+		g_joinSamples.shrink_to_fit();
+		g_joinPhases.clear();
+		return out;
+	}
+
 	Report Last()
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
@@ -893,6 +1050,10 @@ namespace hitch_sampler
 	void Stop() {}
 	bool Running() { return false; }
 	void Beat() {}
+	void Idle() {}
+	void JoinBegin() {}
+	void JoinPhase(const std::string&) {}
+	std::string JoinEnd() { return std::string(); }
 	Report Last() { return Report(); }
 	unsigned long long Suspensions() { return 0; }
 }

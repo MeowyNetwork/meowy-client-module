@@ -363,6 +363,14 @@ first writes in what `cl.db-wal` still holds: the game never closes `cl.db`, so 
 left after a game. A marker file records that the pack switched it, and only then is it switched
 back. `meowy_fast_client_db_status` says what mode `cl.db` is in.
 
+**Where a join's time goes (after 1.10.0, with the hitch sampler on).** While a server loads, the
+game's main thread is in one long frame for seconds at a time, and the frame recorder only counts
+frames in game. With *Find out what each hitch was doing* on, each join is profiled: from the start
+of the join until the player is in game, the main thread is sampled every 2 ms (at most 40 s of it),
+each sample filed under the loading screen's status at the time (the Workshop item lines as one).
+`join_profile.txt` in the pack's folder then has, per phase, its time and what the main thread was
+doing, running in, and waiting in. Nothing is sampled when the sampler is off.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the

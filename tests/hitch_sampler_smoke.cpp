@@ -161,6 +161,13 @@ int main()
 		Check(noSystem && r.sites.size() <= kTopSites, "tally: Windows' own frames aren't listed");
 		Check(Tally({}, mods).samples == 0 && Tally({}, mods).kinds.empty(), "tally: nothing from nothing");
 		Check(r.throughPack == 0, "tally: nothing went through the pack");
+		// A join's phases, from the loading screen's statuses.
+		Check(JoinPhaseOf("3/31 (1.3 GB total) - Checking for updates\n'SH Safe Zones Content'") == "Workshop items"
+			&& JoinPhaseOf("1/31 (0 B total) - Fetching info about workshop addons...") == "Workshop items"
+			&& JoinPhaseOf("12/31 (1.3 GB total) - Downloaded!\n'Brick's Server Framework'") == "Workshop items", "join: Workshop item lines are one phase");
+		Check(JoinPhaseOf("Loading the map...") == "Loading the map" && JoinPhaseOf("Sending client info...") == "Sending client info"
+			&& JoinPhaseOf("Lua Started!") == "Lua Started!", "join: other statuses are their own phase, without the trailing dots");
+		Check(JoinPhaseOf(std::string(200, 'x')).size() == 60 && JoinPhaseOf("") == "", "join: a long status is cut, an empty one stays empty");
 		{
 			// The other threads: by module, a Windows call by its name, a wait not at all.
 			auto named = [](const Module& m, uintptr_t rva) -> std::string {
