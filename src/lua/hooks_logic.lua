@@ -40,6 +40,7 @@ M.HOOKS = {
 	{ id = "file_checks", setting = "meowy_fast_file_checks", name = "fast file checks" },
 	{ id = "file_probes", setting = "meowy_fast_file_probes", name = "fast file probes" },
 	{ id = "shader_count", setting = "meowy_shader_count", name = "shader count" },
+	{ id = "shader_warm", setting = "meowy_shader_warm", name = "shader warming" },
 	{ id = "lua_lookup", setting = "meowy_fast_lua_lookup", name = "fast Lua lookup" },
 	{ id = "lua_find", setting = "meowy_fast_lua_find", name = "fast file.Find" },
 	{ id = "fonts", setting = "meowy_fast_fonts", name = "fast fonts" },

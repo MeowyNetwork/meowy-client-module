@@ -172,7 +172,8 @@ function M.add(s, ms, at, files, work, probes)
 			-- And how many were drawn with for the first time: that is when the driver compiles one.
 			local drawn = math.max(0, math.floor(tonumber(probes.shadersDrawn) or 0))
 			if made > 0 or drawn > 0 then
-				h.shaders = { made = math.max(0, made), new = math.max(0, math.floor(tonumber(probes.shadersNew) or 0)), drawn = drawn }
+				h.shaders = { made = math.max(0, made), new = math.max(0, math.floor(tonumber(probes.shadersNew) or 0)), drawn = drawn,
+					warmed = math.max(0, math.floor(tonumber(probes.shadersWarmed) or 0)) }
 			end
 		end
 		if type(probes) == "table" and (tonumber(probes.calls) or 0) > 0 then
@@ -301,6 +302,7 @@ function M.hitchLine(h)
 	if h.shaders then
 		text = text .. string.format("  %d shader%s made (%d new), %d drawn with for the first time", h.shaders.made, h.shaders.made == 1 and "" or "s",
 			h.shaders.new, h.shaders.drawn or 0)
+		if (h.shaders.warmed or 0) > 0 then text = text .. string.format(" (%d warmed before)", h.shaders.warmed) end
 	end
 	if h.otherChecks then text = text .. string.format("  %d file checks on other threads", h.otherChecks) end
 	local io = h.io

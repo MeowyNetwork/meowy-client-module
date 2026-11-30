@@ -15,6 +15,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -75,6 +76,29 @@ float4 main(I i) : COLOR0
 }
 )";
 
+// The same shaders with a branch on a boolean and a loop on an integer constant
+// (registers b0, b1, i0): what mode 9 changes between warming and the real draw.
+static const char* kPsBranch = R"(
+sampler2D s0 : register(s0);
+bool useA : register(b0);
+bool useB : register(b1);
+int4 loops : register(i0);
+float4 k : register(c0);
+struct I { float2 t : TEXCOORD0; float4 c : COLOR0; float3 w : TEXCOORD1; };
+float4 main(I i) : COLOR0
+{
+	float4 base = tex2D(s0, i.t);
+	float3 acc = base.rgb;
+	if (useA)
+		acc = acc * normalize(i.w + K) + sin(i.w * K);
+	if (useB)
+		acc = pow(saturate(acc), 2.2 + K * 0.01);
+	for (int j = 0; j < loops.x; ++j)
+		acc += tex2D(s0, i.t + j * 0.01).rgb * (K * 0.001);
+	return float4(acc + i.c.rgb * 0.1, base.a);
+}
+)";
+
 struct Blob
 {
 	std::vector<DWORD> vs, ps;
@@ -111,6 +135,39 @@ static IDirect3DVertexDeclaration9* g_decl = nullptr;
 
 // Draws one triangle with the shaders and waits until the GPU has done it.
 static IDirect3DVertexDeclaration9* g_decl2 = nullptr;   // another layout: position as 4 floats, no normal
+static int g_hidden = 0;
+// The real draw's state, for mode 7 (warmed with none of it): 0 none; 1 textures
+// at s0..s3; 2 those with sRGB reads; 3 sRGB writes; 4 alpha test; 5 fog;
+// 6 DXT1 textures; 7 a depth texture at s0; 8 another sampler filter;
+// 9 textures, warmed with the same textures too.
+static int g_variant = 0;
+static IDirect3DTexture9* g_tex[4] = {};
+static IDirect3DTexture9* g_dxt[4] = {};
+static IDirect3DTexture9* g_depthTex = nullptr;
+static IDirect3DCubeTexture9* g_cube = nullptr;
+static void ApplyVariant(int v)
+{
+	for (DWORD i = 0; i < 4; ++i)
+	{
+		IDirect3DBaseTexture9* t = nullptr;
+		if (v == 1 || v == 2 || v == 8 || v == 9)
+			t = i == 3 ? static_cast<IDirect3DBaseTexture9*>(g_cube) : g_tex[i];
+		else if (v == 6)
+			t = i == 3 ? static_cast<IDirect3DBaseTexture9*>(g_cube) : g_dxt[i];
+		else if (v == 7)
+			t = i == 0 ? static_cast<IDirect3DBaseTexture9*>(g_depthTex) : (i == 3 ? static_cast<IDirect3DBaseTexture9*>(g_cube) : g_tex[i]);
+		g_dev->SetTexture(i, t);
+		g_dev->SetSamplerState(i, D3DSAMP_SRGBTEXTURE, v == 2 ? TRUE : FALSE);
+		g_dev->SetSamplerState(i, D3DSAMP_MINFILTER, v == 8 ? D3DTEXF_ANISOTROPIC : D3DTEXF_POINT);
+		g_dev->SetSamplerState(i, D3DSAMP_MAGFILTER, v == 8 ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+	}
+	g_dev->SetRenderState(D3DRS_SRGBWRITEENABLE, v == 3 ? TRUE : FALSE);
+	g_dev->SetRenderState(D3DRS_ALPHATESTENABLE, v == 4 ? TRUE : FALSE);
+	g_dev->SetRenderState(D3DRS_ALPHAREF, 128);
+	g_dev->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATER);
+	g_dev->SetRenderState(D3DRS_FOGENABLE, v == 5 ? TRUE : FALSE);
+	g_dev->SetRenderState(D3DRS_FOGCOLOR, 0xFF808080);
+}   // 1: nothing written (colour write off, depth off); 2: also an empty scissor rectangle
 static bool g_useDecl2 = false;
 static double Draw(IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps, bool blend)
 {
@@ -127,7 +184,23 @@ static double Draw(IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps, bool b
 	g_dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
 	g_dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 	g_dev->SetRenderState(D3DRS_ZENABLE, blend ? FALSE : TRUE);
+	if (g_hidden)
+	{
+		g_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+		g_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+		g_dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+		g_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+		if (g_hidden == 2)
+		{
+			const RECT none = { 0, 0, 0, 0 };
+			g_dev->SetScissorRect(&none);
+			g_dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+		}
+	}
 	g_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, tri, sizeof(Vertex));
+	g_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+	g_dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+	g_dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 	g_dev->EndScene();
 	g_query->Issue(D3DISSUE_END);
 	while (g_query->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE)
@@ -224,8 +297,346 @@ int main(int argc, char** argv)
 	};
 	g_dev->CreateVertexDeclaration(elements2, &g_decl2);
 	const int mode = argc > 3 ? std::atoi(argv[3]) : 0;
+	if (mode == 10)
+	{
+		// mode 10: warmed as in mode 1, then, before the real draw:
+		//   argv[4] = 0: the device is Reset (as a game does to change its video mode)
+		//             1: drawn into a 16-bit floating-point render target
+		//             2: drawn into a 4x multisampled render target
+		//             3: with a user clip plane on
+		//             4: nothing (the control)
+		const int what = argc > 4 ? std::atoi(argv[4]) : 0;
+		Blob common;
+		Compile(kVs, "vs_3_0", seed - 2, common.vs);
+		Compile(kPs, "ps_3_0", seed - 2, common.ps);
+		IDirect3DVertexShader9* cvs = nullptr;
+		IDirect3DPixelShader9* cps = nullptr;
+		g_dev->CreateVertexShader(common.vs.data(), &cvs);
+		g_dev->CreatePixelShader(common.ps.data(), &cps);
+		Draw(cvs, cps, false);
+		std::vector<double> warm, real, again;
+		std::vector<IDirect3DVertexShader9*> vsW(static_cast<size_t>(pairs));
+		std::vector<IDirect3DPixelShader9*> psW(static_cast<size_t>(pairs));
+		for (int i = 0; i < pairs; ++i)
+		{
+			const Blob& blob = blobs[static_cast<size_t>(i)];
+			g_dev->CreateVertexShader(blob.vs.data(), &vsW[static_cast<size_t>(i)]);
+			g_dev->CreatePixelShader(blob.ps.data(), &psW[static_cast<size_t>(i)]);
+			warm.push_back(Draw(vsW[static_cast<size_t>(i)], cps, false) + Draw(cvs, psW[static_cast<size_t>(i)], false));
+		}
+		IDirect3DSurface9* target = nullptr;
+		IDirect3DSurface9* depth = nullptr;
+		if (what == 0)
+		{
+			g_query->Release();
+			g_query = nullptr;
+			D3DPRESENT_PARAMETERS again2 = pp;
+			const HRESULT hr = g_dev->Reset(&again2);
+			g_dev->CreateQuery(D3DQUERYTYPE_EVENT, &g_query);
+			if (FAILED(hr) || !g_query)
+			{
+				std::printf("reset failed (0x%08lx)\n", hr);
+				return 1;
+			}
+		}
+		else if (what == 1 || what == 2)
+		{
+			const D3DFORMAT format = what == 1 ? D3DFMT_A16B16G16R16F : D3DFMT_A8R8G8B8;
+			const D3DMULTISAMPLE_TYPE ms = what == 2 ? D3DMULTISAMPLE_4_SAMPLES : D3DMULTISAMPLE_NONE;
+			g_dev->CreateRenderTarget(64, 64, format, ms, 0, FALSE, &target, nullptr);
+			g_dev->CreateDepthStencilSurface(64, 64, D3DFMT_D24S8, ms, 0, TRUE, &depth, nullptr);
+			if (!target || !depth)
+			{
+				std::printf("no render target of that kind here\n");
+				return 1;
+			}
+			g_dev->SetRenderTarget(0, target);
+			g_dev->SetDepthStencilSurface(depth);
+		}
+		else if (what == 3)
+		{
+			const float plane[4] = { 0, 1, 0, 0.25f };
+			g_dev->SetClipPlane(0, plane);
+			g_dev->SetRenderState(D3DRS_CLIPPLANEENABLE, D3DCLIPPLANE0);
+		}
+		for (int i = 0; i < pairs; ++i)
+		{
+			const Blob& blob = blobs[static_cast<size_t>(i)];
+			IDirect3DVertexShader9* vsR = nullptr;
+			IDirect3DPixelShader9* psR = nullptr;
+			g_dev->CreateVertexShader(blob.vs.data(), &vsR);
+			g_dev->CreatePixelShader(blob.ps.data(), &psR);
+			real.push_back(Draw(vsR, psR, false));
+			again.push_back(Draw(vsR, psR, false));
+		}
+		static const char* const kWhat[] = { "after a Reset", "into a 16-bit float target", "into a 4x multisampled target", "with a clip plane", "the control" };
+		std::printf("mode 10, the real pair %s, %d pairs, seed %d\n", kWhat[what < 0 || what > 4 ? 4 : what], pairs, seed);
+		std::printf("  warming: %8.1f (%.3f)   the real pair, new objects: %8.1f (%.3f)   again: %8.1f (%.3f)\n", Sum(warm), Median(warm), Sum(real), Median(real), Sum(again), Median(again));
+		return 0;
+	}
+	if (mode == 9)
+	{
+		// mode 9: pixel shaders that branch on b0, b1 and loop i0.x times; warmed
+		//         with b0 = b1 = false and i0 = 1 (argv[4] = 0) or with the real
+		//         draw's values (1), then drawn with b0 = b1 = true and i0 = 4.
+		const bool same = argc > 4 && std::atoi(argv[4]) == 1;
+		std::vector<std::vector<DWORD>> branching(static_cast<size_t>(pairs));
+		for (int i = 0; i < pairs; ++i)
+			if (!Compile(kPsBranch, "ps_3_0", seed + i, branching[static_cast<size_t>(i)]))
+				return 1;
+		Blob common;
+		Compile(kVs, "vs_3_0", seed - 2, common.vs);
+		IDirect3DVertexShader9* cvs = nullptr;
+		g_dev->CreateVertexShader(common.vs.data(), &cvs);
+		auto set = [&](bool on) {
+			const BOOL b[2] = { on, on };
+			const int loopCount[4] = { on ? 4 : 1, 0, 0, 0 };
+			g_dev->SetPixelShaderConstantB(0, b, 2);
+			g_dev->SetPixelShaderConstantI(0, loopCount, 1);
+		};
+		std::vector<double> warm, real, again;
+		for (int i = 0; i < pairs; ++i)
+		{
+			IDirect3DPixelShader9 *psW = nullptr, *psR = nullptr;
+			g_dev->CreatePixelShader(branching[static_cast<size_t>(i)].data(), &psW);
+			set(same);
+			warm.push_back(Draw(cvs, psW, false));
+			g_dev->CreatePixelShader(branching[static_cast<size_t>(i)].data(), &psR);
+			set(true);
+			real.push_back(Draw(cvs, psR, false));
+			again.push_back(Draw(cvs, psR, false));
+		}
+		std::printf("mode 9, pixel shaders drawn with b0 = b1 = true, i0 = 4 (warmed with %s), %d shaders, seed %d\n", same ? "the same" : "false, false, 1", pairs, seed);
+		std::printf("  warming: %8.1f (%.3f)   the real draw, new objects: %8.1f (%.3f)   again: %8.1f (%.3f)\n", Sum(warm), Median(warm), Sum(real), Median(real), Sum(again), Median(again));
+		return 0;
+	}
+	if (mode == 8)
+	{
+		// mode 8: warmed with plain float inputs in one stream (stream 0), then the
+		//         real pair under a packed layout over two streams, as models use:
+		//         short positions, packed normals, half-float texture coordinates,
+		//         and colour and weights in a second stream. argv[4] = 1: warmed
+		//         under that same layout instead.
+		const bool same = argc > 4 && std::atoi(argv[4]) == 1;
+		static const D3DVERTEXELEMENT9 packed[] = {
+			{ 0, 0, D3DDECLTYPE_SHORT4N, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+			{ 0, 8, D3DDECLTYPE_UBYTE4N, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+			{ 0, 12, D3DDECLTYPE_FLOAT16_2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+			{ 1, 0, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+			{ 1, 4, D3DDECLTYPE_UBYTE4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDINDICES, 0 },
+			D3DDECL_END()
+		};
+		IDirect3DVertexDeclaration9* packedDecl = nullptr;
+		g_dev->CreateVertexDeclaration(packed, &packedDecl);
+		IDirect3DVertexBuffer9* vb0 = nullptr;
+		IDirect3DVertexBuffer9* vb1 = nullptr;
+		g_dev->CreateVertexBuffer(256, 0, 0, D3DPOOL_MANAGED, &vb0, nullptr);
+		g_dev->CreateVertexBuffer(256, 0, 0, D3DPOOL_MANAGED, &vb1, nullptr);
+		void* into = nullptr;
+		if (vb0 && SUCCEEDED(vb0->Lock(0, 0, &into, 0)))
+		{
+			std::memset(into, 0, 256);
+			vb0->Unlock();
+		}
+		if (vb1 && SUCCEEDED(vb1->Lock(0, 0, &into, 0)))
+		{
+			std::memset(into, 0, 256);
+			vb1->Unlock();
+		}
+		auto drawPacked = [&](IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps) {
+			LARGE_INTEGER a, b;
+			QueryPerformanceCounter(&a);
+			g_dev->BeginScene();
+			g_dev->SetVertexDeclaration(packedDecl);
+			g_dev->SetStreamSource(0, vb0, 0, 16);
+			g_dev->SetStreamSource(1, vb1, 0, 8);
+			g_dev->SetVertexShader(vs);
+			g_dev->SetPixelShader(ps);
+			g_dev->DrawPrimitive(D3DPT_TRIANGLELIST, 0, 1);
+			g_dev->EndScene();
+			g_query->Issue(D3DISSUE_END);
+			while (g_query->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE)
+				SwitchToThread();
+			QueryPerformanceCounter(&b);
+			return Ms(a, b);
+		};
+		Blob common;
+		Compile(kVs, "vs_3_0", seed - 2, common.vs);
+		Compile(kPs, "ps_3_0", seed - 2, common.ps);
+		IDirect3DVertexShader9* cvs = nullptr;
+		IDirect3DPixelShader9* cps = nullptr;
+		g_dev->CreateVertexShader(common.vs.data(), &cvs);
+		g_dev->CreatePixelShader(common.ps.data(), &cps);
+		Draw(cvs, cps, false);
+		drawPacked(cvs, cps);
+		std::vector<double> warm, real, again;
+		for (int i = 0; i < pairs; ++i)
+		{
+			const Blob& blob = blobs[static_cast<size_t>(i)];
+			IDirect3DVertexShader9 *vsW = nullptr, *vsR = nullptr;
+			IDirect3DPixelShader9 *psW = nullptr, *psR = nullptr;
+			g_dev->CreateVertexShader(blob.vs.data(), &vsW);
+			g_dev->CreatePixelShader(blob.ps.data(), &psW);
+			if (same)
+				warm.push_back(drawPacked(vsW, cps) + drawPacked(cvs, psW));
+			else
+				warm.push_back(Draw(vsW, cps, false) + Draw(cvs, psW, false));
+			g_dev->CreateVertexShader(blob.vs.data(), &vsR);
+			g_dev->CreatePixelShader(blob.ps.data(), &psR);
+			real.push_back(drawPacked(vsR, psR));
+			again.push_back(drawPacked(vsR, psR));
+		}
+		std::printf("mode 8, real draw under a packed two-stream layout (warmed under %s), %d pairs, seed %d\n", same ? "the same layout" : "plain floats in one stream", pairs, seed);
+		std::printf("  warming: %8.1f (%.3f)   the real pair, new objects: %8.1f (%.3f)   again: %8.1f (%.3f)\n", Sum(warm), Median(warm), Sum(real), Median(real), Sum(again), Median(again));
+		return 0;
+	}
+	if (mode == 7)
+	{
+		const int variant = argc > 4 ? std::atoi(argv[4]) : 1;
+		for (int i = 0; i < 4; ++i)
+		{
+			g_dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &g_tex[i], nullptr);
+			g_dev->CreateTexture(4, 4, 1, 0, D3DFMT_DXT1, D3DPOOL_MANAGED, &g_dxt[i], nullptr);
+		}
+		g_dev->CreateTexture(4, 4, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_D24S8, D3DPOOL_DEFAULT, &g_depthTex, nullptr);
+		g_dev->CreateCubeTexture(4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &g_cube, nullptr);
+		Blob common;
+		Compile(kVs, "vs_3_0", seed - 2, common.vs);
+		Compile(kPs, "ps_3_0", seed - 2, common.ps);
+		IDirect3DVertexShader9* cvs = nullptr;
+		IDirect3DPixelShader9* cps = nullptr;
+		g_dev->CreateVertexShader(common.vs.data(), &cvs);
+		g_dev->CreatePixelShader(common.ps.data(), &cps);
+		ApplyVariant(0);
+		Draw(cvs, cps, false);
+		ApplyVariant(variant);
+		Draw(cvs, cps, false);
+		std::vector<double> warm, real, again;
+		for (int i = 0; i < pairs; ++i)
+		{
+			const Blob& blob = blobs[static_cast<size_t>(i)];
+			IDirect3DVertexShader9 *vsW = nullptr, *vsR = nullptr;
+			IDirect3DPixelShader9 *psW = nullptr, *psR = nullptr;
+			g_dev->CreateVertexShader(blob.vs.data(), &vsW);
+			g_dev->CreatePixelShader(blob.ps.data(), &psW);
+			ApplyVariant(variant == 9 ? 1 : 0);
+			warm.push_back(Draw(vsW, cps, false) + Draw(cvs, psW, false));
+			g_dev->CreateVertexShader(blob.vs.data(), &vsR);
+			g_dev->CreatePixelShader(blob.ps.data(), &psR);
+			ApplyVariant(variant == 9 ? 1 : variant);
+			real.push_back(Draw(vsR, psR, false));
+			again.push_back(Draw(vsR, psR, false));
+		}
+		std::printf("mode 7, real draw with variant %d (warmed with %s), %d pairs, seed %d\n", variant, variant == 9 ? "the same textures" : "none of it", pairs, seed);
+		std::printf("  warming: %8.1f (%.3f)   the real pair, new objects: %8.1f (%.3f)   again: %8.1f (%.3f)\n", Sum(warm), Median(warm), Sum(real), Median(real), Sum(again), Median(again));
+		return 0;
+	}
+	if (mode == 3 || mode == 4)
+	{
+		// mode 4: the same, on this thread, with the second device kept alive.
+		// mode 3: each shader is warmed on a second device of the program's own,
+		//         made and used on another thread (its own window, never shown),
+		//         with stand-in partners; then the real pair is drawn on the first
+		//         device. Does a compile carry from one device to another?
+		IDirect3DDevice9* const mainDev = g_dev;
+		IDirect3DQuery9* const mainQuery = g_query;
+		IDirect3DVertexDeclaration9* const mainDecl = g_decl;
+		std::vector<double> warm;
+		bool made = false;
+		auto warmOnSecond = [&] {
+			WNDCLASSA wc2 = {};
+			wc2.lpfnWndProc = DefWindowProcA;
+			wc2.hInstance = GetModuleHandleA(nullptr);
+			wc2.lpszClassName = "shaderwarm2";
+			RegisterClassA(&wc2);
+			const HWND wnd2 = CreateWindowA("shaderwarm2", "", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, wc2.hInstance, nullptr);
+			D3DPRESENT_PARAMETERS pp2 = {};
+			pp2.Windowed = TRUE;
+			pp2.SwapEffect = D3DSWAPEFFECT_DISCARD;
+			pp2.BackBufferFormat = D3DFMT_UNKNOWN;
+			pp2.BackBufferWidth = 1;
+			pp2.BackBufferHeight = 1;
+			pp2.hDeviceWindow = wnd2;
+			IDirect3DDevice9* dev2 = nullptr;
+			if (!wnd2 || FAILED(d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, wnd2,
+				D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_MULTITHREADED | D3DCREATE_FPU_PRESERVE, &pp2, &dev2)))
+				return;
+			g_dev = dev2;
+			g_query = nullptr;
+			g_decl = nullptr;
+			dev2->CreateQuery(D3DQUERYTYPE_EVENT, &g_query);
+			dev2->CreateVertexDeclaration(elements, &g_decl);
+			Blob common;
+			Compile(kVs, "vs_3_0", seed - 2, common.vs);
+			Compile(kPs, "ps_3_0", seed - 2, common.ps);
+			IDirect3DVertexShader9* cvs = nullptr;
+			IDirect3DPixelShader9* cps = nullptr;
+			dev2->CreateVertexShader(common.vs.data(), &cvs);
+			dev2->CreatePixelShader(common.ps.data(), &cps);
+			Draw(cvs, cps, false);
+			for (int i = 0; i < pairs; ++i)
+			{
+				const Blob& blob = blobs[static_cast<size_t>(i)];
+				IDirect3DVertexShader9* vsW = nullptr;
+				IDirect3DPixelShader9* psW = nullptr;
+				dev2->CreateVertexShader(blob.vs.data(), &vsW);
+				dev2->CreatePixelShader(blob.ps.data(), &psW);
+				warm.push_back(Draw(vsW, cps, false) + Draw(cvs, psW, false));
+				if (mode == 3)
+				{
+					vsW->Release();
+					psW->Release();
+				}
+			}
+			if (mode == 3)
+			{
+				cvs->Release();
+				cps->Release();
+				g_query->Release();
+				g_decl->Release();
+				dev2->Release();
+				DestroyWindow(wnd2);
+			}
+			made = true;
+		};
+		if (mode == 3)
+		{
+			std::thread worker(warmOnSecond);
+			worker.join();
+		}
+		else
+		{
+			warmOnSecond();
+		}
+		g_dev = mainDev;
+		g_query = mainQuery;
+		g_decl = mainDecl;
+		if (!made)
+		{
+			std::printf("no second device\n");
+			return 1;
+		}
+		std::vector<double> real, again;
+		for (int i = 0; i < pairs; ++i)
+		{
+			const Blob& blob = blobs[static_cast<size_t>(i)];
+			IDirect3DVertexShader9* vsR = nullptr;
+			IDirect3DPixelShader9* psR = nullptr;
+			g_dev->CreateVertexShader(blob.vs.data(), &vsR);
+			g_dev->CreatePixelShader(blob.ps.data(), &psR);
+			real.push_back(Draw(vsR, psR, false));
+			again.push_back(Draw(vsR, psR, false));
+		}
+		std::printf("mode %d (warmed on another device, %s), %d pairs, seed %d\n", mode, mode == 3 ? "on another thread, released" : "on this thread, kept", pairs, seed);
+		std::printf("  warming: %8.1f (%.3f)   the real pair on the first device: %8.1f (%.3f)   again: %8.1f (%.3f)\n", Sum(warm), Median(warm), Sum(real), Median(real), Sum(again), Median(again));
+		return 0;
+	}
+	if (mode == 5 || mode == 6)
+		g_hidden = mode == 5 ? 1 : 2;
 	if (mode != 0)
 	{
+		// modes 5 and 6: mode 1 with nothing written by the warming draws (5: colour
+		//         write and depth off; 6: also an empty scissor rectangle).
 		// mode 1: each shader is first drawn with a stand-in partner (the vertex
 		//         shader with one common pixel shader, the pixel shader with one
 		//         common vertex shader); then the real pair, as new objects.
@@ -247,9 +658,10 @@ int main(int argc, char** argv)
 			IDirect3DPixelShader9 *psW = nullptr, *psR = nullptr;
 			g_dev->CreateVertexShader(blob.vs.data(), &vsW);
 			g_dev->CreatePixelShader(blob.ps.data(), &psW);
-			if (mode == 1)
+			if (mode == 1 || mode == 5 || mode == 6)
 			{
 				warm.push_back(Draw(vsW, cps, false) + Draw(cvs, psW, false));
+				g_hidden = 0;
 			}
 			else
 			{
@@ -261,8 +673,10 @@ int main(int argc, char** argv)
 			g_dev->CreatePixelShader(blob.ps.data(), &psR);
 			real.push_back(Draw(vsR, psR, false));
 			again.push_back(Draw(vsR, psR, false));
+			if (mode == 5 || mode == 6)
+				g_hidden = mode == 5 ? 1 : 2;
 		}
-		std::printf("mode %d (%s), %d pairs, seed %d\n", mode, mode == 1 ? "each shader warmed with a stand-in partner" : "warmed under another vertex layout", pairs, seed);
+		std::printf("mode %d (%s), %d pairs, seed %d\n", mode, mode == 1 ? "each shader warmed with a stand-in partner" : mode == 5 ? "stand-in partner, nothing written" : mode == 6 ? "stand-in partner, nothing written, empty scissor" : "warmed under another vertex layout", pairs, seed);
 		std::printf("  warming: %8.1f (%.3f)   the real pair, new objects: %8.1f (%.3f)   again: %8.1f (%.3f)\n", Sum(warm), Median(warm), Sum(real), Median(real), Sum(again), Median(again));
 		return 0;
 	}

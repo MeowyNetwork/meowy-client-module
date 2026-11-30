@@ -799,6 +799,11 @@ local function openSettings(startTab)
 			.. "of the stutter when new things appear. With this on, the pack answers from each folder's list of files, "
 			.. "read once, while a server loads and while you play. New and off by default. While you play it has Windows "
 			.. "watch the game's folders, so a file another program adds (a download, a file you save) is still found.", S(10))
+		settingToggle(blocks, "meowy_shader_warm", "Prepare shaders before you join (experimental)",
+			"When something new first appears, the game waits while the graphics driver compiles its shaders, and the driver "
+			.. "forgets them when the game closes. With this on, the pack keeps the shaders this PC drew with and, the next time "
+			.. "the game starts, has the driver compile them at the main menu and while a server loads, drawing nothing on screen. "
+			.. "The menu may run slower for a few seconds after the game starts. Off by default; takes effect at the main menu.", S(10))
 		settingToggle(blocks, "meowy_frame_recorder", "Measure how smoothly the game runs",
 			"Counts frame times while you play: the average, the 1% low, and each hitch with the files the game opened "
 			.. "during it. Kept on this PC only; meowy_frames_status in the console shows it.", S(10))
