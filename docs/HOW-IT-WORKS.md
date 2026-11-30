@@ -728,6 +728,12 @@ on Meowy Network's servers.
     and the processor only, so it isn't the first data Windows throws out when the join needs memory.
   - Measured on our dev server, from a fresh start of the game with Windows' memory cleared: in game after
     46.2 s without it and 30.0 s with it. It had read 1,516 MB in 42 files, in 2.7 s, before the join.
+  - **It opens every file first** (after 1.10.0), several at a time, before reading any. The first open of
+    a file in a while is slow when an antivirus checks it (Windows Defender here: 6.6 ms a file, 18 s for
+    one addon's 2,642 small files), and the antivirus then remembers it for a while, for every program. A
+    join that came before the warming got that far spent about 3.4 s of its map and cache steps opening
+    files; with them opened at the menu first, 0.26 s. Opening them 8 at a time is about six times faster
+    than one by one. Nothing is read in this pass, and it stops the moment a join starts, like the rest.
   - The warming only reads files, and the game opens the same files as before. To see what a join reads,
     the pack changes two entries in `filesystem_stdio.dll`'s import table in memory (`ReadFile`, and
     `CloseHandle` to drop a closed file), no code. They go in at the first join with pre-warm on and
