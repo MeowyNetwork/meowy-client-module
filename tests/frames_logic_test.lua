@@ -376,6 +376,8 @@ do
 	M.add(s, 300, 79.5, nil, nil, { calls = 0, openAnswered = 22508 })
 	check("hitch: opens answered before they were tried", M.hitchLine(s.hitches[#s.hitches]),
 		"1:19  300 ms  22508 opens answered \"not there\" before they were tried")
+	M.add(s, 300, 79.7, nil, nil, { calls = 0, shadersMade = 31, shadersNew = 14 })
+	check("hitch: the shaders made in it", M.hitchLine(s.hitches[#s.hitches]), "1:19  300 ms  31 shaders made (14 new)")
 	M.add(s, 300, 78, nil, nil, "junk")
 	check("hitch: junk for the checks says nothing", M.hitchLine(s.hitches[#s.hitches]), "1:18  300 ms")
 	M.add(s, 300, 80, nil, function() return nil end)
@@ -383,7 +385,7 @@ do
 
 	-- hitches.txt: the newest session first, whole sessions only.
 	local text = M.dump(s, 1800000000, "5.6.7.8:27015", "1.10.0", "")
-	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=8")
+	check("dump: a head line", text:match("^([^\n]*)"), "session at=1800000000 server=5.6.7.8:27015 pack=1.10.0 hitches=9")
 	check("dump: the hitch and what it was doing", text:find("  1:11  300 ms  [lua 62%, materials 30%, windows 8%]  (50 samples)\n", 1, true) ~= nil, true)
 	check("dump: its code sites", text:find("\n       60%  lua_shared.dll+0x1c2a4 lua_pcall+0x1c\n", 1, true) ~= nil, true)
 	check("dump: a hitch the sampler didn't see isn't listed", text:find("1:20", 1, true), nil)

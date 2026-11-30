@@ -277,6 +277,29 @@ driver 32.0.16.2140, 64 and 32 bit):
 So a shader drawn once, with anything, is paid for until the game closes. Nothing in the pack uses
 this yet.
 
+**How many shaders the game makes (after 1.10.0, off by default).** `meowy_shader_count 1` (it takes
+effect at the main menu) puts two hooks on the game's Direct3D device, on the calls that make a
+vertex shader and a pixel shader. They change nothing: the call goes to Direct3D as the game made
+it, and the pack hashes the shader's code on the way back, so it knows how many were made and how
+many were different. To find the device, the pack makes a throwaway device of its own on a window
+that is never shown, learns from it what a device's first three calls are, and looks in
+`shaderapidx9.dll`'s data for a pointer to an object that starts with those; nothing is called on an
+object before it is known to be a device. On current Windows each device has its own table of calls
+in its own memory, which Direct3D itself rewrites, so the two entries are replaced there; on older
+Windows, where devices share `d3d9.dll`'s table, the device is pointed at a copy and the shared one
+is left alone. No code bytes and no DLL data change. `meowy_shader_count_status` prints the totals,
+and each hitch says how many shaders were made in it and how many of those were new.
+
+One PC, singleplayer, gm_construct: by the time the map had been up for twenty seconds the game had
+made 1,927 shaders, 832 of them different (233 vertex, 599 pixel; 1.5 MB of code), in 202 ms of its
+own calls. The frame in which 18 new models first appear made 371 more, 85 of them new, and the
+frame after it is the driver compiling (above). In all: 2,298 made, 917 different, 1.76 MB. The
+game makes many more shaders than it draws with (every variant of a material's shader at once), and
+only the ones drawn are compiled: at the 20 ms a pair the experiment above found, the 0.3 to 0.4
+second frame is 15 to 20 of those 85. So warming every shader the game makes would cost about as
+many seconds as there are hundreds of them, and warming only the ones drawn needs the pack to know
+which those are. That is not counted yet.
+
 **What a hitch was doing (after 1.10.0, off by default).** The frame recorder knows a frame took
 300 ms and which files were opened in it, not what the rest of the time went on. With *Find out what
 each hitch was doing* on (`meowy_hitch_sampler`, Meowy settings, Performance), a watchdog thread of the

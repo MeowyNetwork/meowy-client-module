@@ -167,6 +167,9 @@ function M.add(s, ms, at, files, work, probes)
 			-- Opens the pack answered "not there" before the game tried them (fs_cache.h).
 			local answered = math.floor(tonumber(probes.openAnswered) or 0)
 			if answered > 0 then h.openAnswered = answered end
+			-- Shaders the game made in this frame, and how many of them it had not made before (shader_count.h).
+			local made = math.floor(tonumber(probes.shadersMade) or 0)
+			if made > 0 then h.shaders = { made = made, new = math.max(0, math.floor(tonumber(probes.shadersNew) or 0)) } end
 		end
 		if type(probes) == "table" and (tonumber(probes.calls) or 0) > 0 then
 			h.probes = { calls = math.floor(tonumber(probes.calls) or 0), missed = math.floor(tonumber(probes.missed) or 0),
@@ -291,6 +294,7 @@ function M.hitchLine(h)
 			p.calls, p.calls == 1 and "" or "s", p.missed, p.answered, p.ms)
 	end
 	if h.openAnswered then text = text .. string.format("  %d opens answered \"not there\" before they were tried", h.openAnswered) end
+	if h.shaders then text = text .. string.format("  %d shader%s made (%d new)", h.shaders.made, h.shaders.made == 1 and "" or "s", h.shaders.new) end
 	if h.otherChecks then text = text .. string.format("  %d file checks on other threads", h.otherChecks) end
 	local io = h.io
 	if io then
