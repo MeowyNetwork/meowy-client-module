@@ -891,6 +891,8 @@ namespace
 			LUA->SetField(-2, "shadersMade");
 			LUA->PushNumber(static_cast<double>(shaders.distinct));
 			LUA->SetField(-2, "shadersNew");
+			LUA->PushNumber(static_cast<double>(shaders.drawn));
+			LUA->SetField(-2, "shadersDrawn");
 		}
 		return 5;
 	}

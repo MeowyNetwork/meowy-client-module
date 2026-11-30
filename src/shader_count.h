@@ -16,7 +16,9 @@
 // three calls are the device class's own. Which those are is learned from a
 // throwaway device of the pack's own on a window that is never shown, and
 // nothing is called on an object before it is known to be a device. Then
-// CreateVertexShader and CreatePixelShader are made to go through here first.
+// CreateVertexShader and CreatePixelShader are made to go through here first,
+// and so are SetVertexShader, SetPixelShader and the four draw calls: a
+// shader is followed from the object it became to the first draw with it.
 // On current Windows each device has its own table of calls in its own
 // memory (Direct3D rewrites it as the device's state changes), and the two
 // entries are replaced there. On older Windows, where all devices share
@@ -45,6 +47,13 @@ namespace shader_count
 		uint64_t pixel = 0;
 		uint64_t bytes = 0;       // the distinct ones' code, in all
 		double makeMs = 0;        // inside the game's own calls
+		// Of the distinct ones: those something was drawn with (the driver
+		// compiles a shader at its first draw, not when it is made).
+		uint64_t drawn = 0;
+		uint64_t drawnVertex = 0;
+		uint64_t drawnPixel = 0;
+		uint64_t drawnBytes = 0;
+		double firstDrawMs = 0;   // inside the draw calls that were a shader's first
 	};
 	Totals Read();
 	std::string Describe();
@@ -55,8 +64,17 @@ namespace shader_count
 		// included, or 0 if no end is found within `max` words. Comments are
 		// skipped by their own length, so an end token inside one isn't the end.
 		size_t ShaderWords(const uint32_t* code, size_t max);
-		// One made shader. True if its code was not seen before.
-		bool Note(const uint32_t* code, size_t words, bool pixel);
+		// One made shader. True if its code was not seen before. `object`: the
+		// shader object it became (null: not followed to its draws).
+		bool Note(const uint32_t* code, size_t words, bool pixel, const void* object = nullptr);
+		// The device was told to draw with this object (null, or one not seen
+		// being made: nothing to follow).
+		void Bind(const void* object, bool pixel);
+		// Whether a draw now would be the first with either bound shader.
+		bool DrawIsFirst();
+		// A draw happened: the bound shaders are drawn with. `ticks`: how long
+		// the draw call took, in performance-counter ticks.
+		void MarkDrawn(long long ticks);
 		void Reset();
 		// The Direct3D 9 device a loaded module keeps a pointer to, in its
 		// own data or one step from it: null if none is found.

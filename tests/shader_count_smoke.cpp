@@ -86,6 +86,41 @@ int main()
 		Check(Read().made == 0 && Read().distinct == 0, "count: reset");
 	}
 
+	// Which shaders are drawn with.
+	{
+		detail::Reset();
+		const uint32_t a[] = { 0xFFFF0200, 0x02000001, 0x800F0800, 0xA0E40000, 0x0000FFFF };
+		const uint32_t b[] = { 0xFFFF0200, 0x02000001, 0x800F0800, 0xA0E40001, 0x0000FFFF };
+		int objA = 0, objA2 = 0, objB = 0, objV = 0, unknown = 0;   // stand-ins for shader objects: only their addresses matter
+		detail::Note(a, 5, true, &objA);
+		detail::Note(a, 5, true, &objA2);   // the same code, another object
+		detail::Note(b, 5, true, &objB);
+		detail::Note(a, 5, false, &objV);
+		Check(!detail::DrawIsFirst(), "drawn: nothing bound, nothing to mark");
+		detail::Bind(&objA, true);
+		Check(detail::DrawIsFirst(), "drawn: a bound shader not drawn with yet makes the next draw a first");
+		detail::MarkDrawn(0);
+		Check(!detail::DrawIsFirst() && Read().drawn == 1 && Read().drawnPixel == 1 && Read().drawnBytes == 20, "drawn: one draw, one shader drawn with");
+		detail::MarkDrawn(0);
+		Check(Read().drawn == 1, "drawn: drawing again counts nothing more");
+		detail::Bind(&objA2, true);
+		Check(detail::DrawIsFirst(), "drawn: another object is a first draw for that object");
+		detail::MarkDrawn(0);
+		Check(Read().drawn == 1, "drawn: but the same code is still one shader");
+		detail::Bind(&objV, false);
+		detail::Bind(&objB, true);
+		detail::MarkDrawn(0);
+		Check(Read().drawn == 3 && Read().drawnVertex == 1 && Read().drawnPixel == 2, "drawn: a vertex and a pixel shader in one draw");
+		detail::Bind(&unknown, true);
+		detail::Bind(nullptr, false);
+		Check(!detail::DrawIsFirst(), "drawn: an object not seen being made, and no shader, are not followed");
+		detail::Bind(&objV, true);
+		Check(!detail::DrawIsFirst(), "drawn: a vertex shader's object bound as a pixel shader is not followed");
+		Check(Read().distinct == 3 && Read().drawn == 3, "drawn: of three made, three drawn with");
+		detail::Reset();
+		Check(Read().drawn == 0 && !detail::DrawIsFirst(), "drawn: reset");
+	}
+
 	// Without the game.
 	{
 		std::string why;
@@ -157,7 +192,7 @@ int main()
 		// Either the device's own table has two new entries, or the device points at a copy that has.
 		void** now = *reinterpret_cast<void***>(device);
 		Check(now[91] != vsBefore && now[106] != psBefore && now[0] == vtableBefore[0] && now[17] == vtableBefore[17],
-			"hook: the two shader calls are replaced, and no other");
+			"hook: the shader calls are replaced, and not the rest");
 	}
 	IDirect3DVertexShader9 *vs = nullptr, *vsAgain = nullptr;
 	IDirect3DPixelShader9 *ps = nullptr, *ps2 = nullptr;
@@ -185,6 +220,83 @@ int main()
 		Check(t.bytes == sizeof(kVs) + sizeof(kPs) + sizeof(kPs2), "hook: the distinct ones' code, in bytes");
 		Check(Describe().find("4 shaders made, 3 distinct") != std::string::npos, "describe: says what it counted");
 	}
+	// Drawing: a shader is drawn with at the first draw while it is set.
+	{
+		struct V { float x, y, z, w; };
+		const V tri[3] = { { 1, 1, 0.5f, 1 }, { 9, 1, 0.5f, 1 }, { 1, 9, 0.5f, 1 } };
+		const WORD idx[3] = { 0, 1, 2 };
+		device->BeginScene();
+		device->SetFVF(D3DFVF_XYZRHW);
+		Check(Read().drawn == 0, "draw: nothing drawn with yet");
+		device->SetVertexShader(nullptr);
+		device->SetPixelShader(ps);
+		device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, tri, sizeof(V));
+		Check(Read().drawn == 1 && Read().drawnPixel == 1, "draw: DrawPrimitiveUP with a pixel shader set");
+		device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, tri, sizeof(V));
+		Check(Read().drawn == 1, "draw: again, nothing more");
+		device->SetPixelShader(ps2);
+		device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, 3, 1, idx, D3DFMT_INDEX16, tri, sizeof(V));
+		Check(Read().drawn == 2, "draw: DrawIndexedPrimitiveUP with another");
+		// A vertex buffer, for the two calls that draw from one.
+		IDirect3DVertexBuffer9* vb = nullptr;
+		IDirect3DIndexBuffer9* ib = nullptr;
+		device->CreateVertexBuffer(sizeof(tri), 0, D3DFVF_XYZRHW, D3DPOOL_MANAGED, &vb, nullptr);
+		device->CreateIndexBuffer(sizeof(idx), 0, D3DFMT_INDEX16, D3DPOOL_MANAGED, &ib, nullptr);
+		void* into = nullptr;
+		if (vb && SUCCEEDED(vb->Lock(0, 0, &into, 0)))
+		{
+			std::memcpy(into, tri, sizeof(tri));
+			vb->Unlock();
+		}
+		if (ib && SUCCEEDED(ib->Lock(0, 0, &into, 0)))
+		{
+			std::memcpy(into, idx, sizeof(idx));
+			ib->Unlock();
+		}
+		detail::Reset();
+		IDirect3DPixelShader9 *p3 = nullptr, *p4 = nullptr;
+		device->CreatePixelShader(kPs, &p3);
+		device->CreatePixelShader(kPs2, &p4);
+		device->SetStreamSource(0, vb, 0, sizeof(V));
+		device->SetIndices(ib);
+		device->SetPixelShader(p3);
+		device->DrawPrimitive(D3DPT_TRIANGLELIST, 0, 1);
+		Check(Read().drawn == 1, "draw: DrawPrimitive");
+		device->SetPixelShader(p4);
+		device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, 3, 0, 1);
+		Check(Read().drawn == 2 && Read().made == 2 && Read().distinct == 2, "draw: DrawIndexedPrimitive");
+		device->SetPixelShader(nullptr);
+		device->DrawPrimitive(D3DPT_TRIANGLELIST, 0, 1);
+		Check(Read().drawn == 2, "draw: with no shader set, nothing is counted");
+		// Direct3D may put its own calls back into the table when the device's
+		// state changes kind (recording a state block is one such change). Whether
+		// or not it did here, a shader set afterwards is still followed.
+		{
+			IDirect3DPixelShader9* p5 = nullptr;
+			const DWORD third[] = { 0xFFFF0200, 0x05000051, 0xA00F0000, 0x3F000000, 0x3F000000, 0x3F000000, 0x3F800000,
+				0x02000001, 0x800F0000, 0xA0E40000, 0x02000001, 0x800F0800, 0x80E40000, 0x0000FFFF };
+			device->CreatePixelShader(third, &p5);
+			IDirect3DStateBlock9* block = nullptr;
+			device->BeginStateBlock();
+			device->SetPixelShader(p5);
+			device->EndStateBlock(&block);
+			Read();   // reading puts back any hook Direct3D took out
+			device->SetPixelShader(p5);
+			device->DrawPrimitive(D3DPT_TRIANGLELIST, 0, 1);
+			Check(Read().drawn == 3, "draw: still followed after Direct3D recorded a state block");
+			if (block)
+				block->Release();
+			if (p5)
+				p5->Release();
+		}
+		device->SetPixelShader(nullptr);
+		device->EndScene();
+		for (IUnknown* u : { static_cast<IUnknown*>(vb), static_cast<IUnknown*>(ib), static_cast<IUnknown*>(p3), static_cast<IUnknown*>(p4) })
+			if (u)
+				u->Release();
+		Check(Describe().find("drawn with") != std::string::npos, "describe: says how many were drawn with");
+	}
+	const uint64_t madeSoFar = Read().made;
 	// The rest of the device works through the copied vtable.
 	Check(SUCCEEDED(device->BeginScene()) && SUCCEEDED(device->SetVertexShader(vs)) && SUCCEEDED(device->SetPixelShader(ps)) && SUCCEEDED(device->EndScene()),
 		"hook: the device's other calls work as before");
@@ -193,7 +305,7 @@ int main()
 	{
 		IDirect3DPixelShader9* after = nullptr;
 		device->CreatePixelShader(kPs, &after);
-		Check(after && Read().made == 4, "uninstall: shaders made afterwards aren't counted");
+		Check(after && Read().made == madeSoFar, "uninstall: shaders made afterwards aren't counted");
 		if (after)
 			after->Release();
 	}
