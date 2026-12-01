@@ -107,6 +107,8 @@
 #include "shader_count.h"
 #include "workshop_fast.h"
 #include "client_db.h"
+#include "dxvk.h"
+#include "dxvk_boot.h"
 #include "file_util.h"
 #include "hardware.h"
 #include "hitch_sampler.h"
@@ -2918,6 +2920,203 @@ namespace
 		return 1;
 	}
 
+	// --- The Vulkan renderer (dxvk.h), menu only, 64-bit gmod.exe only --------
+	// Its files (beside the running gmod.exe), its crash guard's state
+	// (dxvk_guard.txt), and what the last change said (for the settings page).
+	struct DxvkRun
+	{
+		bool started = false;
+		bool tripped = false;          // this start's guard turned it off
+		dxvk::Guard guard;
+		std::string problem;           // why the last turn-on didn't put it in ("" if it did)
+		int vulkan = -1;               // the Vulkan 1.3 check this start: -1 not asked, 0 no, 1 yes
+		std::string vulkanWhat;
+	};
+	DxvkRun g_dxvk;
+
+	const dxvk::Paths& DxvkPaths()
+	{
+		static const dxvk::Paths p = dxvk::PathsFor(ModulePath(GetModuleHandleW(nullptr)));
+		return p;
+	}
+
+	void DxvkSaveGuard()
+	{
+		file_util::WriteAtomic(DataDir() + L"\\dxvk_guard.txt", dxvk::EncodeGuard(g_dxvk.guard), file_util::Durability::Relaxed);
+	}
+
+	// Once, at the first call this start (the main menu): a copy set aside last
+	// time goes; the shim's count of starts that never reached the menu goes
+	// back to zero, and if it ran this start on Windows' d3d9.dll because of
+	// them (dxvk_boot.h), that turns it off; and the guard learns how the last
+	// start ended (a crash report written during it, multicore.h's CrashSince)
+	// and whether this one runs on the pack's DXVK. Two crashed starts in a row
+	// on it also turn it off. Off: its files are taken out.
+	void DxvkStart()
+	{
+		if (g_dxvk.started || DxvkPaths().dll.empty())
+			return;
+		g_dxvk.started = true;
+		dxvk::Sweep(DxvkPaths());
+		const std::wstring bootPath = DataDir() + L"\\dxvk_boot.txt";
+		const std::string bootText = file_util::ReadSmall(bootPath, 4096);
+		dxvk_boot::State boot = dxvk_boot::Decode(bootText);
+		const bool fellBack = dxvk_boot::ReachedMenu(boot);
+		if (!bootText.empty() || dxvk::ShimLoaded())
+			file_util::WriteAtomic(bootPath, dxvk_boot::Encode(boot), file_util::Durability::Durable);
+		const dxvk::Guard last = dxvk::DecodeGuard(file_util::ReadSmall(DataDir() + L"\\dxvk_guard.txt", 4096));
+		const bool crashed = last.active && last.started > 0 && multicore::CrashSince(crashes::Root(), last.started, ProcessStartedUnix());
+		const bool active = dxvk::LoadedD3d9() == dxvk::Loaded::Ours;
+		g_dxvk.guard = dxvk::GuardStart(last, crashed, active, ProcessStartedUnix(), &g_dxvk.tripped);
+		if (fellBack)
+		{
+			g_dxvk.guard.off = true;
+			g_dxvk.guard.crashes = 0;
+			g_dxvk.tripped = true;
+		}
+		DxvkSaveGuard();
+		if (g_dxvk.tripped)
+			dxvk::Remove(DxvkPaths());
+	}
+
+	// A resource of this DLL's, as bytes ("" if it isn't there).
+	std::string DxvkResource(int id)
+	{
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCWSTR>(&DxvkResource), &self);
+		HRSRC res = FindResourceW(self, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10) /* RT_RCDATA */);
+		HGLOBAL data = res ? LoadResource(self, res) : nullptr;
+		const char* p = data ? static_cast<const char*>(LockResource(data)) : nullptr;
+		const DWORD size = res ? SizeofResource(self, res) : 0;
+		return p && size ? std::string(p, size) : std::string();
+	}
+
+	// DXVK's d3d9.dll, unpacked ("" in a build without it).
+	std::string DxvkDll()
+	{
+		const std::string packed = DxvkResource(IDR_DXVK_D3D9);
+		return packed.empty() ? packed : dxvk::Unpack(packed.data(), packed.size());
+	}
+
+	// The switch, applied to the files: what it did, for the console.
+	std::string DxvkApply(bool want)
+	{
+		DxvkStart();
+		const dxvk::Paths& p = DxvkPaths();
+		const bool running = dxvk::LoadedD3d9() == dxvk::Loaded::Ours;
+		if (!want || g_dxvk.guard.off)
+		{
+			g_dxvk.problem.clear();
+			const std::string r = dxvk::Remove(p);
+			const std::string why = want ? " (the crash guard turned it off; turn it on in Meowy settings to try again)" : "";
+			if (r == "nothing" || r == "removed" || r == "set aside")
+				return std::string(running ? "off from the next start" : "off") + why;
+			return r + why;
+		}
+		std::string dll;
+		if (dxvk::DxvkOwner(p.dxvk) == dxvk::Owner::None)
+		{
+			// Without Vulkan 1.3 the game wouldn't reach the menu, where the pack
+			// could take it out again: asked once a start (it makes a Vulkan instance).
+			if (g_dxvk.vulkan < 0 && !running)
+				g_dxvk.vulkan = dxvk::VulkanReady(g_dxvk.vulkanWhat) ? 1 : 0;
+			if (g_dxvk.vulkan == 0)
+			{
+				g_dxvk.problem = g_dxvk.vulkanWhat + " (DXVK needs Vulkan 1.3)";
+				return "not turned on: " + g_dxvk.problem;
+			}
+			dll = DxvkDll();
+		}
+		const std::string r = dxvk::Install(p, DxvkResource(IDR_DXVK_SHIM), dll);
+		if (r != "installed" && r != "already")
+		{
+			g_dxvk.problem = r;
+			return "not turned on: " + r;
+		}
+		g_dxvk.problem.clear();
+		return running ? "on" : "on from the next start";
+	}
+
+	// Menu only: meowy.Dxvk(on) -> what the Vulkan renderer switch did ("on",
+	// "on from the next start", "off", "off from the next start", or why not).
+	int Dxvk(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const std::string said = DxvkApply(LUA->IsType(1, Type::Bool) && LUA->GetBool(1));
+		LUA->PushString(said.c_str());
+		return 1;
+	}
+
+	// Menu only: meowy.DxvkPlayerChose(on) -> what it did, or nil: the player's
+	// own click on its switch. The crash guard starts over, and on is applied
+	// now (the setting may already be 1 when the guard had it off).
+	int DxvkPlayerChose(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		DxvkStart();
+		g_dxvk.guard = dxvk::PlayerChose(g_dxvk.guard);
+		DxvkSaveGuard();
+		if (!(LUA->IsType(1, Type::Bool) && LUA->GetBool(1)))
+			return 0;
+		const std::string said = DxvkApply(true);
+		LUA->PushString(said.c_str());
+		return 1;
+	}
+
+	// Menu only: meowy.DxvkTripped() -> whether this start's crash guard turned it off.
+	int DxvkTripped(lua_State* L)
+	{
+		DxvkStart();
+		L->luabase->PushBool(g_dxvk.tripped);
+		return 1;
+	}
+
+	// Menu only: meowy.DxvkNote() -> a sentence for its switch on the settings
+	// page ("" for none), whether the crash guard has it off.
+	int DxvkNote(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		DxvkStart();
+		const dxvk::Loaded loaded = dxvk::LoadedD3d9();
+		const bool file = dxvk::Installed(DxvkPaths());
+		std::string note;
+		if (g_dxvk.guard.off)
+			note = "It's off now: the game closed unexpectedly twice in a row with it. Turn it on to try again.";
+		else if (!g_dxvk.problem.empty())
+			note = "Not turned on: " + g_dxvk.problem + ".";
+		else if (loaded == dxvk::Loaded::OtherDxvk)
+			note = "The game already runs on a DXVK of your own; the pack leaves it alone.";
+		else if (loaded == dxvk::Loaded::Ours)
+			note = file ? "Running now." : "Running until you close the game.";
+		else if (file)
+			note = "It starts the next time the game starts.";
+		LUA->PushString(note.c_str());
+		LUA->PushBool(g_dxvk.guard.off);
+		return 2;
+	}
+
+	// Menu only: meowy.DxvkState() -> one line for meowy_dxvk_status.
+	int DxvkState(lua_State* L)
+	{
+		DxvkStart();
+		const dxvk::Paths& p = DxvkPaths();
+		const char* owners[] = { "none", "the pack's", "someone else's" };
+		std::string s = std::string("this start runs on ") + dxvk::Describe(dxvk::LoadedD3d9())
+			+ (dxvk::ShimLoaded() ? " (through the pack's d3d9.dll)" : "")
+			+ "; d3d9.dll beside gmod.exe: " + owners[static_cast<int>(dxvk::DllOwner(p.dll))]
+			+ ", dxvk_d3d9.dll: " + owners[static_cast<int>(dxvk::DxvkOwner(p.dxvk))]
+			+ ", dxvk.conf: " + owners[static_cast<int>(dxvk::ConfOwner(p.conf))]
+			+ "; crash guard: " + (g_dxvk.guard.off ? "turned it off" : std::to_string(g_dxvk.guard.crashes) + " crashed start(s) in a row")
+			+ (g_dxvk.tripped ? " (turned off at this start)" : "");
+		if (g_dxvk.vulkan >= 0)
+			s += std::string("; Vulkan 1.3: ") + (g_dxvk.vulkan ? "yes, " : "no, ") + g_dxvk.vulkanWhat;
+		if (!g_dxvk.problem.empty())
+			s += "; last turn-on: " + g_dxvk.problem;
+		L->luabase->PushString(s.c_str());
+		return 1;
+	}
+
 	// A server a crash card may offer: ours, or any public a.b.c.d:port (never a
 	// LAN, loopback or P2P address).
 	bool RejoinableAddress(const std::string& address)
@@ -5248,6 +5447,33 @@ concommand.Add("meowy_fast_client_db_status", function()
 		.. (fastClientDbState and (", this start: " .. tostring(fastClientDbState)) or ""))
 end)
 
+-- The Vulkan renderer (dxvk.h): DXVK 3.1.1's d3d9.dll next to gmod.exe and the
+-- pack's dxvk.conf, taking effect when the game next starts; off takes them out
+-- again. 64-bit Garry's Mod only (meowy.Dxvk is there only then). Applied at
+-- the menu when the setting changes (the kill switch included); its crash guard
+-- lives in native (meowy.DxvkTripped: resilience.lua tells the player).
+if meowy.Dxvk then
+	local dxvkSetting = meowy.Setting("meowy_dxvk", "0",
+		"Meowy Client Pack: draw the game through Vulkan (DXVK 3.1.1) instead of Direct3D 9; takes effect when the game next starts (1 = on)")
+	local dxvkWanted
+	local function applyDxvk()
+		local want = dxvkSetting:GetBool()
+		if want == dxvkWanted then return end
+		local first = dxvkWanted == nil
+		dxvkWanted = want
+		local said = meowy.Dxvk(want)
+		-- At start, only what isn't the plain state (it's off and was off).
+		if not (first and (said == "off" or said == "on")) then print("[Meowy Client Pack] Vulkan renderer: " .. tostring(said)) end
+	end
+	if startsAtMenu then applyDxvk() end
+	hook.Add("Think", "MeowyClientPack.Dxvk", function()
+		if not (IsInLoading() or IsInGame()) then applyDxvk() end
+	end)
+	concommand.Add("meowy_dxvk_status", function()
+		print("[Meowy Client Pack] Vulkan renderer: " .. (dxvkSetting:GetBool() and "set on" or "off (meowy_dxvk 0)") .. "; " .. meowy.DxvkState())
+	end)
+end
+
 -- Warming (shader_count.h, "Warming"): the shaders this PC's game drew with are
 -- kept in shader_warm.bin; at the next start they are drawn once each, while the
 -- game is at the menu or loading a server, so their first use in a server
@@ -5773,6 +5999,15 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "SetMulticoreManaged", Guarded<SetMulticoreManaged>);
 	SetFunction(LUA, "FastClientDb", Guarded<FastClientDb>);
 	SetFunction(LUA, "ClientDbMode", Guarded<ClientDbMode>);
+	// The Vulkan renderer: only where it's offered (64-bit gmod.exe in bin\win64).
+	if (!DxvkPaths().dll.empty())
+	{
+		SetFunction(LUA, "Dxvk", Guarded<Dxvk>);
+		SetFunction(LUA, "DxvkPlayerChose", Guarded<DxvkPlayerChose>);
+		SetFunction(LUA, "DxvkTripped", Guarded<DxvkTripped>);
+		SetFunction(LUA, "DxvkNote", Guarded<DxvkNote>);
+		SetFunction(LUA, "DxvkState", Guarded<DxvkState>);
+	}
 	SetFunction(LUA, "MulticoreGuardAtExit", Guarded<MulticoreGuardAtExit>);
 	SetFunction(LUA, "CrashSince", Guarded<CrashSince>);
 	SetFunction(LUA, "LastCrash", Guarded<LastCrash>);

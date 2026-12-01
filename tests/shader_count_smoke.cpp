@@ -58,6 +58,43 @@ static const DWORD kPs2[] = {
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not take the lines before it along
+	// The call table window the pack copies when it points an object at a table of
+	// its own (DXVK deletes its device and buffers through calls past the COM
+	// interface's slots, and reads type information before them).
+	{
+		constexpr size_t kAfter = 14 + detail::kTableExtra;   // a vertex buffer's
+		void* words[200];
+		for (size_t i = 0; i < 200; ++i)
+			words[i] = reinterpret_cast<void*>(static_cast<uintptr_t>(0x1000 + i));
+		void* out[detail::kTableBefore + kAfter];
+		const void* const* table = const_cast<const void* const*>(words + 10);
+		const size_t n = detail::CopyTable(table, out, kAfter);
+		Check(n == kAfter, "table copy: the whole window after the table");
+		Check(out[detail::kTableBefore] == words[10] && out[detail::kTableBefore + 13] == words[23]
+			&& out[detail::kTableBefore + 20] == words[30] && out[detail::kTableBefore + kAfter - 1] == words[10 + kAfter - 1],
+			"table copy: the interface's slots and the class's calls past them");
+		Check(out[detail::kTableBefore - 1] == words[9] && out[0] == words[8], "table copy: the type information before it");
+		// A table at the end of what can be read: copied up to there, the rest null, nothing read past it.
+		SYSTEM_INFO si = {};
+		GetSystemInfo(&si);
+		char* pages = static_cast<char*>(VirtualAlloc(nullptr, si.dwPageSize * 2, MEM_RESERVE, PAGE_NOACCESS));
+		bool edge = pages && VirtualAlloc(pages, si.dwPageSize, MEM_COMMIT, PAGE_READWRITE);
+		if (edge)
+		{
+			void** last = reinterpret_cast<void**>(pages + si.dwPageSize) - 20;
+			for (size_t i = 0; i < 20; ++i)
+				last[i] = reinterpret_cast<void*>(static_cast<uintptr_t>(0x5000 + i));
+			const size_t m = detail::CopyTable(const_cast<const void* const*>(last), out, kAfter);
+			edge = m == 20 && out[detail::kTableBefore + 19] == last[19] && out[detail::kTableBefore + 20] == nullptr;
+			void** first = reinterpret_cast<void**>(pages);
+			const size_t f = detail::CopyTable(const_cast<const void* const*>(first), out, kAfter);
+			edge = edge && f == kAfter && out[0] == nullptr && out[1] == nullptr;
+		}
+		Check(edge, "table copy: stops where readable memory ends, on both sides");
+		if (pages)
+			VirtualFree(pages, 0, MEM_RELEASE);
+		Check(detail::CopyTable(nullptr, out, kAfter) == 0 && out[0] == nullptr, "table copy: no table, nothing");
+	}
 	// How long a shader's code is.
 	{
 		const uint32_t plain[] = { 0xFFFF0200, 0x02000001, 0x800F0800, 0xA0E40000, 0x0000FFFF, 0xDEADBEEF };

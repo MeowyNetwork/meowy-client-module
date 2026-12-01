@@ -472,6 +472,7 @@ namespace shader_count
 
 #include "pe_image.h"
 #include "file_util.h"
+#include "dxvk.h"
 
 namespace shader_count
 {
@@ -517,7 +518,7 @@ namespace shader_count
 		void* g_device = nullptr;             // the device that is hooked
 		void** g_vtable = nullptr;            // its own table of calls
 		bool g_inPlace = false;               // entries of that table were replaced (else: the object points at g_copy)
-		void** g_copy = nullptr;              // [0] is the slot before the vtable, then the slots
+		void** g_copy = nullptr;              // detail::kTableBefore words before the vtable, then its slots and the class's calls after them
 		std::atomic<unsigned> g_rearmed{ 0 };
 		std::atomic<unsigned> g_resets{ 0 };   // the device was Reset: the driver dropped what it had compiled
 		long long g_ticksPerSecond = 1;
@@ -735,7 +736,12 @@ namespace shader_count
 		std::atomic<bool> g_recycle{ false };
 		std::mutex g_poolLock;
 		const IDirect3DVertexBuffer9Vtbl* g_vbVtbl = nullptr;   // the runtime's table (the first eligible buffer's)
-		IDirect3DVertexBuffer9Vtbl g_vbCopy = {};                // that, with our Release; never freed
+		// That table with our Release, and the words around it the runtime's own
+		// class uses (detail::CopyTable: DXVK deletes a buffer through a call past
+		// the COM interface's 14); never freed. g_vbCopy points into it.
+		constexpr size_t kVbAfter = sizeof(IDirect3DVertexBuffer9Vtbl) / sizeof(void*) + detail::kTableExtra;
+		void* g_vbCopyWindow[detail::kTableBefore + kVbAfter] = {};
+		IDirect3DVertexBuffer9Vtbl* g_vbCopy = nullptr;
 		std::unordered_multimap<UINT, IDirect3DVertexBuffer9*> g_pool;
 		uint64_t g_poolBytes = 0;
 		std::atomic<uint64_t> g_recycleReused{ 0 }, g_recycleKept{ 0 }, g_recycleMade{ 0 };
@@ -817,15 +823,16 @@ namespace shader_count
 			{
 				std::lock_guard<std::mutex> lock(g_poolLock);
 				IDirect3DVertexBuffer9* vb = *out;
-				if (!g_vbVtbl)
+				if (!g_vbVtbl && detail::CopyTable(reinterpret_cast<const void* const*>(vb->lpVtbl), g_vbCopyWindow, kVbAfter)
+						>= sizeof(IDirect3DVertexBuffer9Vtbl) / sizeof(void*))
 				{
 					g_vbVtbl = vb->lpVtbl;
-					g_vbCopy = *g_vbVtbl;
-					g_vbCopy.Release = &RecycleRelease;
+					g_vbCopy = reinterpret_cast<IDirect3DVertexBuffer9Vtbl*>(g_vbCopyWindow + detail::kTableBefore);
+					g_vbCopy->Release = &RecycleRelease;
 				}
-				if (vb->lpVtbl == g_vbVtbl)
+				if (g_vbVtbl && vb->lpVtbl == g_vbVtbl)
 				{
-					vb->lpVtbl = &g_vbCopy;
+					vb->lpVtbl = g_vbCopy;
 					g_recycleMade.fetch_add(1, std::memory_order_relaxed);
 				}
 			}
@@ -1143,7 +1150,11 @@ namespace shader_count
 				if (n < max)
 					out[n++] = sig;
 			};
-			if (IDirect3D9* d3d = create9 ? create9(D3D_SDK_VERSION) : nullptr)
+			// Under DXVK (the Vulkan renderer, dxvk.h) every device is one C++ class,
+			// made the plain way or the Ex way, and each throwaway device is a whole
+			// Vulkan device: only the Ex one is made (the game's is Ex too).
+			const bool underDxvk = dxvk::Active(dxvk::LoadedD3d9());
+			if (IDirect3D9* d3d = create9 && !underDxvk ? create9(D3D_SDK_VERSION) : nullptr)
 			{
 				IDirect3DDevice9* device = nullptr;
 				D3DPRESENT_PARAMETERS mine = pp;
@@ -1295,6 +1306,47 @@ namespace shader_count
 
 	namespace detail
 	{
+		size_t CopyTable(const void* const* table, void** out, size_t afterMax)
+		{
+			for (size_t i = 0; i < kTableBefore + afterMax; ++i)
+				out[i] = nullptr;
+			if (!table)
+				return 0;
+			// Only what lies in committed, readable memory is read: the region
+			// that holds `table` and, past its end, the ones after it.
+			auto readable = [](const void* p) -> uintptr_t {
+				MEMORY_BASIC_INFORMATION info = {};
+				if (VirtualQuery(p, &info, sizeof(info)) != sizeof(info) || info.State != MEM_COMMIT)
+					return static_cast<uintptr_t>(0);
+				const DWORD protect = info.Protect & 0xFF;
+				if ((info.Protect & PAGE_GUARD) || protect == PAGE_NOACCESS || protect == 0)
+					return static_cast<uintptr_t>(0);
+				return reinterpret_cast<uintptr_t>(info.BaseAddress) + static_cast<uintptr_t>(info.RegionSize);   // the end of what can be read here
+			};
+			uintptr_t end = readable(table);
+			if (!end)
+				return 0;
+			size_t after = 0;
+			for (; after < afterMax; ++after)
+			{
+				const uintptr_t at = reinterpret_cast<uintptr_t>(table + after);
+				if (at + sizeof(void*) > end)
+				{
+					end = readable(reinterpret_cast<const void*>(at));
+					if (!end || at + sizeof(void*) > end)
+						break;
+				}
+				out[kTableBefore + after] = const_cast<void*>(table[after]);
+			}
+			for (size_t b = 1; b <= kTableBefore; ++b)
+			{
+				const void* const* at = table - b;
+				if (readable(at) >= reinterpret_cast<uintptr_t>(at) + sizeof(void*))
+					out[kTableBefore - b] = const_cast<void*>(*at);
+			}
+			return after;
+		}
+
 		std::string LastFind()
 		{
 			return g_findNote;
@@ -1444,18 +1496,30 @@ namespace shader_count
 					why = "the device's table of calls is shorter than expected";
 					return false;
 				}
-				void** copy = static_cast<void**>(VirtualAlloc(nullptr, (kSlots + 1) * sizeof(void*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+				// The class's own table goes on past the interface (DXVK's device is a
+				// C++ object: it deletes itself through a call after the Ex slots, and
+				// has type information before the table), so the copy carries those too
+				// (detail::CopyTable). With only the interface copied, DXVK crashed at
+				// quit calling an empty slot.
+				const size_t after = slots + detail::kTableExtra;
+				const size_t words = detail::kTableBefore + kSlots + detail::kTableExtra;
+				void** copy = static_cast<void**>(VirtualAlloc(nullptr, words * sizeof(void*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
 				if (!copy)
 				{
 					why = "out of memory";
 					return false;
 				}
-				std::memcpy(copy, vtable - 1, (slots + 1) * sizeof(void*));
+				if (detail::CopyTable(const_cast<const void* const*>(vtable), copy, after) < slots)
+				{
+					VirtualFree(copy, 0, MEM_RELEASE);
+					why = "the device's table of calls couldn't be read";
+					return false;
+				}
 				for (const HookSlot& h : g_hooks)
-					copy[1 + h.slot] = h.hook;
+					copy[detail::kTableBefore + h.slot] = h.hook;
 				DWORD old = 0;
-				VirtualProtect(copy, (kSlots + 1) * sizeof(void*), PAGE_READONLY, &old);
-				if (InterlockedCompareExchangePointer(static_cast<PVOID*>(device), copy + 1, vtable) != vtable)
+				VirtualProtect(copy, words * sizeof(void*), PAGE_READONLY, &old);
+				if (InterlockedCompareExchangePointer(static_cast<PVOID*>(device), copy + detail::kTableBefore, vtable) != vtable)
 				{
 					VirtualFree(copy, 0, MEM_RELEASE);
 					why = "the device changed while the hooks went in";
@@ -1520,7 +1584,7 @@ namespace shader_count
 			// The copy is left allocated: a call already under way may still be reading it.
 			__try
 			{
-				if (InterlockedCompareExchangePointer(static_cast<PVOID*>(g_device), g_vtable, g_copy + 1) != g_copy + 1)
+				if (InterlockedCompareExchangePointer(static_cast<PVOID*>(g_device), g_vtable, g_copy + detail::kTableBefore) != g_copy + detail::kTableBefore)
 					return false;   // someone else swapped it since: leave theirs
 			}
 			__except (EXCEPTION_EXECUTE_HANDLER)
@@ -1660,6 +1724,14 @@ namespace shader_count
 		if (!g_device)
 		{
 			why = "the shader hooks aren't in place";
+			return false;
+		}
+		// DXVK (dxvk.h) turns each shader into Vulkan's when the game makes it, not
+		// at its first draw, and the driver keeps compiled pipelines on disk
+		// between starts: there's nothing for warming's draws to do.
+		if (dxvk::Active(dxvk::LoadedD3d9()))
+		{
+			why = "not needed under the Vulkan renderer (DXVK compiles shaders when the game makes them)";
 			return false;
 		}
 		if (g_warmOn.load())
@@ -1807,6 +1879,12 @@ namespace shader_count
 {
 	namespace detail
 	{
+		size_t CopyTable(const void* const*, void** out, size_t after)
+		{
+			for (size_t i = 0; i < kTableBefore + after; ++i)
+				out[i] = nullptr;
+			return 0;
+		}
 		void* FindDeviceIn(void*) { return nullptr; }
 		std::string LastFind() { return std::string(); }
 		bool Hook(void*, std::string& why) { why = "unsupported"; return false; }

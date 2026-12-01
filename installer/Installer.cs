@@ -9,7 +9,8 @@
 // apart (the player's own into garrysmod/data, each server's into a backup
 // folder in Documents; see RestoreSandboxData), then removes exactly those
 // files, that line and the pack's data folder (%LOCALAPPDATA%\MeowyClientPack,
-// and garrysmod/data/meowy from before 1.4.1). It needs no admin rights when the Steam folder is writable,
+// and garrysmod/data/meowy from before 1.4.1), and the Vulkan renderer's files
+// if they are the pack's (RemoveDxvk). It needs no admin rights when the Steam folder is writable,
 // which is Steam's default. Install also makes a "Meowy Client Pack" shortcut in
 // the player's Start menu carrying the AppUserModelID the module's Windows
 // notifications use (Windows needs one; see CreateShortcut); uninstall removes it.
@@ -426,8 +427,83 @@ namespace MeowyInstaller
 			if (Directory.Exists(old))
 				RemoveEmpty(old);
 			RemoveRestoreCfg(garrysmod);
+			RemoveDxvk(garrysmod);
 			RemoveOwnData();
 			return report;
+		}
+
+		// The Vulkan renderer's files (the pack's meowy_dxvk switch, src/dxvk.h),
+		// beside 64-bit gmod.exe (bin\win64): the pack's d3d9.dll shim (it carries
+		// DxvkShimMarker), DXVK as dxvk_d3d9.dll, copies of either set aside while
+		// the game ran on them (*.meowy-off), and dxvk.conf in the game's folder.
+		// Each only if it is the pack's: someone's own d3d9.dll (ReShade, a DXVK
+		// of their own) or dxvk.conf stays. These values must match src/dxvk.h's
+		// kDllSha256, kShimMarker and ConfText() (dxvk_smoke checks).
+		public const string DxvkDllSha256 = "c126316f7478eaff1ad8087702eda5930f2400187b9c8b3592219c34f6632780";
+		public const string DxvkShimMarker = "Meowy Client Pack DXVK shim 1";
+		public const string DxvkConf =
+			"# Written by the Meowy Client Pack (Meowy settings, Performance, Vulkan renderer).\n" +
+			"# Removed again when that is turned off; edit it and the pack leaves it alone.\n" +
+			"d3d9.maxFrameLatency = 1\n" +
+			"dxvk.hideIntegratedGraphics = True\n";
+
+		public static int RemoveDxvk(string garrysmod)
+		{
+			int removed = 0;
+			try
+			{
+				string root = Path.GetDirectoryName(Path.GetFullPath(garrysmod.TrimEnd('\\', '/')));
+				string bin = Path.Combine(root, @"bin\win64");
+				foreach (string name in new[] { "d3d9.dll", "d3d9.meowy-off", "dxvk_d3d9.dll", "dxvk_d3d9.meowy-off" })
+				{
+					string file = Path.Combine(bin, name);
+					if (!File.Exists(file))
+						continue;
+					// DXVK itself, by its hash; as d3d9.dll also the pack's shim, by its mark.
+					bool ours = Sha256Hex(file) == DxvkDllSha256 || (name.StartsWith("d3d9.") && IsDxvkShim(file));
+					if (ours)
+					{
+						File.Delete(file);
+						removed++;
+					}
+				}
+				string conf = Path.Combine(root, "dxvk.conf");
+				if (File.Exists(conf) && File.ReadAllText(conf) == DxvkConf)
+				{
+					File.Delete(conf);
+					removed++;
+				}
+			}
+			catch (Exception e)
+			{
+				// The game still running on it: left, as the rest of the uninstall goes on.
+				Console.WriteLine("Vulkan renderer: not all of its files could be removed (" + e.Message + ")");
+			}
+			return removed;
+		}
+
+		public static bool IsDxvkShim(string file)
+		{
+			byte[] bytes = File.ReadAllBytes(file);
+			byte[] mark = System.Text.Encoding.ASCII.GetBytes(DxvkShimMarker);
+			if (bytes.Length < 2 || bytes[0] != 'M' || bytes[1] != 'Z')
+				return false;
+			for (int i = 0; i + mark.Length <= bytes.Length; i++)
+			{
+				int j = 0;
+				while (j < mark.Length && bytes[i + j] == mark[j])
+					j++;
+				if (j == mark.Length)
+					return true;
+			}
+			return false;
+		}
+
+		static string Sha256Hex(string file)
+		{
+			using (var sha = System.Security.Cryptography.SHA256.Create())
+			using (var f = File.OpenRead(file))
+				return BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").ToLowerInvariant();
 		}
 
 		// A settings restore's garrysmod\cfg\meowy_restore.cfg (the player's binds

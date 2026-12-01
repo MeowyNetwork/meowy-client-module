@@ -3,7 +3,7 @@
 // Build (the .NET Framework compiler that ships with Windows):
 //   csc /main:UninstallSmoke /out:<tmp>\uninstall_smoke.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll
 //       installer\Installer.cs tests\uninstall_smoke.cs
-// Run: uninstall_smoke <empty scratch folder>
+// Run: uninstall_smoke <empty scratch folder> [DXVK 3.1.1's x64 d3d9.dll]
 using System;
 using System.IO;
 using MeowyInstaller;
@@ -490,6 +490,37 @@ static class UninstallSmoke
 			Program.RemoveRestoreCfg(gm);
 			Program.RemoveRestoreCfg(Path.Combine(root, @"restorecfg\nogame"));
 			Check(true, "restore cfg: none there, or no cfg folder, is fine");
+		}
+
+		// 21. The Vulkan renderer's files: only the pack's own go. The real DXVK
+		// d3d9.dll (args[1], optional: CI's package job doesn't have it) for the DLL itself.
+		{
+			string game = Path.Combine(root, @"dxvk\GarrysMod");
+			string gm = Path.Combine(game, "garrysmod"), bin = Path.Combine(game, @"bin\win64");
+			Put(Path.Combine(bin, "d3d9.dll"), "someone's own ReShade");
+			Put(Path.Combine(game, "dxvk.conf"), "dxvk.enableAsync = True\n");
+			Check(Program.RemoveDxvk(gm) == 0 && Text(Path.Combine(bin, "d3d9.dll")) == "someone's own ReShade"
+				&& Text(Path.Combine(game, "dxvk.conf")) == "dxvk.enableAsync = True\n", "dxvk: someone else's d3d9.dll and dxvk.conf stay");
+			Put(Path.Combine(game, "dxvk.conf"), Program.DxvkConf);
+			Check(Program.RemoveDxvk(gm + "\\") == 1 && !File.Exists(Path.Combine(game, "dxvk.conf")), "dxvk: the pack's dxvk.conf goes");
+			// The pack's shim, by its mark (any version); the mark in a file that isn't a DLL isn't enough.
+			Put(Path.Combine(bin, "d3d9.dll"), "MZ...." + Program.DxvkShimMarker + "....");
+			Put(Path.Combine(bin, "d3d9.meowy-off"), "MZ " + Program.DxvkShimMarker);
+			Put(Path.Combine(bin, "dxvk_d3d9.dll"), "not dxvk " + Program.DxvkShimMarker);
+			Check(Program.RemoveDxvk(gm) == 2 && !File.Exists(Path.Combine(bin, "d3d9.dll")) && !File.Exists(Path.Combine(bin, "d3d9.meowy-off"))
+				&& File.Exists(Path.Combine(bin, "dxvk_d3d9.dll")), "dxvk: the shim and its set-aside copy go; a dxvk_d3d9.dll that isn't DXVK stays");
+			File.Delete(Path.Combine(bin, "dxvk_d3d9.dll"));
+			if (args.Length > 1 && File.Exists(args[1]))
+			{
+				File.Copy(args[1], Path.Combine(bin, "dxvk_d3d9.dll"));
+				File.Copy(args[1], Path.Combine(bin, "dxvk_d3d9.meowy-off"));
+				File.Copy(args[1], Path.Combine(bin, "d3d9.dll"));   // as a build before the shim put it
+				Check(Program.RemoveDxvk(gm) == 3 && Directory.GetFiles(bin).Length == 0,
+					"dxvk: DXVK, its set-aside copy, and DXVK as d3d9.dll go");
+			}
+			else
+				Console.WriteLine("skip dxvk: the pack's d3d9.dll itself (no copy given)");
+			Check(Program.RemoveDxvk(Path.Combine(root, @"dxvk\nogame\garrysmod")) == 0, "dxvk: no game folder is fine");
 		}
 
 		Console.WriteLine(failed > 0 ? "FAILED" : "all passed");

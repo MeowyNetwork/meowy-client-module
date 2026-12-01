@@ -363,6 +363,73 @@ first writes in what `cl.db-wal` still holds: the game never closes `cl.db`, so 
 left after a game. A marker file records that the pack switched it, and only then is it switched
 back. `meowy_fast_client_db_status` says what mode `cl.db` is in.
 
+**Vulkan renderer: DXVK (after 1.10.0, off by default, 64-bit Garry's Mod only).** DXVK turns the
+game's Direct3D 9 calls into Vulkan. Measured on one PC (Ryzen 7 6800H, RTX 3070 Ti Laptop) on our
+dev server, rp_downtown_meowy, 2026-12-01: at the spawn, four sessions alternating stock, DXVK, DXVK,
+stock, about 320 against 280 fps and a 1% low of about 200 against 182; a 10-minute camera flythrough
+per renderer (a fixed route through the map's doors, about 20 laps) averaged 269 fps on DXVK and 214
+on Direct3D 9, 1% low 82 against 73, 0.1% low 46 against 35, and no frame over 50 ms against five
+(the longest 43 ms against 102). A singleplayer bench on the same PC a month earlier had DXVK slower
+(-6% to -31%), so it is a switch, not a default.
+
+The game loads `d3d9.dll` from `gmod.exe`'s own folder before Windows' own, so the switch is a file.
+The pack carries DXVK 3.1.1's x64 `d3d9.dll` (zlib licence): `dxvk-3.1.1.tar.gz` from DXVK's GitHub
+release is downloaded at build time, pinned by its SHA-256, and the one DLL in it is pinned by its own
+(`c126316f…`); the build packs it with Windows' LZMS compression (7.3 MB as a file, 2.6 MB inside
+`gmcl_meowy_win64.dll`). Nothing is downloaded on players' PCs. Turned on at the main menu, the pack
+first makes a Vulkan instance to check for a Vulkan 1.3 device (DXVK 3's minimum), unpacks the DLL,
+checks it against the pinned SHA-256 again, and writes it to `GarrysMod\bin\win64\dxvk_d3d9.dll`;
+then, as `d3d9.dll` beside it, a small shim of the pack's own (`src/dxvk_shim`, 140 KB, carried in
+the pack DLL as built). The shim is there because nothing else of the pack runs before the game makes
+its Direct3D device: the start-up stub and the pack load from `menu.lua`, after the engine is up, and
+the Meowy Launcher isn't on Steam's start path. At the game's first Direct3D call (`shaderapidx9.dll`'s
+`D3DPERF_SetOptions` / `Direct3DCreate9`, or `libcef.dll`'s `Direct3DCreate9Ex`) the shim reads
+`dxvk_boot.txt` in the pack's folder, counts this start as one on DXVK that hasn't reached the menu
+yet (written and flushed before DXVK loads), loads `dxvk_d3d9.dll`, and hands every call to it. The
+pack sets the count back to zero when it reaches the main menu. After two starts in a row that never
+got there (DXVK crashing the game while the device is made, a driver fault), the third start's shim
+loads Windows' own `d3d9.dll` instead and notes that it did; at that start's menu the pack takes its
+files out, turns the switch's guard off and tells the player, the same as below. The shim draws and
+changes nothing itself. The in-game browser's helper processes are `gmod.exe` too, started from the
+same folder (`--type=renderer`, `--type=utility`, ...), so they load the shim as well: a process with
+Chromium's `--type=` switch never reads or writes the count and always gets Windows' `d3d9.dll`. Helpers
+start and restart at any time, after the menu has reset the count, and counting them would turn the
+switch off for crashes that never happened; Chromium also keeps the Direct3D it was built for, without a
+Vulkan device in every helper. A start without the pack (safe mode, the stub skipping it once) never resets
+the count, so two of those in a row also put the game back on Direct3D 9 until the pack runs again.
+Beside them, `GarrysMod\dxvk.conf` (the folder Steam starts the game in, where DXVK looks):
+`d3d9.maxFrameLatency = 1` (one frame queued, not three: less input lag) and
+`dxvk.hideIntegratedGraphics = True` (a laptop with a graphics card and integrated graphics draws on
+the card; it hides nothing on a PC with one GPU). Both take effect the next time the game starts:
+`d3d9.dll` is loaded long before the pack. Turned off, the pack removes them; a DLL the running game
+has loaded can't be deleted, so it is renamed (`d3d9.meowy-off`, `dxvk_d3d9.meowy-off`) and deleted
+at the next start. Only the pack's own files are ever removed or replaced: DXVK byte for byte, the
+shim by the mark it carries (so a newer pack replaces an older pack's shim), and the conf byte for
+byte; a `d3d9.dll` of the player's own
+(ReShade, a DXVK of their own) means the switch says so and does nothing, and a `dxvk.conf` of their
+own is kept and used. 32-bit Garry's Mod has no switch: the 32-bit DLL wasn't measured, and DXVK
+needs more of a 32-bit process's address space. Uninstalling the pack removes the same files
+(`Installer.cs`, `RemoveDxvk`).
+
+Besides the shim's count of starts that never reached the menu, its crash guard (`dxvk_guard.txt`
+in the pack's folder) counts starts that ran on the pack's DXVK past the menu and during which
+Garry's Mod's crash handler wrote a report (the same evidence as multicore
+rendering's guard). Two in a row: the files are taken out (the setting stays as the player left it;
+the guard's "off" is its own), the next start runs on Direct3D 9 and the player is told at the menu.
+Turning the switch on again starts the guard over. Under DXVK the pack's Direct3D hooks find DXVK's
+device as they do Windows' (vertex buffer recycling was measured working: 3,375 buffers recyclable in
+a join). DXVK's device table is a C++ class's, in its DLL, which can't be written, so the hooks
+point the device at a copy; that copy now carries the words around the COM interface too (two before,
+64 past the last slot): DXVK reads type information before the table and deletes its device and
+buffers through calls past the interface's slots, and with only the interface copied the game crashed
+at quit from the main menu (3 of 3 tries; 0 of 5 after). Recycled vertex buffers' copied tables carry
+the same window. The shader count's throwaway device is made once instead of twice (each is a whole Vulkan
+device), and shader warming doesn't run: DXVK turns a shader into Vulkan's when the game makes it,
+not at its first draw. A `d3d9.dll` counts as DXVK when it carries DXVK's own config names
+(`DXVK_CONFIG_FILE`, `dxvk.conf`): Windows' `d3d9.dll` has neither, and DXVK has no export of its own.
+`meowy_dxvk_status` says what this start runs on, which files are there and whose, and the guard's
+count. DXVK writes its own log to `GarrysMod\gmod_d3d9.log`.
+
 **Where a join's time goes (after 1.10.0, with the hitch sampler on).** While a server loads, the
 game's main thread is in one long frame for seconds at a time, and the frame recorder only counts
 frames in game. With *Find out what each hitch was doing* on, each join is profiled: from the start
@@ -1614,7 +1681,8 @@ changes it).
 - **In `%LOCALAPPDATA%\MeowyClientPack`:**
   - settings: `menu_settings.txt`, `settings_guard_session.txt`, `settings_guard_always.txt`,
     `cvar_restore.txt` (values the pack changes for a while), `repairs.txt`, `startup_off.txt`,
-    `multicore_guard.txt` (multicore rendering's crash guard), `config_backups\`;
+    `multicore_guard.txt` (multicore rendering's crash guard), `dxvk_guard.txt` and `dxvk_boot.txt` (the Vulkan renderer's),
+    `config_backups\`;
   - start-up: `boot.lock` and `recover.lock` (for a moment), `state\` (the kept policy, `policy.bin`, the
     update pointers and floors, `install_token`), `bin\<version>` (downloaded versions);
   - loading screen: `join_times.txt`, `join_times_servers.txt`, `last_join.txt`, `css_scale.txt` and
@@ -1633,8 +1701,10 @@ changes it).
 - **In the game's folder:** the start-up line in `lua/includes/menu.lua`; `garrysmod/data` as a link
   into the vault; `garrysmod\cfg\meowy_restore.cfg`, only for the moment `meowy_settings_restore` puts a
   copy back; the game's own `config.cfg`, saved (`host_writeconfig`) when a settings-guard
-  put-back from an earlier run or a restore needs it; and, from the launcher, the Workshop font cache
-  renamed while the game starts.
+  put-back from an earlier run or a restore needs it; from the launcher, the Workshop font cache
+  renamed while the game starts; and, with the Vulkan renderer on, the pack's `bin\win64\d3d9.dll`
+  shim and DXVK's `bin\win64\dxvk_d3d9.dll` (for a moment after it's turned off, `*.meowy-off`) and
+  `dxvk.conf`.
 - **In Windows' settings for your account:** the **Meowy Client Pack** entry in installed apps (see
   *From Windows' list of apps*), the launcher's start at sign-in (if chosen), the `meowy://`
   link handler, and the **Meowy Client Pack** Start-menu entry.
