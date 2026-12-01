@@ -343,7 +343,14 @@ appear is gone (two starts in a row; the start just before, recording, had it at
 68 saved pairs (77 shaders) took the pack 120 ms of its own time at the menu. The model frame itself
 (about 0.3 s: reading the models and making their shaders) is not changed by this.
 
-**Faster model loading: the game's database in WAL mode (after 1.10.0, off by default).** Every time
+**On by default, with the stutter switch (2026-12-01).** Both `meowy_fast_file_probes` and
+`meowy_fast_client_db` (below) are now on unless turned off. Measured together on the dev server: 80
+models the game hadn't drawn that start (HL2 lab and wasteland props), made in one frame in front of
+the camera, two fresh starts each, alternating off/on/off/on: the freeze was 1,055 and 1,740 ms with
+both off, 836 and 624 ms with both on. No Lua errors; `cl.db` went to WAL and back to its default
+mode cleanly when the setting was turned off again.
+
+**Faster model loading: the game's database in WAL mode (after 1.10.0, on by default since 2026-12-01).** Every time
 a model loads, the game writes a row about it to the `modelinfo` table of its own client database,
 `garrysmod\cl.db`, one transaction each. In SQLite's default journal mode each of those creates a
 journal file, writes it, locks the database and deletes the journal again: in the hitch sampler that
