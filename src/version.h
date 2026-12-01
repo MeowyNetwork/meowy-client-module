@@ -5,6 +5,6 @@
 // file itself (GetFileVersionInfo) and a file can't disagree with the code.
 // Plain #defines: the resource compiler reads this too.
 #define MEOWY_VERSION_MAJOR 1
-#define MEOWY_VERSION_MINOR 10
+#define MEOWY_VERSION_MINOR 11
 #define MEOWY_VERSION_PATCH 0
-#define MEOWY_VERSION "1.10.0"
+#define MEOWY_VERSION "1.11.0"
