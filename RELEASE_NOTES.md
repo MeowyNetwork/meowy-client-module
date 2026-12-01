@@ -1,4 +1,4 @@
-**Coming in the next release:**
+**New in 1.11.0:** smoother play and faster joins, on by default, and a Vulkan renderer to try.
 
 - **Less stutter when new things appear, now on by default.** The two Performance switches "Skip checks for files that aren't there" and "Faster model loading" are on for everyone. On our server, the freeze from 80 new models appearing at once was about 1.0 to 1.7 seconds with them off and 0.6 to 0.8 with them on (two fresh starts each). Either can still be turned off under Performance.
 
@@ -28,10 +28,8 @@
 - **Back after a restart, on any server.** A server that says it's about to restart (other servers can now, not only Meowy Network) gets you back by itself once it's up, if you left Stay connected on.
 - **Servers ask, you decide.** Other servers can now ask to use your Discord status, notifications or Steam timeline. You answer on the Escape menu's server card, per server, and Meowy settings, Privacy, lists and undoes your answers or stops servers asking. Nothing is allowed until you say so.
 - **What a hitch was doing.** A new switch under Performance (off by default) has the pack look at what the game was busy with during each long frame: scripts, files, models, materials, the graphics driver or waiting. meowy_frames_status shows it.
-- **Less stutter when new things appear (to try).** A new switch under Performance, off by default: while you play, the pack answers the game's checks for files that aren't there from each folder's list of files instead of asking Windows thousands of times.
 - **Faster file checks.** When the game looks for one file in many folders that don't exist, the pack now asks Windows once for the whole group instead of once per folder.
 - **The stutter switch does more.** With it on, the pack also answers for files missing from the game's `download` folder while you play, and notices at once when a download adds one. It also notices files other programs add to the game's folders while you play (a new Lua file saved from an editor, say). In our test a freeze from loading 18 new models went from about 2 seconds with the switch off to about 0.5 with it on.
-- **Faster model loading (to try).** A new switch under Performance, off by default: the game writes a line to its own database every time a model loads, and with this on each of those writes is one small write instead of several. In our test 300 new models loaded in about 0.6 seconds instead of 1.0 to 1.3. It takes effect the next time the game starts; turning it off puts the database back.
 - **Prepare shaders before you join (to try).** A new switch under Performance, off by default: the pack remembers the shaders your graphics driver had to compile while you played, and has it compile them again at the main menu the next time the game starts. In our test this removed the 0.2 to 0.4 second freeze that follows new things appearing. The menu runs slower for a second or two after the game starts.
 - **Faster Lua start on joins.** The server's start-up Lua runs with a longer garbage collector pause and higher JIT thresholds, put back once you're in game: about 2 s off a join on our server (meowy_join_lua_tune 0 turns it off).
 - **A faster map check.** The map check every join does reads its file 1 MB at a time instead of 1 KB: about 0.4 s off every join on our server (meowy_read_ahead 0 turns it off).
