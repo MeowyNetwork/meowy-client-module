@@ -5401,9 +5401,11 @@ end)
 -- game's "is this file there?" questions never reach the hook above. The four
 -- import-table hooks go in whenever they're allowed, so the frame recorder can
 -- count them; they answer only with the setting on, while a server is loading
--- or being played.
-local fastProbes = meowy.Setting("meowy_fast_file_probes", "0",
-	"Meowy Client Pack: answer the game's checks for files that aren't there from folder listings, while a server loads and while you play (1 = on)")
+-- or being played. On by default since 2026-12-01 (with the client database
+-- below: 80 new models on the dev server, two fresh starts each, alternating:
+-- 1,055 and 1,740 ms off, 836 and 624 ms with both on).
+local fastProbes = meowy.Setting("meowy_fast_file_probes", "1",
+	"Meowy Client Pack: answer the game's checks for files that aren't there from folder listings, while a server loads and while you play (0 = off)")
 local probesApplied, probesAnswering
 -- On by default: the game's small reads of a file in order answered from 1 MB read ahead (file_probes.h).
 local readAhead = meowy.Setting("meowy_read_ahead", "1",
@@ -5447,9 +5449,10 @@ local shaderCount = meowy.Setting("meowy_shader_count", "0",
 -- The client's database (cl.db) in WAL mode (client_db.h): the game writes a
 -- row to it for every model it loads. Switched by the pack's own SQLite while
 -- nothing has cl.db open: at the main menu of a fresh start. After a game the
--- game keeps it open, and it is done at the next start.
-local fastClientDb = meowy.Setting("meowy_fast_client_db", "0",
-	"Meowy Client Pack: keep the game's client database in WAL mode, so loading models doesn't wait on it (1 = on; takes effect when the game next starts)")
+-- game keeps it open, and it is done at the next start. On by default since
+-- 2026-12-01 (measured with the file probes above).
+local fastClientDb = meowy.Setting("meowy_fast_client_db", "1",
+	"Meowy Client Pack: keep the game's client database in WAL mode, so loading models doesn't wait on it (0 = off; takes effect when the game next starts)")
 local fastClientDbWanted, fastClientDbState
 local function applyFastClientDb()
 	if not meowy.FastClientDb then return end
