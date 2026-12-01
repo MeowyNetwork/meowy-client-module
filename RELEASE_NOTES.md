@@ -1,5 +1,7 @@
 **Coming in the next release:**
 
+- **Measure your own frame rate.** `meowy_bench 60` in the console measures a minute of play (average, 1% and 0.1% lows, hitches) and saves one line to `bench.txt` in the pack's folder, with your processor and graphics card. Handy for comparing a setting, such as the Vulkan renderer, on your own PC: docs/DXVK_TESTING.md explains how.
+
 - **Vulkan renderer (to try).** A new switch under Performance, off by default, 64-bit Garry's Mod only: the game draws through Vulkan with DXVK 3.1.1 instead of Direct3D 9. On our server, on the PC we tested, it averaged 269 fps instead of 214 in a 10-minute run, with better 1% and 0.1% lows and no frame over 50 ms; in singleplayer the same PC was slower with it, so try it on yours. Needs a graphics driver with Vulkan 1.3, and takes effect the next time the game starts. If the game closes unexpectedly twice in a row with it on, even before the main menu appears, the pack turns it off and tells you. Turning it off, or uninstalling the pack, removes its files; your own d3d9.dll (ReShade, say) or dxvk.conf is never touched.
 
 - **A join stuck on Steam says so.** If Steam stops sending a server's Workshop item for a minute while you join, the loading screen names the item and says that restarting Steam usually fixes it, instead of just sitting there.
