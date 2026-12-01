@@ -275,6 +275,40 @@ static void Boot()
 	const State junk = Decode("pending=99999999\nfellback=yes\nnoise");
 	Check(junk.pending == 0 && !junk.fellBack, "boot: numbers too long or not numbers are ignored");
 	Check(Decode("pending=7\n").pending == 7 && Decode("pending=5000\n").pending == 1000, "boot: kept small");
+
+	// Browser helpers (as this PC's game starts them) never count and use Windows' d3d9.dll.
+	const wchar_t* helpers[] = {
+		L"\"D:\\SteamLibrary\\steamapps\\common\\GarrysMod\\bin\\win64\\gmod.exe\" --type=renderer --autoplay-policy=no-user-gesture-required",
+		L"\"D:\\Steam\\GarrysMod\\bin\\win64\\gmod.exe\" --type=utility --utility-sub-type=network.mojom.NetworkService",
+		L"\"C:\\G\\bin\\win64\\gmod.exe\" --type=gpu-process --gpu-preferences=UAAAAAAAAADgAAAEAAAAAAAAAAAAAAAAAABgAAEAAAA",
+		L"gmod.exe\t--type=crashpad-handler",
+		L"--type=renderer",
+	};
+	bool allHelpers = true;
+	for (const wchar_t* h : helpers)
+		allHelpers = allHelpers && IsHelperProcess(h);
+	Check(allHelpers, "boot: Chromium's helper processes are helpers");
+	const wchar_t* games[] = {
+		L"\"D:\\SteamLibrary\\steamapps\\common\\GarrysMod\\bin\\win64\\gmod.exe\" -steam -condebug +con_timestamp 1 -meowy_local -windowed -w 1600 -h 900",
+		L"\"D:\\Steam\\GarrysMod\\bin\\win64\\gmod.exe\" -steam",
+		L"\"C:\\games--type=x\\bin\\win64\\gmod.exe\" -steam +connect 1.2.3.4:27015",
+		L"",
+	};
+	bool noGames = true;
+	for (const wchar_t* g : games)
+		noGames = noGames && !IsHelperProcess(g);
+	Check(noGames, "boot: the game itself never is (a --type= inside a path isn't a switch)");
+	State h = Decode("pending=1\nfellback=0\n");
+	bool write = true;
+	Check(ChooseFor(h, true, &write) == Load::Windows && !write && h.pending == 1 && !h.fellBack,
+		"boot: a helper loads Windows' d3d9.dll and neither counts nor writes");
+	State h2 = Decode("pending=1\nfellback=0\n");
+	for (int i = 0; i < 5; ++i)
+		ChooseFor(h2, true, &write);
+	Check(h2.pending == 1, "boot: five helpers after the menu: still one start counted");
+	State g = Decode("pending=1\nfellback=0\n");
+	Check(ChooseFor(g, false, &write) == Load::Dxvk && write && g.pending == 2, "boot: the game itself counts and writes");
+	Check(ChooseFor(g, false, &write) == Load::Windows && write && g.fellBack, "boot: and falls back after two");
 }
 
 // The shim itself, live: loaded from a throwaway gmod.exe folder with DXVK beside

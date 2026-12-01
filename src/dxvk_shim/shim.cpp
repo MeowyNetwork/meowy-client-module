@@ -5,6 +5,9 @@
 // and from then on hands every call to that one. It never draws or changes
 // anything itself: Direct3DCreate9 and the rest are the chosen DLL's own.
 //
+// The in-game browser's helper processes (gmod.exe --type=...) load it too:
+// they never touch the count and always get Windows' d3d9.dll (dxvk_boot.h).
+//
 // The game imports Direct3DCreate9 and D3DPERF_SetOptions (shaderapidx9.dll)
 // and Direct3DCreate9Ex (libcef.dll); the rest of d3d9.dll's public calls are
 // here too, for anything that asks for them by name.
@@ -85,10 +88,14 @@ namespace
 
 	BOOL CALLBACK Choose(PINIT_ONCE, PVOID, PVOID*)
 	{
-		const std::wstring state = StatePath();
+		// A browser helper (gmod.exe --type=...) touches nothing and uses Windows' (dxvk_boot.h).
+		const LPCWSTR cmd = GetCommandLineW();
+		const bool helper = dxvk_boot::IsHelperProcess(cmd ? std::wstring(cmd) : std::wstring());
+		const std::wstring state = helper ? std::wstring() : StatePath();
 		dxvk_boot::State s = dxvk_boot::Decode(state.empty() ? std::string() : Read(state));
-		const bool dxvk = dxvk_boot::Choose(s);
-		if (!state.empty())
+		bool write = false;
+		const bool dxvk = dxvk_boot::ChooseFor(s, helper, &write) == dxvk_boot::Load::Dxvk;
+		if (write && !state.empty())
 			Write(state, dxvk_boot::Encode(s));
 		if (dxvk)
 			g_backend = LoadLibraryW((OwnFolder() + L"dxvk_d3d9.dll").c_str());

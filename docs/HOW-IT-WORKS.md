@@ -390,7 +390,12 @@ pack sets the count back to zero when it reaches the main menu. After two starts
 got there (DXVK crashing the game while the device is made, a driver fault), the third start's shim
 loads Windows' own `d3d9.dll` instead and notes that it did; at that start's menu the pack takes its
 files out, turns the switch's guard off and tells the player, the same as below. The shim draws and
-changes nothing itself. A start without the pack (safe mode, the stub skipping it once) never resets
+changes nothing itself. The in-game browser's helper processes are `gmod.exe` too, started from the
+same folder (`--type=renderer`, `--type=utility`, ...), so they load the shim as well: a process with
+Chromium's `--type=` switch never reads or writes the count and always gets Windows' `d3d9.dll`. Helpers
+start and restart at any time, after the menu has reset the count, and counting them would turn the
+switch off for crashes that never happened; Chromium also keeps the Direct3D it was built for, without a
+Vulkan device in every helper. A start without the pack (safe mode, the stub skipping it once) never resets
 the count, so two of those in a row also put the game back on Direct3D 9 until the pack runs again.
 Beside them, `GarrysMod\dxvk.conf` (the folder Steam starts the game in, where DXVK looks):
 `d3d9.maxFrameLatency = 1` (one frame queued, not three: less input lag) and
@@ -413,7 +418,12 @@ rendering's guard). Two in a row: the files are taken out (the setting stays as 
 the guard's "off" is its own), the next start runs on Direct3D 9 and the player is told at the menu.
 Turning the switch on again starts the guard over. Under DXVK the pack's Direct3D hooks find DXVK's
 device as they do Windows' (vertex buffer recycling was measured working: 3,375 buffers recyclable in
-a join); the shader count's throwaway device is made once instead of twice (each is a whole Vulkan
+a join). DXVK's device table is a C++ class's, in its DLL, which can't be written, so the hooks
+point the device at a copy; that copy now carries the words around the COM interface too (two before,
+64 past the last slot): DXVK reads type information before the table and deletes its device and
+buffers through calls past the interface's slots, and with only the interface copied the game crashed
+at quit from the main menu (3 of 3 tries; 0 of 5 after). Recycled vertex buffers' copied tables carry
+the same window. The shader count's throwaway device is made once instead of twice (each is a whole Vulkan
 device), and shader warming doesn't run: DXVK turns a shader into Vulkan's when the game makes it,
 not at its first draw. A `d3d9.dll` counts as DXVK when it carries DXVK's own config names
 (`DXVK_CONFIG_FILE`, `dxvk.conf`): Windows' `d3d9.dll` has neither, and DXVK has no export of its own.

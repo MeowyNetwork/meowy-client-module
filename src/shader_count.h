@@ -139,6 +139,19 @@ namespace shader_count
 
 	namespace detail
 	{
+		// The window of a C++ object's table of calls the pack copies when it
+		// points an object at a table of its own (the device on a Direct3D whose
+		// table can't be written, such as DXVK's; recycled vertex buffers). The
+		// COM interface is only the table's first slots: the runtime's own class
+		// has more virtual calls after them (DXVK deletes its device and its
+		// buffers through one) and type information before them (MinGW's offset
+		// and typeinfo, MSVC's locator), and it uses them on its own objects.
+		// kTableBefore words before `table` and up to `after` from it are copied
+		// into out (kTableBefore + after words; what can't be read stays null).
+		// Returns how many words from `table` on were copied (0: nothing could be read).
+		constexpr size_t kTableBefore = 2;
+		constexpr size_t kTableExtra = 64;   // words copied past the COM interface's last slot
+		size_t CopyTable(const void* const* table, void** out, size_t after);
 		// How many 32-bit words a Direct3D 9 shader's code is, its end token
 		// included, or 0 if no end is found within `max` words. Comments are
 		// skipped by their own length, so an end token inside one isn't the end.

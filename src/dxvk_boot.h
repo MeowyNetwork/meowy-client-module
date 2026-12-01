@@ -90,6 +90,47 @@ namespace dxvk_boot
 		return true;
 	}
 
+	// The game's in-game browser (Chromium, libcef.dll) runs helper processes of
+	// gmod.exe from the same folder ("gmod.exe --type=renderer ...", --type=utility,
+	// --type=gpu-process), so they load the shim too. Chromium gives every
+	// helper a --type= switch and the game's own process never has one.
+	inline bool IsHelperProcess(const std::wstring& commandLine)
+	{
+		const std::wstring flag = L"--type=";
+		for (size_t at = commandLine.find(flag); at != std::wstring::npos; at = commandLine.find(flag, at + 1))
+		{
+			// A switch of its own: at the start, or after a space (not inside a path or another argument).
+			if (at == 0 || commandLine[at - 1] == L' ' || commandLine[at - 1] == L'\t')
+				return true;
+		}
+		return false;
+	}
+
+	enum class Load
+	{
+		Dxvk,
+		Windows,
+	};
+
+	// The shim's choice in a process. The game's own: Choose (counted; *write
+	// says to write `s` back). A browser helper: Windows' d3d9.dll, with
+	// nothing read or written. It never counts (helpers start and restart at
+	// any time, after the menu reset the count, and would turn the switch off
+	// for a crash that never happened), and Chromium runs on the Direct3D it
+	// was made for, without a Vulkan device of its own in every helper.
+	inline Load ChooseFor(State& s, bool helper, bool* write)
+	{
+		if (helper)
+		{
+			if (write)
+				*write = false;
+			return Load::Windows;
+		}
+		if (write)
+			*write = true;
+		return Choose(s) ? Load::Dxvk : Load::Windows;
+	}
+
 	// The pack at the main menu: whether the shim fell back this start (the
 	// files come out, the player is told). `s` becomes what to write back:
 	// counted from zero again.
