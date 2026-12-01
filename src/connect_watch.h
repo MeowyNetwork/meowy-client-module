@@ -33,4 +33,8 @@ namespace connect_watch
 	bool LastDisconnect(std::string& reason, unsigned long long& msAgo);
 	// The address of the last "Connecting to ..." line ("" before the first).
 	std::string LastAddress();
+	// Called (on the thread that logged it) for every "Connecting to <address>"
+	// and "Commencing connection retry" line: before the engine has checked the
+	// server's download list. One callback; nullptr for none.
+	void SetOnConnect(void (*fn)(const std::string& address));
 }

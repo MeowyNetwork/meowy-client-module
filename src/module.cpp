@@ -141,6 +141,7 @@
 #include "steam_ugc.h"
 #include "storage.h"
 #include "gma_check.h"
+#include "fastdl_misses.h"
 #include "content_advert.h"
 #include "resilience.h"
 #include "doctor.h"
@@ -1866,8 +1867,31 @@ namespace
 	// here too.
 	int JoinLoading(lua_State* L)
 	{
-		net_http::SetJoining(L->luabase->GetBool(1));
+		const bool loading = L->luabase->GetBool(1);
+		net_http::SetJoining(loading);
+		// Files the server never delivers (fastdl_misses.h): armed for this server's join.
+		if (loading)
+			fastdl_misses::JoinBegin(DataDir(), connect_watch::LastAddress());
+		else
+			fastdl_misses::JoinEnd(GarrysModDir());
 		return 0;
+	}
+
+	// meowy.FastDlStatus(status): every loading status of every join (fastdl_misses.h).
+	int FastDlStatus(lua_State* L)
+	{
+		fastdl_misses::Status(L->luabase->CheckString(1), connect_watch::LastAddress());
+		return 0;
+	}
+
+	// meowy.FastDl(on) -> state line: the setting, and what it did last join.
+	int FastDl(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		if (LUA->IsType(1, Type::Bool))
+			fastdl_misses::SetEnabled(LUA->GetBool(1));
+		LUA->PushString(fastdl_misses::Describe().c_str());
+		return 1;
 	}
 
 	// Menu: load the screen's page (WebView2) now, hidden, so a join shows it at once.
@@ -5714,13 +5738,39 @@ if isfunction(stockGameDetails) then
 	end
 end
 
+-- Files a server lists but never delivers (fastdl_misses.h): skipped once they've
+-- failed to arrive twice in a row; asked for again now and then. On by default.
+local skipMissing = meowy.Setting("meowy_skip_missing_downloads", "1",
+	"Meowy Client Pack: don't ask a server's download host again for files it failed to deliver on the last two joins (0 = off)")
+local skipMissingOn, fdlLast
+concommand.Add("meowy_skip_missing_downloads_status", function()
+	if meowy.FastDl then print("[Meowy Client Pack] files a server never delivers: " .. meowy.FastDl()) end
+end, nil, "Meowy Client Pack: what was skipped on the last join because the server never delivered it")
+
 local joinLoading = false
 hook.Add("Think", "MeowyClientPack.Loading", function()
 	local loading = IsInLoading()
+	if meowy.FastDl and not loading then
+		local want = skipMissing:GetBool()
+		if want ~= skipMissingOn then
+			skipMissingOn = want
+			meowy.FastDl(want)
+		end
+	end
 	-- Every join, the pack's screen or not: background downloads wait it out.
 	if loading ~= joinLoading then
 		joinLoading = loading
 		meowy.JoinLoading(loading)
+	end
+	-- Every status of every join, for the files a server never delivers.
+	if loading and meowy.FastDlStatus then
+		local s = GetLoadStatus()
+		if isstring(s) and s ~= fdlLast then
+			fdlLast = s
+			meowy.FastDlStatus(s)
+		end
+	elseif not loading then
+		fdlLast = nil
 	end
 	if not active then
 		if not loading then details, panelSince = nil, nil return end
@@ -6049,6 +6099,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "LoadingInGame", Guarded<LoadingInGame>);
 	SetFunction(LUA, "LoadingEnd", Guarded<LoadingEnd>);
 	SetFunction(LUA, "JoinLoading", Guarded<JoinLoading>);
+	SetFunction(LUA, "FastDlStatus", Guarded<FastDlStatus>);
+	SetFunction(LUA, "FastDl", Guarded<FastDl>);
 	SetFunction(LUA, "LoadingPrewarm", Guarded<LoadingPrewarm>);
 	SetFunction(LUA, "LoadingPark", Guarded<LoadingPark>);
 	SetFunction(LUA, "ServerRepFetch", Guarded<ServerRepFetch>);
@@ -6220,6 +6272,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	// data/ was put right by the start-up stub (data_sandbox::Recover, under its
 	// crash guard) before this was loaded.
 	connect_watch::Start();
+	fastdl_misses::Init(DataDir());
 	launcher_pipe::Start(VERSION);
 
 	const std::string resilienceLua = ResilienceChunk();

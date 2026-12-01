@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace file_probes
 {
@@ -68,6 +69,21 @@ namespace file_probes
 
 	// Every thread's, since Install: for the status line.
 	std::string Describe();
+
+	// --- Files a server never delivers (fastdl_misses.h) -----------------------
+	// While set, GetFileAttributesEx for one of these paths under
+	// garrysmod\download\ (relative, lowercase, '\\' separators) says the file
+	// is there (an empty file), so the game doesn't ask the server's download
+	// host for it. Empty: off. PresentAnswered: how many checks were answered
+	// since the last SetPresent.
+	void SetPresent(const std::vector<std::string>& relPaths);
+	unsigned PresentAnswered();
+	// A one-byte file of the pack's own: a read-only open of one of those paths
+	// gets a handle to it (the engine also asks the file's size, and 0 counts as
+	// missing). Set once at start-up.
+	void SetPresentStandIn(const std::wstring& path);
+	// Diagnostic: which hooked calls saw those paths, and the last one seen.
+	std::string PresentSeen();
 
 	// --- Read-ahead (opt-in, meowy_read_ahead) --------------------------------
 	// The join profile (2026-11-30): the map check reads the map's .gma (70 MB)

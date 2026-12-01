@@ -35,6 +35,7 @@ namespace
 	// a timeout) and when; written on the logging thread.
 	std::string g_lastDisconnect;
 	std::atomic<ULONGLONG> g_disconnectAt{ 0 };
+	std::atomic<void (*)(const std::string&)> g_onConnect{ nullptr };
 
 	void Note(const std::string& address)
 	{
@@ -44,6 +45,8 @@ namespace
 			g_lastAddress = address;
 		}
 		g_at = GetTickCount64();
+		if (auto fn = g_onConnect.load())
+			fn(address);
 	}
 
 	std::string Last()
@@ -157,6 +160,11 @@ namespace connect_watch
 		return Last();
 	}
 
+	void SetOnConnect(void (*fn)(const std::string& address))
+	{
+		g_onConnect = fn;
+	}
+
 	// A command-line target is noted at start-up, some seconds before the join;
 	// it counts until the first join of the session begins.
 	bool g_firstJoin = true;
@@ -183,6 +191,7 @@ namespace connect_watch
 	std::string Describe() { return "unsupported"; }
 	bool LastDisconnect(std::string&, unsigned long long&) { return false; }
 	std::string LastAddress() { return std::string(); }
+	void SetOnConnect(void (*)(const std::string&)) {}
 }
 
 #endif

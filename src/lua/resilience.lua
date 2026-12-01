@@ -804,6 +804,11 @@ local function openSettings(startTab)
 			.. "write creates and deletes a temporary file. In WAL mode it is one small write instead: in our test, 300 new "
 			.. "models loaded in about 0.6 seconds instead of 1.0 to 1.3. Takes effect the next time the game starts; turning it off puts "
 			.. "the database back as it was. On by default.", S(10))
+		settingToggle(blocks, "meowy_skip_missing_downloads", "Skip files a server never delivers",
+			"Some servers list files for you to download that their download host doesn't have, so every join asks for "
+			.. "each one, waits, and gets nothing: on one server that was 15 seconds of every join. Once a file has failed to "
+			.. "arrive on two joins in a row, the pack lets the game skip it on that server; every tenth join it is asked "
+			.. "for again, in case the server fixed it. Nothing is changed in your game's folders. On by default.", S(10))
 		settingToggle(blocks, "meowy_shader_warm", "Prepare shaders before you join (experimental)",
 			"When something new first appears, the game waits while the graphics driver compiles its shaders, and the driver "
 			.. "forgets them when the game closes. With this on, the pack keeps the shaders this PC drew with and, the next time "

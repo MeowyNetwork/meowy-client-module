@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -322,6 +323,120 @@ namespace file_probes
 			}
 		}
 
+		// Files a server never delivers (SetPresent): their download check says "there".
+		std::atomic<bool> g_presentOn{ false };
+		std::mutex g_presentLock;
+		std::unordered_set<std::string> g_present;
+		std::atomic<unsigned> g_presentAnswered{ 0 };
+
+		// Diagnostic: which hooked call saw a path ending in one of them, and the last such path.
+		std::atomic<unsigned> g_presentSeen[6] = {};
+		char g_presentLastSeen[300] = {};
+		void SeenPresent(int kind, const char* path)
+		{
+			if (!g_presentOn.load(std::memory_order_relaxed) || !path)
+				return;
+			try
+			{
+				std::string s(path);
+				for (char& c : s)
+				{
+					if (c == '/')
+						c = '\\';
+					else if (c >= 'A' && c <= 'Z')
+						c = static_cast<char>(c - 'A' + 'a');
+				}
+				std::lock_guard<std::mutex> lock(g_presentLock);
+				for (const std::string& p : g_present)
+				{
+					if (s.size() >= p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0)
+					{
+						g_presentSeen[kind].fetch_add(1);
+						strncpy_s(g_presentLastSeen, path, _TRUNCATE);
+						return;
+					}
+				}
+			}
+			catch (...)
+			{
+			}
+		}
+
+		// A one-byte file of the pack's own (SetPresentStandIn): what an open of
+		// one of them gets, read-only, so the engine's Size() of it isn't 0.
+		std::wstring g_standIn;
+
+		// Whether `path` (as the game asked) is one of them.
+		bool MatchPresent(const char* path)
+		{
+			if (!g_presentOn.load(std::memory_order_relaxed) || !path)
+				return false;
+			try
+			{
+				std::string s(path);
+				for (char& c : s)
+				{
+					if (c == '/')
+						c = '\\';
+					else if (c >= 'A' && c <= 'Z')
+						c = static_cast<char>(c - 'A' + 'a');
+				}
+				static const std::string kDownload = "\\garrysmod\\download\\";
+				const size_t at = s.find(kDownload);
+				if (at == std::string::npos)
+					return false;
+				const std::string rel = s.substr(at + kDownload.size());
+				std::lock_guard<std::mutex> lock(g_presentLock);
+				return g_present.count(rel) != 0;
+			}
+			catch (...)
+			{
+				return false;
+			}
+		}
+
+		// An open of one of them for reading: the stand-in's handle, or
+		// INVALID_HANDLE_VALUE when it isn't one (or the open would write).
+		HANDLE OpenPresent(const char* path, DWORD access, DWORD disposition, DWORD share)
+		{
+			if ((access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) || disposition != OPEN_EXISTING)
+				return INVALID_HANDLE_VALUE;
+			if (g_standIn.empty() || !MatchPresent(path))
+				return INVALID_HANDLE_VALUE;
+			const HANDLE h = ::CreateFileW(g_standIn.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+				nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+			(void)share;
+			if (h != INVALID_HANDLE_VALUE)
+				g_presentAnswered.fetch_add(1, std::memory_order_relaxed);
+			return h;
+		}
+
+		// Fills `out` as a one-byte file when `path` is one of them. Nothing may
+		// leave a hook into the game's code.
+		bool FakePresent(const char* path, GET_FILEEX_INFO_LEVELS level, LPVOID out)
+		{
+			if (!g_presentOn.load(std::memory_order_relaxed) || !path || level != GetFileExInfoStandard || !out)
+				return false;
+			try
+			{
+				if (!MatchPresent(path))
+					return false;
+				WIN32_FILE_ATTRIBUTE_DATA d = {};
+				d.dwFileAttributes = FILE_ATTRIBUTE_ARCHIVE;
+				d.nFileSizeLow = 1;
+				FILETIME now;
+				GetSystemTimeAsFileTime(&now);
+				d.ftCreationTime = d.ftLastAccessTime = d.ftLastWriteTime = now;
+				*static_cast<WIN32_FILE_ATTRIBUTE_DATA*>(out) = d;
+				g_presentAnswered.fetch_add(1, std::memory_order_relaxed);
+				return true;
+			}
+			catch (...)
+			{
+				return false;
+			}
+		}
+
 		// Before Windows is asked: true when the listing says the name isn't
 		// there. Nothing may leave a hook into the game's code.
 		// *error: what Windows would have said (2 for a missing file, 3 for a missing folder).
@@ -390,6 +505,15 @@ namespace file_probes
 		{
 			// The client state's first file once it's set up: its profiler and tuning (lua_profile.h).
 			lua_profile::Poke();
+			SeenPresent(0, path);
+			{
+				const HANDLE fake = OpenPresent(path, access, disposition, share);
+				if (fake != INVALID_HANDLE_VALUE)
+				{
+					SetLastError(ERROR_SUCCESS);
+					return fake;
+				}
+			}
 			const bool watched = Watched();
 			const bool joining = Joining();
 			bool writes = false;
@@ -424,6 +548,15 @@ namespace file_probes
 			const bool joining = Joining();
 			char narrow[600];
 			const char* p = detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr;
+			SeenPresent(1, p);
+			{
+				const HANDLE fake = OpenPresent(p, access, disposition, share);
+				if (fake != INVALID_HANDLE_VALUE)
+				{
+					SetLastError(ERROR_SUCCESS);
+					return fake;
+				}
+			}
 			bool writes = false;
 			DWORD says = ERROR_FILE_NOT_FOUND;
 			if (Skip(p, access, disposition, &writes, &says))
@@ -451,6 +584,12 @@ namespace file_probes
 
 		BOOL WINAPI HookAttrA(LPCSTR path, GET_FILEEX_INFO_LEVELS level, LPVOID out)
 		{
+			SeenPresent(2, path);
+			if (FakePresent(path, level, out))
+			{
+				SetLastError(ERROR_SUCCESS);
+				return TRUE;
+			}
 			const bool watched = Watched();
 			const bool joining = Joining();
 			bool writes = false;
@@ -483,6 +622,12 @@ namespace file_probes
 			const bool joining = Joining();
 			char narrow[600];
 			const char* p = detail::Narrow(path, narrow, sizeof(narrow)) ? narrow : nullptr;
+			SeenPresent(3, p);
+			if (FakePresent(p, level, out))
+			{
+				SetLastError(ERROR_SUCCESS);
+				return TRUE;
+			}
 			bool writes = false;
 			DWORD says = ERROR_FILE_NOT_FOUND;
 			if (Skip(p, 0, OPEN_EXISTING, &writes, &says))
@@ -671,6 +816,11 @@ namespace file_probes
 
 		HANDLE WINAPI EngineCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
 		{
+			if (g_presentOn.load(std::memory_order_relaxed))
+			{
+				char n[600];
+				SeenPresent(4, detail::Narrow(path, n, sizeof(n)) ? n : nullptr);
+			}
 			if (!Joining())
 				return g_engCreateW(path, access, share, sa, disposition, flags, tmpl);
 			const long long began = Qpc();
@@ -684,6 +834,7 @@ namespace file_probes
 
 		HANDLE WINAPI EngineCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE tmpl)
 		{
+			SeenPresent(5, path);
 			if (!Joining())
 				return g_engCreateA(path, access, share, sa, disposition, flags, tmpl);
 			const long long began = Qpc();
@@ -1093,7 +1244,48 @@ namespace file_probes
 		text += ": " + std::to_string(calls) + " file checks and opens seen, " + std::to_string(answered) + " answered \"not there\" from folder listings";
 		return text;
 	}
+
+	void SetPresent(const std::vector<std::string>& relPaths)
+	{
+		{
+			std::lock_guard<std::mutex> lock(g_presentLock);
+			g_present.clear();
+			for (const std::string& p : relPaths)
+				g_present.insert(p);
+		}
+		if (!relPaths.empty())
+		{
+			g_presentAnswered = 0;
+			for (auto& n : g_presentSeen)
+				n = 0;
+		}
+		g_presentOn = !relPaths.empty();
+	}
+
+	unsigned PresentAnswered()
+	{
+		return g_presentAnswered.load();
+	}
+
+	void SetPresentStandIn(const std::wstring& path)
+	{
+		g_standIn = path;   // set once at start-up, before any SetPresent
+	}
+
+	std::string PresentSeen()
+	{
+		static const char* kinds[] = { "CreateFileA", "CreateFileW", "AttrA", "AttrW", "engine CreateFileW", "engine CreateFileA" };
+		std::string out;
+		for (int i = 0; i < 6; ++i)
+			out += std::string(i ? ", " : "") + kinds[i] + " " + std::to_string(g_presentSeen[i].load());
+		std::lock_guard<std::mutex> lock(g_presentLock);
+		return out + "; last: " + g_presentLastSeen;
+	}
 #else
+	void SetPresent(const std::vector<std::string>&) {}
+	unsigned PresentAnswered() { return 0; }
+	void SetPresentStandIn(const std::wstring&) {}
+	std::string PresentSeen() { return std::string(); }
 	bool Install(std::string& why) { why = "Windows only"; return false; }
 	bool Uninstall() { return true; }
 	bool Installed() { return false; }
