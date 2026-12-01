@@ -58,6 +58,9 @@ namespace fastdl_misses
 			bool (*present)(const std::string& path, void* ctx), void* ctx);
 	}
 
+	// Once, at load: the pack's folder, and the engine's "Connecting to" line
+	// starts a join (connect_watch::SetOnConnect).
+	void Init(const std::wstring& dataDir);
 	// Menu: the setting.
 	void SetEnabled(bool on);
 	// A join starts (the game is loading): read the server's record and arm the

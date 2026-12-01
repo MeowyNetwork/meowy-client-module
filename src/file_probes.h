@@ -78,6 +78,10 @@ namespace file_probes
 	// since the last SetPresent.
 	void SetPresent(const std::vector<std::string>& relPaths);
 	unsigned PresentAnswered();
+	// A one-byte file of the pack's own: a read-only open of one of those paths
+	// gets a handle to it (the engine also asks the file's size, and 0 counts as
+	// missing). Set once at start-up.
+	void SetPresentStandIn(const std::wstring& path);
 	// Diagnostic: which hooked calls saw those paths, and the last one seen.
 	std::string PresentSeen();
 

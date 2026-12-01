@@ -6,10 +6,12 @@
 #include <windows.h>
 #include "file_probes.h"
 #include "file_util.h"
+#include "connect_watch.h"
 #endif
 
 #include <algorithm>
 #include <cstdlib>
+#include <mutex>
 #include <sstream>
 
 namespace fastdl_misses
@@ -199,20 +201,69 @@ namespace fastdl_misses
 		}
 	}
 
+	namespace
+	{
+		std::mutex g_m;   // the engine's log line (OnConnect) and the menu's calls
+
+		void Reset()
+		{
+			g_joining = true;
+			g_armed = false;
+			g_downloadsDone = false;
+			g_address.clear();
+			g_tried.clear();
+			g_skipped.clear();
+		}
+
+		// "Connecting to <address>": the engine checks the server's download
+		// list within the same long frame, before the menu's Lua runs again, so
+		// the answers are armed from here.
+		void OnConnect(const std::string& address)
+		{
+			try
+			{
+				std::lock_guard<std::mutex> lock(g_m);
+				if (g_dataDir.empty())
+					return;
+				Reset();
+				Arm(address);
+			}
+			catch (...)
+			{
+			}
+		}
+	}
+
+	void Init(const std::wstring& dataDir)
+	{
+		{
+			std::lock_guard<std::mutex> lock(g_m);
+			g_dataDir = dataDir;
+		}
+		// The engine skips a listed file only when it exists and its size isn't 0
+		// (CDownloadManager::Queue: FileExists, then Size, which opens it): an
+		// open of a skipped file is given this one-byte file of the pack's own.
+		const std::wstring standIn = dataDir + L"\\fastdl_standin.bin";
+		if (GetFileAttributesW(standIn.c_str()) == INVALID_FILE_ATTRIBUTES)
+			file_util::WriteAtomic(standIn, std::string(1, '\0'), file_util::Durability::Relaxed);
+		file_probes::SetPresentStandIn(standIn);
+		connect_watch::SetOnConnect(&OnConnect);
+	}
+
 	void JoinBegin(const std::wstring& dataDir, const std::string& address)
 	{
-		g_joining = true;
-		g_armed = false;
-		g_downloadsDone = false;
+		std::lock_guard<std::mutex> lock(g_m);
 		g_dataDir = dataDir;
-		g_address.clear();
-		g_tried.clear();
-		g_skipped.clear();
+		// Already begun by the engine's "Connecting to" line: keep what's armed.
+		if (g_joining && g_armed)
+			return;
+		Reset();
 		Arm(address);
 	}
 
 	void Status(const std::string& status, const std::string& address)
 	{
+		std::lock_guard<std::mutex> lock(g_m);
 		if (!g_joining)
 			return;
 		// The engine prints "Connecting to <address>" a moment after loading begins.
@@ -229,6 +280,7 @@ namespace fastdl_misses
 
 	void JoinEnd(const std::wstring& gameDir)
 	{
+		std::lock_guard<std::mutex> lock(g_m);
 		if (!g_joining)
 			return;
 		g_joining = false;
@@ -260,9 +312,11 @@ namespace fastdl_misses
 
 	std::string Describe()
 	{
+		std::lock_guard<std::mutex> lock(g_m);
 		return std::string(g_enabled ? "on" : "off") + "; " + g_last;
 	}
 #else
+	void Init(const std::wstring&) {}
 	void SetEnabled(bool) {}
 	void JoinBegin(const std::wstring&, const std::string&) {}
 	void Status(const std::string&, const std::string&) {}

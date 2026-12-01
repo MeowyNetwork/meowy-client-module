@@ -1,3 +1,7 @@
+**Coming in the next release:**
+
+- **Joins skip files a server never delivers.** Some servers list files for download that their download host doesn't have, and every join asked for each of them again and waited: on one server, 152 such files cost 15 seconds of every join. Once a file has failed to arrive on two joins in a row, the pack lets the game skip it on that server; every tenth join it's asked for again, in case the server was fixed. Nothing is written to your game's folders (Meowy settings → Performance, meowy_skip_missing_downloads).
+
 **New in 1.11.0:** smoother play and faster joins, on by default, and a Vulkan renderer to try.
 
 - **Measure your own frame rate.** `meowy_bench 60` in the console measures a minute of play (average, 1% and 0.1% lows, hitches) and saves one line to `bench.txt` in the pack's folder, with your processor and graphics card. Handy for comparing a setting, such as the Vulkan renderer, on your own PC: docs/DXVK_TESTING.md explains how.

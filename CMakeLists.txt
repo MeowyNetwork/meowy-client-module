@@ -264,6 +264,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/storage.cpp
 		src/gma_check.cpp
 		src/fastdl_misses.cpp
+		src/connect_watch.cpp
 		src/startup_hook.cpp
 		src/steam_ticket.cpp
 		src/timeline.cpp

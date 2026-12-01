@@ -235,6 +235,27 @@ opening files 2% of the frame instead of 18%, and the frame 446 and 454 ms (547 
 test that has one thread make a file and another ask for it the instant the first says so got the
 right answer 40,000 times out of 40,000 (`fs_cache_watch_race`).
 
+**Files a server never delivers (after 1.11.0, `meowy_skip_missing_downloads`, on by default).** A
+server's download list (`resource.AddFile`) can name files its FastDL host doesn't have. The game asks
+for each one on every join, the `.bz2` and then the plain file, both fail, nothing is saved, and the
+next join asks again. A public server's warm join spent 14.8 of its 29 s on 152 such files. The engine
+queues a listed file unless it exists and its size isn't 0 (`CDownloadManager::Queue`, engine.dll
+x64 at +0x1911A0: `FileExists`, then `Size`, which opens it). So (`src/fastdl_misses.cpp`):
+  - Every join that gets through its downloads, each file the loading screen said "is downloading"
+    is looked for afterwards in `garrysmod\download`. Not there is one more miss for that file, kept
+    per server address in the pack's folder (`fastdl_misses\<address>.txt`).
+  - From two misses in a row, the next joins answer the game's check for exactly that path under
+    `garrysmod\download` as there: `GetFileAttributesEx` says a one-byte file, and a read-only open
+    gets a handle to a one-byte file of the pack's own (`fastdl_standin.bin`). The answers are armed
+    by the engine's own "Connecting to" line (the download list is checked within that long frame,
+    before the menu's Lua runs again), and switched off at "Loading the map...". In game nothing
+    changes: the file is missing, as it always was. Nothing is written to the game's folders.
+  - Every tenth such join, the file is asked for once more, so a server that fixes its host gets the
+    file to the player again; a file that arrives is forgotten.
+Measured on the dev server with three listed files its FastDL host doesn't have: about 1.3 s of
+download attempts per join before, none after (`meowy_skip_missing_downloads_status` says what was
+skipped and how many checks were answered).
+
 **Every answer in game is under a change watch (after 1.10.0, with the stutter switch).** A bug
 found while testing: with the switch on, a Lua file another program made in `garrysmod\lua` while
 the game ran was "not found" until the switch went off. While a join loads, the pack sees every

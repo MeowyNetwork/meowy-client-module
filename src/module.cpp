@@ -6272,6 +6272,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	// data/ was put right by the start-up stub (data_sandbox::Recover, under its
 	// crash guard) before this was loaded.
 	connect_watch::Start();
+	fastdl_misses::Init(DataDir());
 	launcher_pipe::Start(VERSION);
 
 	const std::string resilienceLua = ResilienceChunk();
