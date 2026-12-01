@@ -1314,14 +1314,14 @@ namespace shader_count
 				return 0;
 			// Only what lies in committed, readable memory is read: the region
 			// that holds `table` and, past its end, the ones after it.
-			auto readable = [](const void* p) {
+			auto readable = [](const void* p) -> uintptr_t {
 				MEMORY_BASIC_INFORMATION info = {};
 				if (VirtualQuery(p, &info, sizeof(info)) != sizeof(info) || info.State != MEM_COMMIT)
 					return static_cast<uintptr_t>(0);
 				const DWORD protect = info.Protect & 0xFF;
 				if ((info.Protect & PAGE_GUARD) || protect == PAGE_NOACCESS || protect == 0)
 					return static_cast<uintptr_t>(0);
-				return reinterpret_cast<uintptr_t>(info.BaseAddress) + info.RegionSize;   // the end of what can be read here
+				return reinterpret_cast<uintptr_t>(info.BaseAddress) + static_cast<uintptr_t>(info.RegionSize);   // the end of what can be read here
 			};
 			uintptr_t end = readable(table);
 			if (!end)
