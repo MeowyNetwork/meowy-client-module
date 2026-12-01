@@ -797,13 +797,13 @@ local function openSettings(startTab)
 			"The first time a server shows you something new, the game looks for each of its files in every search "
 			.. "folder, and each folder that doesn't have it costs a failed question to Windows: that is a large part "
 			.. "of the stutter when new things appear. With this on, the pack answers from each folder's list of files, "
-			.. "read once, while a server loads and while you play. New and off by default. While you play it has Windows "
+			.. "read once, while a server loads and while you play. On by default. While you play it has Windows "
 			.. "watch the game's folders, so a file another program adds (a download, a file you save) is still found.", S(10))
 		settingToggle(blocks, "meowy_fast_client_db", "Faster model loading: the game's database in WAL mode",
 			"Every time a model loads, the game writes a line about it to its own database (cl.db), and by default each "
 			.. "write creates and deletes a temporary file. In WAL mode it is one small write instead: in our test, 300 new "
 			.. "models loaded in about 0.6 seconds instead of 1.0 to 1.3. Takes effect the next time the game starts; turning it off puts "
-			.. "the database back as it was. Off by default.", S(10))
+			.. "the database back as it was. On by default.", S(10))
 		settingToggle(blocks, "meowy_shader_warm", "Prepare shaders before you join (experimental)",
 			"When something new first appears, the game waits while the graphics driver compiles its shaders, and the driver "
 			.. "forgets them when the game closes. With this on, the pack keeps the shaders this PC drew with and, the next time "
