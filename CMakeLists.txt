@@ -144,9 +144,23 @@ if(WIN32)
 		file(WRITE ${CMAKE_BINARY_DIR}/dxvk_blob.rc
 			"#include \"${CMAKE_SOURCE_DIR}/src/resource.h\"\nIDR_DXVK_D3D9 RCDATA \"${MEOWY_DXVK_BLOB}\"\n")
 		add_custom_target(meowy_dxvk_blob DEPENDS ${MEOWY_DXVK_BLOB})
-		set_source_files_properties(${CMAKE_BINARY_DIR}/dxvk_blob.rc PROPERTIES OBJECT_DEPENDS ${MEOWY_DXVK_BLOB})
+		# The pack's d3d9.dll (src/dxvk_shim, src/dxvk_boot.h): what goes next to
+		# gmod.exe as d3d9.dll and loads DXVK, or Windows' own after starts that
+		# never reached the menu. One folder for every configuration (the $<0:>
+		# keeps the generator from adding one), so the .rc can name the file.
+		add_library(meowy_dxvk_shim SHARED src/dxvk_shim/shim.cpp)
+		set(MEOWY_DXVK_SHIM ${CMAKE_BINARY_DIR}/dxvk_shim/meowy_d3d9_shim.dll)
+		set_target_properties(meowy_dxvk_shim PROPERTIES
+			OUTPUT_NAME meowy_d3d9_shim
+			RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dxvk_shim$<0:>")
+		if(MSVC)
+			set_property(TARGET meowy_dxvk_shim PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+			target_compile_options(meowy_dxvk_shim PRIVATE /W4 /utf-8)
+		endif()
+		file(APPEND ${CMAKE_BINARY_DIR}/dxvk_blob.rc "IDR_DXVK_SHIM RCDATA \"${MEOWY_DXVK_SHIM}\"\n")
+		set_source_files_properties(${CMAKE_BINARY_DIR}/dxvk_blob.rc PROPERTIES OBJECT_DEPENDS "${MEOWY_DXVK_BLOB};${MEOWY_DXVK_SHIM}")
 		target_sources(meowy PRIVATE ${CMAKE_BINARY_DIR}/dxvk_blob.rc)
-		add_dependencies(meowy meowy_dxvk_blob)
+		add_dependencies(meowy meowy_dxvk_blob meowy_dxvk_shim)
 		target_compile_definitions(meowy PRIVATE MEOWY_DXVK_BLOB=1)
 	endif()
 endif()
@@ -306,8 +320,8 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(dxvk_smoke SCRATCH)                 # the Vulkan renderer switch: its files in a throwaway game folder, the crash guard
 	target_compile_definitions(dxvk_smoke PRIVATE "MEOWY_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\"")   # the installer's copy of its values
 	if(MEOWY_DXVK_BLOB)   # 64-bit: the packed DLL itself, unpacked and put in
-		add_dependencies(dxvk_smoke meowy_dxvk_blob)
-		target_compile_definitions(dxvk_smoke PRIVATE "MEOWY_DXVK_BLOB_PATH=\"${MEOWY_DXVK_BLOB}\"")
+		add_dependencies(dxvk_smoke meowy_dxvk_blob meowy_dxvk_shim)
+		target_compile_definitions(dxvk_smoke PRIVATE "MEOWY_DXVK_BLOB_PATH=\"${MEOWY_DXVK_BLOB}\"" "MEOWY_DXVK_SHIM_PATH=\"${MEOWY_DXVK_SHIM}\"")
 	endif()
 	meowy_smoke(shader_count_smoke SCRATCH LIBS d3d9)         # the opt-in shader counter; its device part is skipped without a GPU
 	meowy_smoke(shader_warm_experiment MANUAL LIBS d3d9 d3dcompiler)   # shader_warm_experiment [pairs] [seed] [mode]: what the Direct3D 9 driver reuses

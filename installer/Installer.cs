@@ -432,13 +432,15 @@ namespace MeowyInstaller
 			return report;
 		}
 
-		// The Vulkan renderer's files (the pack's meowy_dxvk switch, src/dxvk.h):
-		// DXVK's d3d9.dll beside 64-bit gmod.exe (bin\win64), a copy of it set aside
-		// while the game ran on it (d3d9.meowy-off), and dxvk.conf in the game's
-		// folder. Each only if it is byte for byte the pack's: someone's own
-		// d3d9.dll (ReShade, a DXVK of their own) or dxvk.conf stays. Both values
-		// must match src/dxvk.h's kDllSha256 and ConfText() (dxvk_smoke checks).
+		// The Vulkan renderer's files (the pack's meowy_dxvk switch, src/dxvk.h),
+		// beside 64-bit gmod.exe (bin\win64): the pack's d3d9.dll shim (it carries
+		// DxvkShimMarker), DXVK as dxvk_d3d9.dll, copies of either set aside while
+		// the game ran on them (*.meowy-off), and dxvk.conf in the game's folder.
+		// Each only if it is the pack's: someone's own d3d9.dll (ReShade, a DXVK
+		// of their own) or dxvk.conf stays. These values must match src/dxvk.h's
+		// kDllSha256, kShimMarker and ConfText() (dxvk_smoke checks).
 		public const string DxvkDllSha256 = "c126316f7478eaff1ad8087702eda5930f2400187b9c8b3592219c34f6632780";
+		public const string DxvkShimMarker = "Meowy Client Pack DXVK shim 1";
 		public const string DxvkConf =
 			"# Written by the Meowy Client Pack (Meowy settings, Performance, Vulkan renderer).\n" +
 			"# Removed again when that is turned off; edit it and the pack leaves it alone.\n" +
@@ -452,10 +454,14 @@ namespace MeowyInstaller
 			{
 				string root = Path.GetDirectoryName(Path.GetFullPath(garrysmod.TrimEnd('\\', '/')));
 				string bin = Path.Combine(root, @"bin\win64");
-				foreach (string name in new[] { "d3d9.dll", "d3d9.meowy-off" })
+				foreach (string name in new[] { "d3d9.dll", "d3d9.meowy-off", "dxvk_d3d9.dll", "dxvk_d3d9.meowy-off" })
 				{
 					string file = Path.Combine(bin, name);
-					if (File.Exists(file) && Sha256Hex(file) == DxvkDllSha256)
+					if (!File.Exists(file))
+						continue;
+					// DXVK itself, by its hash; as d3d9.dll also the pack's shim, by its mark.
+					bool ours = Sha256Hex(file) == DxvkDllSha256 || (name.StartsWith("d3d9.") && IsDxvkShim(file));
+					if (ours)
 					{
 						File.Delete(file);
 						removed++;
@@ -474,6 +480,23 @@ namespace MeowyInstaller
 				Console.WriteLine("Vulkan renderer: not all of its files could be removed (" + e.Message + ")");
 			}
 			return removed;
+		}
+
+		public static bool IsDxvkShim(string file)
+		{
+			byte[] bytes = File.ReadAllBytes(file);
+			byte[] mark = System.Text.Encoding.ASCII.GetBytes(DxvkShimMarker);
+			if (bytes.Length < 2 || bytes[0] != 'M' || bytes[1] != 'Z')
+				return false;
+			for (int i = 0; i + mark.Length <= bytes.Length; i++)
+			{
+				int j = 0;
+				while (j < mark.Length && bytes[i + j] == mark[j])
+					j++;
+				if (j == mark.Length)
+					return true;
+			}
+			return false;
 		}
 
 		static string Sha256Hex(string file)

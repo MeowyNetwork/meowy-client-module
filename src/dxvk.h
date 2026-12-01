@@ -11,10 +11,12 @@
 // had it slower, so it stays a choice the player makes, not a default.
 //
 // How: the game loads d3d9.dll from gmod.exe's own folder before Windows' own,
-// so the switch is a file: DXVK 3.1.1's x64 d3d9.dll (the pinned file of
-// dxvk-3.1.1.tar.gz, SHA-256 kDllSha256), carried inside this DLL compressed
-// (CMakeLists.txt checks it at build time; Install checks it again before
-// writing) and put next to gmod.exe (GarrysMod\bin\win64). DXVK reads
+// so the switch is files next to gmod.exe (GarrysMod\bin\win64): DXVK 3.1.1's
+// x64 d3d9.dll (the pinned file of dxvk-3.1.1.tar.gz, SHA-256 kDllSha256),
+// carried inside this DLL compressed (CMakeLists.txt checks it at build time;
+// Install checks it again before writing), as dxvk_d3d9.dll; and as d3d9.dll
+// the pack's own small shim (src/dxvk_shim), which loads DXVK or, after starts
+// that never reached the menu, Windows' d3d9.dll (dxvk_boot.h). DXVK reads
 // dxvk.conf from the game's working folder (GarrysMod\): the pack's has
 // d3d9.maxFrameLatency = 1 and dxvk.hideIntegratedGraphics = True (a laptop
 // with a graphics card and integrated graphics uses the card). Both take
@@ -26,12 +28,13 @@
 // alone. While the game runs with DXVK, its d3d9.dll can't be deleted; turning
 // it off renames it to d3d9.meowy-off, deleted at the next start (Sweep).
 //
-// The crash guard: Garry's Mod's crash handler writing a report during two
-// starts in a row that ran on DXVK turns it off (the guard's own "off", not the
-// player's setting) and the player is told; turning the switch on again starts
-// it over. A start that never reaches the main menu (no Vulkan driver at all)
-// can't be seen by the pack, so it checks first: turning it on needs a Vulkan
-// 1.3 device (DXVK 3's minimum).
+// The crash guard, two halves: Garry's Mod's crash handler writing a report
+// during two starts in a row that ran on DXVK (after the menu), or two starts
+// in a row on DXVK that never reached the menu (the shim's count, dxvk_boot.h:
+// the third start runs on Windows' d3d9.dll), turns it off (the guard's own
+// "off", not the player's setting), its files come out and the player is told;
+// turning the switch on again starts it over. Turning it on also needs a
+// Vulkan 1.3 device (DXVK 3's minimum).
 
 #include <cstddef>
 #include <string>
@@ -57,31 +60,45 @@ namespace dxvk
 	// "" if it doesn't unpack.
 	std::string Unpack(const void* data, size_t len);
 
+	// The shim's own mark (src/dxvk_shim/shim.cpp): a file that carries it is the pack's shim, any version.
+	constexpr const char* kShimMarker = "Meowy Client Pack DXVK shim 1";
+	bool LooksLikeShim(const void* bytes, size_t len);
+
 	struct Paths
 	{
-		std::wstring dll;     // <gmod.exe's folder>\d3d9.dll
-		std::wstring conf;    // <the game's folder>\dxvk.conf
-		std::wstring aside;   // <gmod.exe's folder>\d3d9.meowy-off (ours, set aside while loaded)
+		std::wstring dll;          // <gmod.exe's folder>\d3d9.dll (the pack's shim)
+		std::wstring dxvk;         // <gmod.exe's folder>\dxvk_d3d9.dll (DXVK)
+		std::wstring conf;         // <the game's folder>\dxvk.conf
+		std::wstring aside;        // <gmod.exe's folder>\d3d9.meowy-off (the shim, set aside while loaded)
+		std::wstring dxvkAside;    // <gmod.exe's folder>\dxvk_d3d9.meowy-off (DXVK, the same)
 	};
 
 	enum class Owner
 	{
 		None,    // no file
-		Ours,    // byte for byte the pack's
+		Ours,    // the pack's
 		Other,   // someone else's
 	};
+	// d3d9.dll (or its set-aside name): the pack's shim, any version, or the
+	// pinned DXVK itself (how a build before the shim put it there).
 	Owner DllOwner(const std::wstring& path);
+	// dxvk_d3d9.dll: the pinned DXVK, byte for byte.
+	Owner DxvkOwner(const std::wstring& path);
 	Owner ConfOwner(const std::wstring& path);
 
-	// Puts the pack's d3d9.dll (`dll`: its bytes, checked against kDllSha256)
-	// and dxvk.conf in place. "installed", "already" (both were there), or why
-	// not (another d3d9.dll there, the bytes don't match, a write failed).
-	std::string Install(const Paths& p, const std::string& dll);
-	// Takes the pack's files out: "removed", "set aside" (the d3d9.dll is the
-	// running game's: renamed, deleted at the next start), "nothing", or why
-	// something stayed. Never touches a file that isn't ours.
+	// Puts the pack's files in place: `shim` as d3d9.dll (a shim of an older
+	// pack is replaced, unless it's loaded), `dll` (DXVK's bytes, checked
+	// against kDllSha256) as dxvk_d3d9.dll, and dxvk.conf. "installed",
+	// "already" (all there), or why not (another d3d9.dll there, the bytes
+	// don't match, a write failed).
+	std::string Install(const Paths& p, const std::string& shim, const std::string& dll);
+	// Takes the pack's files out: "removed", "set aside" (a DLL is the running
+	// game's: renamed, deleted at the next start), "nothing", or why something
+	// stayed. Never touches a file that isn't ours.
 	std::string Remove(const Paths& p);
-	// At start: deletes a set-aside copy of ours that is no longer loaded. True
+	// Whether all of the pack's files are in place (the switch is on on disk).
+	bool Installed(const Paths& p);
+	// At start: deletes set-aside copies of ours that are no longer loaded. True
 	// if one went.
 	bool Sweep(const Paths& p);
 
@@ -112,8 +129,11 @@ namespace dxvk
 		OtherDxvk,   // DXVK, someone else's copy
 		Other,       // some other d3d9.dll (a wrapper such as ReShade)
 	};
-	// What the game's d3d9.dll is. Read once (the file, on the first call after it loaded).
+	// What the game's Direct3D 9 is: through the pack's shim, the DLL it chose.
+	// Read once (the file, on the first call after it loaded).
 	Loaded LoadedD3d9();
+	// Whether the game's d3d9.dll is the pack's shim.
+	bool ShimLoaded();
 	inline bool Active(Loaded l) { return l == Loaded::Ours || l == Loaded::OtherDxvk; }
 	const char* Describe(Loaded l);
 

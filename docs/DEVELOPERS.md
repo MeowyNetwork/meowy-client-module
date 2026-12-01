@@ -92,7 +92,8 @@ where it's run from or asks the player first.
 -- meowy.Dxvk(on) -> "on" | "on from the next start" | "off" | "off from the next start" | why not;
 --   meowy.DxvkPlayerChose(on) -> what it did | nil; meowy.DxvkTripped() -> bool; meowy.DxvkNote() -> text, guardOff;
 --   meowy.DxvkState() -> text. Only in 64-bit gmod.exe (bin\win64); absent elsewhere
---   (after 1.10.0; src/dxvk.h: the Vulkan renderer, DXVK's d3d9.dll beside gmod.exe, its crash guard)
+--   (after 1.10.0; src/dxvk.h: the Vulkan renderer, the pack's d3d9.dll shim and DXVK beside gmod.exe,
+--   its crash guards: src/dxvk_boot.h for starts that never reach the menu)
 -- meowy.ShaderWarm(on) -> true | false, reason; meowy.ShaderWarmAllowed(on); meowy.ShaderWarmSave() -> true | false, reason
 --   (after 1.10.0; shader_count.h, "Warming": the shaders drawn before, compiled at the menu)
 -- meowy.HitchSampler(on) -> running; meowy.HitchBeat(); meowy.HitchIdle(); meowy.HitchLast() -> { samples, missed,

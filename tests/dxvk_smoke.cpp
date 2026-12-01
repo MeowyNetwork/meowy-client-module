@@ -1,9 +1,11 @@
 // dxvk_smoke: the Vulkan renderer switch (src/dxvk.h) in a throwaway game folder:
 //   dxvk_smoke <scratch folder>
-// The crash guard's rules, the packed DLL unpacking to the pinned file (64-bit
-// builds, which carry it), and the files: put in, left alone when they aren't
-// ours, taken out, and set aside while the DLL is loaded.
+// The crash guard's rules (after the menu, and the start-up count's), the packed
+// DLL unpacking to the pinned file and the shim (64-bit builds, which carry
+// them), the files: put in, left alone when they aren't ours, taken out, set
+// aside while loaded; and the shim itself choosing DXVK or Windows' d3d9.dll.
 #include "../src/dxvk.h"
+#include "../src/dxvk_boot.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -96,12 +98,14 @@ static void PathsCheck()
 	Check(p.dll == L"D:\\Steam\\steamapps\\common\\GarrysMod\\bin\\win64\\d3d9.dll", "d3d9.dll beside 64-bit gmod.exe");
 	Check(p.conf == L"D:\\Steam\\steamapps\\common\\GarrysMod\\dxvk.conf", "dxvk.conf in the game's folder (its working folder)");
 	Check(p.aside == L"D:\\Steam\\steamapps\\common\\GarrysMod\\bin\\win64\\d3d9.meowy-off", "the set-aside name beside it");
+	Check(p.dxvk == L"D:\\Steam\\steamapps\\common\\GarrysMod\\bin\\win64\\dxvk_d3d9.dll"
+		&& p.dxvkAside == L"D:\\Steam\\steamapps\\common\\GarrysMod\\bin\\win64\\dxvk_d3d9.meowy-off", "DXVK beside it as dxvk_d3d9.dll");
 	Check(PathsFor(L"d:\\x\\BIN\\WIN64\\GMOD.EXE").dll == L"d:\\x\\BIN\\WIN64\\d3d9.dll", "any case");
 #else
 	Check(p.dll.empty(), "32-bit: not offered");
 #endif
 	Check(none.dll.empty() && none.conf.empty(), "32-bit gmod.exe in the game's folder: not offered");
-	Check(Install(none, "x").find("64-bit") != std::string::npos, "Install without paths says why");
+	Check(Install(none, "x", "y").find("64-bit") != std::string::npos, "Install without paths says why");
 	Check(Remove(none) == "nothing", "Remove without paths: nothing");
 }
 
@@ -113,6 +117,9 @@ static void InstallerCopy()
 	const std::string cs = Get(L"" MEOWY_SOURCE_DIR L"/installer/Installer.cs");
 	Check(!cs.empty(), "installer/Installer.cs read");
 	Check(cs.find(std::string("DxvkDllSha256 = \"") + kDllSha256 + "\"") != std::string::npos, "the installer's DLL hash is dxvk.h's");
+	Check(cs.find(std::string("DxvkShimMarker = \"") + kShimMarker + "\"") != std::string::npos, "the installer's shim mark is dxvk.h's");
+	const std::string shimSrc = Get(L"" MEOWY_SOURCE_DIR L"/src/dxvk_shim/shim.cpp");
+	Check(shimSrc.find(std::string("MeowyDxvkShimMarker[] = \"") + kShimMarker + "\"") != std::string::npos, "the shim's mark is dxvk.h's");
 	std::string expected = "public const string DxvkConf =";
 	const std::string& conf = ConfText();
 	size_t at = 0;
@@ -151,6 +158,16 @@ static std::string PackedDll()
 #endif
 }
 
+// The pack's d3d9.dll shim as built (64-bit builds).
+static std::string Shim()
+{
+#ifdef MEOWY_DXVK_SHIM_PATH
+	return Get(L"" MEOWY_DXVK_SHIM_PATH);
+#else
+	return std::string();
+#endif
+}
+
 static void Files(const std::wstring& scratch, const std::string& dll)
 {
 	Check(Unpack("not packed", 10).empty(), "bytes that aren't packed: nothing");
@@ -161,10 +178,12 @@ static void Files(const std::wstring& scratch, const std::string& dll)
 	CreateDirectoryW(bin.c_str(), nullptr);
 	Paths p;
 	p.dll = bin + L"\\d3d9.dll";
+	p.dxvk = bin + L"\\dxvk_d3d9.dll";
 	p.conf = root + L"\\dxvk.conf";
 	p.aside = bin + L"\\d3d9.meowy-off";
+	p.dxvkAside = bin + L"\\dxvk_d3d9.meowy-off";
 
-	Check(Install(p, "MZ not dxvk").find("checksum") != std::string::npos && !Exists(p.dll) && !Exists(p.conf),
+	Check(Install(p, "MZ shim", "MZ not dxvk").find("checksum") != std::string::npos && !Exists(p.dll) && !Exists(p.dxvk) && !Exists(p.conf),
 		"bytes that aren't the pinned DLL: nothing written");
 	Check(Remove(p) == "nothing", "nothing there: nothing to remove");
 
@@ -172,50 +191,145 @@ static void Files(const std::wstring& scratch, const std::string& dll)
 	Put(p.dll, "someone's own wrapper");
 	Put(p.conf, "dxvk.enableAsync = True\n");
 	Check(DllOwner(p.dll) == Owner::Other && ConfOwner(p.conf) == Owner::Other, "their files are theirs");
-	Check(Install(p, dll).find("left alone") != std::string::npos, "Install with another d3d9.dll there: refused");
+	Check(Install(p, Shim(), dll).find("left alone") != std::string::npos && !Exists(p.dxvk), "Install with another d3d9.dll there: refused, nothing written");
 	Check(Remove(p).find("left alone") != std::string::npos, "Remove leaves another d3d9.dll");
 	Check(Get(p.dll) == "someone's own wrapper" && Get(p.conf) == "dxvk.enableAsync = True\n", "both untouched");
 	DeleteFileW(p.dll.c_str());
 
-	if (dll.empty())
+	const std::string shim = Shim();
+	if (dll.empty() || shim.empty())
 	{
 		DeleteFileW(p.conf.c_str());
 		return;
 	}
+	Check(LooksLikeShim(shim.data(), shim.size()) && !LooksLikeShim(dll.data(), dll.size()), "the shim carries its mark; DXVK doesn't");
 
-	Check(Install(p, dll) == "installed" && DllOwner(p.dll) == Owner::Ours, "the pinned DLL put in");
+	Check(Install(p, shim, dll) == "installed" && DllOwner(p.dll) == Owner::Ours && DxvkOwner(p.dxvk) == Owner::Ours
+		&& Get(p.dll) == shim && Installed(p), "the shim as d3d9.dll, DXVK as dxvk_d3d9.dll");
 	Check(Get(p.conf) == "dxvk.enableAsync = True\n", "their own dxvk.conf kept");
-	Check(Remove(p) == "removed" && !Exists(p.dll) && Exists(p.conf), "off: our DLL out, their conf stays");
+	Check(Remove(p) == "removed" && !Exists(p.dll) && !Exists(p.dxvk) && Exists(p.conf) && !Installed(p), "off: our DLLs out, their conf stays");
 	DeleteFileW(p.conf.c_str());
 
-	Check(Install(p, dll) == "installed" && ConfOwner(p.conf) == Owner::Ours, "with no conf of theirs, ours goes in");
+	Check(Install(p, shim, dll) == "installed" && ConfOwner(p.conf) == Owner::Ours, "with no conf of theirs, ours goes in");
 	Check(Get(p.conf) == ConfText() && ConfText().find("d3d9.maxFrameLatency = 1") != std::string::npos
 		&& ConfText().find("dxvk.hideIntegratedGraphics = True") != std::string::npos, "our conf's two lines");
-	Check(Install(p, dll) == "already", "again: already");
+	Check(Install(p, shim, "") == "already", "again: already (DXVK's bytes not even needed)");
 
-	// The running game's renderer: loaded, so it can't be deleted; set aside instead.
-	HMODULE loaded = LoadLibraryExW(p.dll.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
-	Check(loaded != nullptr, "the DLL loads as an image");
-	Check(Remove(p) == "set aside" && !Exists(p.dll) && DllOwner(p.aside) == Owner::Ours && !Exists(p.conf),
-		"loaded: renamed aside, the conf removed");
-	Check(Install(p, dll) == "installed" && DllOwner(p.dll) == Owner::Ours, "on again in the same session: a fresh copy");
-	Check(Remove(p) == "removed", "and off again: that copy wasn't loaded");
-	Check(!Sweep(p) && Exists(p.aside), "the set-aside copy stays while it's loaded");
-	if (loaded)
-		FreeLibrary(loaded);
-	Check(Sweep(p) && !Exists(p.aside), "the next start's sweep deletes it");
+	// An older pack's shim (the same mark, other bytes) is replaced; DXVK as
+	// d3d9.dll (a build before the shim) too.
+	Put(p.dll, std::string("MZ old ") + kShimMarker);
+	Check(DllOwner(p.dll) == Owner::Ours && Install(p, shim, "") == "installed" && Get(p.dll) == shim, "an older shim: replaced");
+	Put(p.dll, dll);
+	Check(DllOwner(p.dll) == Owner::Ours && Install(p, shim, "") == "installed" && Get(p.dll) == shim, "DXVK as d3d9.dll: replaced by the shim");
+	Put(p.dxvk, "not dxvk");
+	Check(Install(p, shim, dll).find("left alone") != std::string::npos && Get(p.dxvk) == "not dxvk", "a dxvk_d3d9.dll that isn't ours: refused");
+	Check(Remove(p) == "removed" && Get(p.dxvk) == "not dxvk", "and Remove leaves it");
+	DeleteFileW(p.dxvk.c_str());
+	Check(Install(p, shim, dll) == "installed", "in again");
+
+	// The running game's DLLs: loaded, so they can't be deleted; set aside instead.
+	HMODULE loadedShim = LoadLibraryExW(p.dll.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+	HMODULE loadedDxvk = LoadLibraryExW(p.dxvk.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+	Check(loadedShim && loadedDxvk, "both load as images");
+	Check(Remove(p) == "set aside" && !Exists(p.dll) && !Exists(p.dxvk) && DllOwner(p.aside) == Owner::Ours
+		&& DxvkOwner(p.dxvkAside) == Owner::Ours && !Exists(p.conf), "loaded: both renamed aside, the conf removed");
+	Check(Install(p, shim, dll) == "installed" && Installed(p), "on again in the same session: fresh copies");
+	Check(Remove(p) == "removed", "and off again: those copies weren't loaded");
+	Check(!Sweep(p) && Exists(p.aside) && Exists(p.dxvkAside), "the set-aside copies stay while they're loaded");
+	if (loadedShim)
+		FreeLibrary(loadedShim);
+	if (loadedDxvk)
+		FreeLibrary(loadedDxvk);
+	Check(Sweep(p) && !Exists(p.aside) && !Exists(p.dxvkAside), "the next start's sweep deletes them");
 
 	// A set-aside name that isn't ours is never replaced.
-	Check(Install(p, dll) == "installed", "in again");
-	loaded = LoadLibraryExW(p.dll.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+	Check(Install(p, shim, dll) == "installed", "in again");
+	loadedShim = LoadLibraryExW(p.dll.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
 	Put(p.aside, "not ours");
-	Check(Remove(p).find("isn't ours") != std::string::npos && DllOwner(p.dll) == Owner::Ours && Get(p.aside) == "not ours",
+	Check(Remove(p).find("isn't free") != std::string::npos && DllOwner(p.dll) == Owner::Ours && Get(p.aside) == "not ours",
 		"a d3d9.meowy-off of someone else's: ours stays in place, theirs untouched");
 	Check(!Sweep(p) && Get(p.aside) == "not ours", "and the sweep leaves it");
-	if (loaded)
-		FreeLibrary(loaded);
+	if (loadedShim)
+		FreeLibrary(loadedShim);
 	DeleteFileW(p.aside.c_str());
-	Check(Remove(p) == "removed" && !Exists(p.dll) && !Exists(p.conf), "all out");
+	Check(Install(p, shim, dll) == "installed" && Remove(p) == "removed" && !Exists(p.dll) && !Exists(p.dxvk) && !Exists(p.conf), "all out");
+}
+
+// The start-up count's rules (dxvk_boot.h), as the shim and the pack use them.
+static void Boot()
+{
+	using namespace dxvk_boot;
+	State s = Decode("");
+	Check(s.pending == 0 && !s.fellBack, "boot: no file, nothing counted");
+	Check(Choose(s) && s.pending == 1, "boot: first start on DXVK counted");
+	Check(Choose(s) && s.pending == 2, "boot: a second without the menu between");
+	Check(!Choose(s) && s.fellBack && s.pending == 2, "boot: the third start runs on Windows' d3d9.dll");
+	const State back = Decode(Encode(s));
+	Check(back.pending == 2 && back.fellBack, "boot: the file reads back");
+	State m = back;
+	Check(ReachedMenu(m) && m.pending == 0 && !m.fellBack, "boot: the menu after a fallback: off, and counted from zero");
+	State ok = Decode("pending=1\r\nfellback=0\r\n");
+	Check(!ReachedMenu(ok) && ok.pending == 0, "boot: the menu reached on DXVK: nothing to do, counted from zero");
+	State again = ok;
+	Check(Choose(again) && Choose(again) && again.pending == 2, "boot: a menu between starts resets the run");
+	const State junk = Decode("pending=99999999\nfellback=yes\nnoise");
+	Check(junk.pending == 0 && !junk.fellBack, "boot: numbers too long or not numbers are ignored");
+	Check(Decode("pending=7\n").pending == 7 && Decode("pending=5000\n").pending == 1000, "boot: kept small");
+}
+
+// The shim itself, live: loaded from a throwaway gmod.exe folder with DXVK beside
+// it, it counts the start and loads DXVK; a copy after two uncounted starts
+// loads Windows' d3d9.dll and says so. DXVK only gets loaded (no device made).
+static void ShimLive(const std::wstring& scratch, const std::string& dll)
+{
+	const std::string shim = Shim();
+	if (dll.empty() || shim.empty())
+		return;
+	SetEnvironmentVariableW(L"DXVK_LOG_LEVEL", L"none");
+	SetEnvironmentVariableW(L"DXVK_LOG_PATH", L"none");
+	const std::wstring appdata = scratch + L"\\appdata";
+	CreateDirectoryW(appdata.c_str(), nullptr);
+	SetEnvironmentVariableW(L"LOCALAPPDATA", appdata.c_str());
+	const std::wstring state = appdata + L"\\MeowyClientPack\\dxvk_boot.txt";
+	using BackendFn = HMODULE(WINAPI*)();
+	auto folderWith = [&](const wchar_t* name) {
+		const std::wstring dir = scratch + L"\\" + name;
+		CreateDirectoryW(dir.c_str(), nullptr);
+		Put(dir + L"\\d3d9.dll", shim);
+		Put(dir + L"\\dxvk_d3d9.dll", dll);
+		return dir;
+	};
+	auto moduleDir = [](HMODULE m) {
+		wchar_t buf[MAX_PATH * 2];
+		const DWORD n = m ? GetModuleFileNameW(m, buf, MAX_PATH * 2) : 0;
+		std::wstring s(buf, n);
+		for (wchar_t& c : s)
+			c = static_cast<wchar_t>(towlower(c));
+		return s;
+	};
+
+	const std::wstring a = folderWith(L"shim_a");
+	HMODULE m = LoadLibraryW((a + L"\\d3d9.dll").c_str());
+	const auto backendA = m ? reinterpret_cast<BackendFn>(GetProcAddress(m, "MeowyDxvkBackend")) : nullptr;
+	Check(backendA != nullptr && GetProcAddress(m, "Direct3DCreate9") && GetProcAddress(m, "Direct3DCreate9Ex")
+		&& GetProcAddress(m, "D3DPERF_SetOptions"), "shim: loads, with the calls the game imports");
+	const HMODULE chose = backendA ? backendA() : nullptr;
+	Check(moduleDir(chose).find(L"shim_a\\dxvk_d3d9.dll") != std::wstring::npos, "shim: no count yet: DXVK beside it");
+	Check(Get(state) == "pending=1\nfellback=0\n", "shim: this start counted (written before DXVK loads)");
+
+	Put(state, "pending=2\nfellback=0\n");
+	const std::wstring b = folderWith(L"shim_b");
+	HMODULE mb = LoadLibraryW((b + L"\\d3d9.dll").c_str());
+	const auto backendB = mb && mb != m ? reinterpret_cast<BackendFn>(GetProcAddress(mb, "MeowyDxvkBackend")) : nullptr;
+	const HMODULE fell = backendB ? backendB() : nullptr;
+	wchar_t sys[MAX_PATH];
+	const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
+	std::wstring want(sys, n);
+	for (wchar_t& c : want)
+		c = static_cast<wchar_t>(towlower(c));
+	Check(fell != nullptr && moduleDir(fell) == want + L"\\d3d9.dll", "shim: two starts that never reached the menu: Windows' d3d9.dll");
+	Check(Get(state) == "pending=2\nfellback=1\n", "shim: and it says so for the pack");
+	Check(fell && reinterpret_cast<void*>(GetProcAddress(mb, "Direct3DCreate9")) != nullptr, "shim: its calls still there");
 }
 
 int wmain(int argc, wchar_t** argv)
@@ -226,9 +340,12 @@ int wmain(int argc, wchar_t** argv)
 		return 2;
 	}
 	Guards();
+	Boot();
 	PathsCheck();
 	InstallerCopy();
-	Files(argv[1], PackedDll());
+	const std::string dll = PackedDll();
+	Files(argv[1], dll);
+	ShimLive(argv[1], dll);
 	std::string what;
 	const bool vk = VulkanReady(what);
 	std::printf("info Vulkan 1.3 here: %s (%s)\n", vk ? "yes" : "no", what.c_str());

@@ -28,6 +28,16 @@ namespace dxvk
 		return has("DXVK_CONFIG_FILE") && has("dxvk.conf");
 	}
 
+	bool LooksLikeShim(const void* bytes, size_t len)
+	{
+		if (!bytes || len < 2 || static_cast<const char*>(bytes)[0] != 'M' || static_cast<const char*>(bytes)[1] != 'Z')
+			return false;
+		const char* b = static_cast<const char*>(bytes);
+		const char* e = b + len;
+		const size_t n = std::strlen(kShimMarker);
+		return std::search(b, e, kShimMarker, kShimMarker + n) != e;
+	}
+
 	Guard DecodeGuard(const std::string& text)
 	{
 		Guard g;
@@ -241,6 +251,16 @@ namespace dxvk
 	{
 		if (!Exists(path))
 			return Owner::None;
+		const std::string bytes = ReadAll(path, 64u * 1024 * 1024);
+		if (LooksLikeShim(bytes.data(), bytes.size()))
+			return Owner::Ours;
+		return Sha256(bytes.data(), bytes.size()) == kDllSha256 ? Owner::Ours : Owner::Other;
+	}
+
+	Owner DxvkOwner(const std::wstring& path)
+	{
+		if (!Exists(path))
+			return Owner::None;
 		return pack_versions::Sha256File(path) == kDllSha256 ? Owner::Ours : Owner::Other;
 	}
 
@@ -251,58 +271,98 @@ namespace dxvk
 		return ReadAll(path, 64 * 1024) == ConfText() ? Owner::Ours : Owner::Other;
 	}
 
-	std::string Install(const Paths& p, const std::string& dll)
+	bool Installed(const Paths& p)
 	{
-		if (p.dll.empty() || p.conf.empty())
+		if (p.dll.empty())
+			return false;
+		const std::string shim = ReadAll(p.dll, 64u * 1024 * 1024);
+		return LooksLikeShim(shim.data(), shim.size()) && DxvkOwner(p.dxvk) == Owner::Ours;
+	}
+
+	std::string Install(const Paths& p, const std::string& shim, const std::string& dll)
+	{
+		if (p.dll.empty() || p.dxvk.empty() || p.conf.empty())
 			return "not offered here (64-bit Garry's Mod only)";
-		const Owner had = DllOwner(p.dll);
-		if (had == Owner::Other)
+		if (DllOwner(p.dll) == Owner::Other)
 			return "another d3d9.dll is already next to gmod.exe (ReShade, or a DXVK of your own?): left alone";
-		if (had == Owner::None)
+		if (DxvkOwner(p.dxvk) == Owner::Other)
+			return "a dxvk_d3d9.dll that isn't the pack's is next to gmod.exe: left alone";
+		bool wrote = false;
+		if (DxvkOwner(p.dxvk) == Owner::None)
 		{
 			if (Sha256(dll.data(), dll.size()) != kDllSha256)
 				return "the pack's copy of DXVK doesn't match its checksum: not installed";
-			if (!WriteNew(p.dll, dll))
-				return "couldn't write d3d9.dll next to gmod.exe (" + Win32Error(GetLastError()) + ")";
+			if (!WriteNew(p.dxvk, dll))
+				return "couldn't write dxvk_d3d9.dll next to gmod.exe (" + Win32Error(GetLastError()) + ")";
+			wrote = true;
 		}
-		// The conf only beside a d3d9.dll that is ours; someone's own conf stays as it is.
-		bool confWritten = false;
+		// d3d9.dll last: until it is there, the game doesn't see any of this.
+		const std::string had = ReadAll(p.dll, 64u * 1024 * 1024);
+		if (had != shim)
+		{
+			if (!LooksLikeShim(shim.data(), shim.size()))
+				return "the pack's d3d9.dll shim is missing from this build: not installed";
+			if (!had.empty())
+			{
+				// An older shim, or DXVK as d3d9.dll (a build before the shim): replaced,
+				// unless it's the running game's (then at the next turn-on, or next start's apply).
+				if (!DeleteFileW(p.dll.c_str()) && !MoveFileExW(p.dll.c_str(), p.aside.c_str(), DllOwner(p.aside) == Owner::Ours ? MOVEFILE_REPLACE_EXISTING : 0))
+					return LooksLikeShim(had.data(), had.size()) ? "already" : "couldn't replace d3d9.dll (" + Win32Error(GetLastError()) + ")";
+			}
+			if (!WriteNew(p.dll, shim))
+				return "couldn't write d3d9.dll next to gmod.exe (" + Win32Error(GetLastError()) + ")";
+			wrote = true;
+		}
+		// The conf only beside files that are ours; someone's own conf stays as it is.
 		if (ConfOwner(p.conf) == Owner::None)
-			confWritten = WriteNew(p.conf, ConfText());
-		return had == Owner::Ours && !confWritten ? "already" : "installed";
+			wrote = WriteNew(p.conf, ConfText()) || wrote;
+		return wrote ? "installed" : "already";
+	}
+
+	namespace
+	{
+		// One of ours out: deleted, or (the running game's, which Windows won't
+		// delete) renamed to `aside`, replacing only a set-aside copy of ours.
+		// "" when it went, else what happened.
+		std::string TakeOut(const std::wstring& path, const std::wstring& aside, Owner (*owner)(const std::wstring&), const char* name)
+		{
+			if (DeleteFileW(path.c_str()))
+				return std::string();
+			const DWORD why = GetLastError();
+			const Owner a = owner(aside);
+			if (a == Owner::Other)
+				return std::string(name) + " is in use and its set-aside name isn't free: left in place (" + Win32Error(why) + ")";
+			if (MoveFileExW(path.c_str(), aside.c_str(), a == Owner::Ours ? MOVEFILE_REPLACE_EXISTING : 0))
+				return "set aside";
+			return std::string("couldn't remove ") + name + " (" + Win32Error(GetLastError()) + ")";
+		}
 	}
 
 	std::string Remove(const Paths& p)
 	{
-		if (p.dll.empty() || p.conf.empty())
+		if (p.dll.empty() || p.dxvk.empty() || p.conf.empty())
 			return "nothing";
 		std::string said;
-		bool any = false;
-		switch (DllOwner(p.dll))
+		bool any = false, setAside = false;
+		auto note = [&](const std::string& r) {
+			if (r == "set aside")
+				setAside = true;
+			else if (!r.empty() && said.empty())
+				said = r;
+		};
+		// d3d9.dll first: with it gone the game no longer loads the rest.
+		const Owner shim = DllOwner(p.dll);
+		if (shim == Owner::Ours)
 		{
-		case Owner::Ours:
 			any = true;
-			if (DeleteFileW(p.dll.c_str()))
-				said = "removed";
-			else
-			{
-				// The running game's renderer: Windows won't delete a loaded DLL, but
-				// renames it. A copy of ours set aside before is replaced; anything else there stays.
-				const DWORD why = GetLastError();
-				const Owner aside = DllOwner(p.aside);
-				if (aside == Owner::Other)
-					said = "d3d9.dll is in use and d3d9.meowy-off isn't ours: left in place (" + Win32Error(why) + ")";
-				else if (MoveFileExW(p.dll.c_str(), p.aside.c_str(), aside == Owner::Ours ? MOVEFILE_REPLACE_EXISTING : 0))
-					said = "set aside";
-				else
-					said = "couldn't remove d3d9.dll (" + Win32Error(GetLastError()) + ")";
-			}
-			break;
-		case Owner::Other:
+			note(TakeOut(p.dll, p.aside, DllOwner, "d3d9.dll"));
+		}
+		else if (shim == Owner::Other)
 			said = "another d3d9.dll is next to gmod.exe: left alone";
-			break;
-		case Owner::None:
-			break;
+		if (DxvkOwner(p.dxvk) == Owner::Ours)
+		{
+			any = true;
+			note(TakeOut(p.dxvk, p.dxvkAside, DxvkOwner, "dxvk_d3d9.dll"));
 		}
 		if (ConfOwner(p.conf) == Owner::Ours)
 		{
@@ -310,18 +370,25 @@ namespace dxvk
 			if (!DeleteFileW(p.conf.c_str()) && said.empty())
 				said = "couldn't remove dxvk.conf (" + Win32Error(GetLastError()) + ")";
 		}
-		if (said.empty())
-			said = any ? "removed" : "nothing";
-		return said;
+		if (!said.empty())
+			return said;
+		if (setAside)
+			return "set aside";
+		return any ? "removed" : "nothing";
 	}
 
 	bool Sweep(const Paths& p)
 	{
-		if (p.aside.empty())
+		if (p.aside.empty() || p.dxvkAside.empty())
 			return false;
-		DeleteFileW((p.dll + L".meowy-tmp").c_str());
-		DeleteFileW((p.conf + L".meowy-tmp").c_str());
-		return DllOwner(p.aside) == Owner::Ours && DeleteFileW(p.aside.c_str());
+		for (const std::wstring* f : { &p.dll, &p.dxvk, &p.conf })
+			DeleteFileW((*f + L".meowy-tmp").c_str());
+		bool any = false;
+		if (DllOwner(p.aside) == Owner::Ours && DeleteFileW(p.aside.c_str()))
+			any = true;
+		if (DxvkOwner(p.dxvkAside) == Owner::Ours && DeleteFileW(p.dxvkAside.c_str()))
+			any = true;
+		return any;
 	}
 
 	Loaded LoadedD3d9()
@@ -329,9 +396,17 @@ namespace dxvk
 		static Loaded known = Loaded::NotYet;
 		if (known != Loaded::NotYet)
 			return known;
-		const HMODULE m = GetModuleHandleW(L"d3d9.dll");
+		HMODULE m = GetModuleHandleW(L"d3d9.dll");
 		if (!m)
 			return Loaded::NotYet;
+		// The pack's shim: what it chose (dxvk_d3d9.dll, or Windows' own).
+		using BackendFn = HMODULE(WINAPI*)();
+		if (const auto backend = reinterpret_cast<BackendFn>(GetProcAddress(m, "MeowyDxvkBackend")))
+		{
+			m = backend();
+			if (!m)
+				return known = Loaded::Other;
+		}
 		wchar_t buf[MAX_PATH * 2];
 		const DWORD n = GetModuleFileNameW(m, buf, MAX_PATH * 2);
 		if (n == 0 || n >= MAX_PATH * 2)
@@ -350,6 +425,12 @@ namespace dxvk
 		return known = Sha256(bytes.data(), bytes.size()) == kDllSha256 ? Loaded::Ours : Loaded::OtherDxvk;
 	}
 
+	bool ShimLoaded()
+	{
+		const HMODULE m = GetModuleHandleW(L"d3d9.dll");
+		return m && GetProcAddress(m, "MeowyDxvkBackend") != nullptr;
+	}
+
 	Paths PathsFor(const std::wstring& exePath)
 	{
 		Paths p;
@@ -362,6 +443,8 @@ namespace dxvk
 		const std::wstring root = exePath.substr(0, exePath.size() - tail.size());
 		p.dll = exeDir + L"\\d3d9.dll";
 		p.aside = exeDir + L"\\d3d9.meowy-off";
+		p.dxvk = exeDir + L"\\dxvk_d3d9.dll";
+		p.dxvkAside = exeDir + L"\\dxvk_d3d9.meowy-off";
 		p.conf = root + L"\\dxvk.conf";
 #else
 		(void)exePath;
@@ -477,8 +560,11 @@ namespace dxvk
 	std::string Sha256(const void*, size_t) { return std::string(); }
 	std::string Unpack(const void*, size_t) { return std::string(); }
 	Owner DllOwner(const std::wstring&) { return Owner::None; }
+	Owner DxvkOwner(const std::wstring&) { return Owner::None; }
+	bool Installed(const Paths&) { return false; }
+	bool ShimLoaded() { return false; }
 	Owner ConfOwner(const std::wstring&) { return Owner::None; }
-	std::string Install(const Paths&, const std::string&) { return "unsupported"; }
+	std::string Install(const Paths&, const std::string&, const std::string&) { return "unsupported"; }
 	std::string Remove(const Paths&) { return "nothing"; }
 	bool Sweep(const Paths&) { return false; }
 	Loaded LoadedD3d9() { return Loaded::NotYet; }

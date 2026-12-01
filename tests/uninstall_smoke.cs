@@ -503,13 +503,20 @@ static class UninstallSmoke
 				&& Text(Path.Combine(game, "dxvk.conf")) == "dxvk.enableAsync = True\n", "dxvk: someone else's d3d9.dll and dxvk.conf stay");
 			Put(Path.Combine(game, "dxvk.conf"), Program.DxvkConf);
 			Check(Program.RemoveDxvk(gm + "\\") == 1 && !File.Exists(Path.Combine(game, "dxvk.conf")), "dxvk: the pack's dxvk.conf goes");
+			// The pack's shim, by its mark (any version); the mark in a file that isn't a DLL isn't enough.
+			Put(Path.Combine(bin, "d3d9.dll"), "MZ...." + Program.DxvkShimMarker + "....");
+			Put(Path.Combine(bin, "d3d9.meowy-off"), "MZ " + Program.DxvkShimMarker);
+			Put(Path.Combine(bin, "dxvk_d3d9.dll"), "not dxvk " + Program.DxvkShimMarker);
+			Check(Program.RemoveDxvk(gm) == 2 && !File.Exists(Path.Combine(bin, "d3d9.dll")) && !File.Exists(Path.Combine(bin, "d3d9.meowy-off"))
+				&& File.Exists(Path.Combine(bin, "dxvk_d3d9.dll")), "dxvk: the shim and its set-aside copy go; a dxvk_d3d9.dll that isn't DXVK stays");
+			File.Delete(Path.Combine(bin, "dxvk_d3d9.dll"));
 			if (args.Length > 1 && File.Exists(args[1]))
 			{
-				File.Delete(Path.Combine(bin, "d3d9.dll"));
-				File.Copy(args[1], Path.Combine(bin, "d3d9.dll"));
-				File.Copy(args[1], Path.Combine(bin, "d3d9.meowy-off"));
-				Check(Program.RemoveDxvk(gm) == 2 && !File.Exists(Path.Combine(bin, "d3d9.dll")) && !File.Exists(Path.Combine(bin, "d3d9.meowy-off")),
-					"dxvk: the pack's d3d9.dll and its set-aside copy go");
+				File.Copy(args[1], Path.Combine(bin, "dxvk_d3d9.dll"));
+				File.Copy(args[1], Path.Combine(bin, "dxvk_d3d9.meowy-off"));
+				File.Copy(args[1], Path.Combine(bin, "d3d9.dll"));   // as a build before the shim put it
+				Check(Program.RemoveDxvk(gm) == 3 && Directory.GetFiles(bin).Length == 0,
+					"dxvk: DXVK, its set-aside copy, and DXVK as d3d9.dll go");
 			}
 			else
 				Console.WriteLine("skip dxvk: the pack's d3d9.dll itself (no copy given)");
