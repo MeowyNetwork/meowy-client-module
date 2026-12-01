@@ -1820,6 +1820,31 @@ namespace
 		return 0;
 	}
 
+	// meowy.BenchSave(line) -> cpu, gpu, path: for meowy_bench. Appends the line to
+	// bench.txt in the pack's own folder (the menu's Lua can't write files) and
+	// returns this PC's processor and graphics card for the line, read locally
+	// (hardware.h; nothing is sent anywhere). The file keeps its last 64 KB.
+	int BenchSave(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const hardware::Info hw = hardware::Get();
+		if (LUA->IsType(1, Type::String))
+		{
+			const std::wstring path = DataDir() + L"\\bench.txt";
+			std::string text = file_util::ReadSmall(path, 64 * 1024);
+			text += LUA->GetString(1);
+			text += "\n";
+			if (text.size() > 64 * 1024)
+				text.erase(0, text.size() - 64 * 1024);
+			file_util::WriteAtomic(path, text, file_util::Durability::Relaxed);
+		}
+		LUA->PushString(hw.cpu.c_str());
+		LUA->PushString(hw.gpu.c_str());
+		const std::wstring w = DataDir() + L"\\bench.txt";
+		LUA->PushString(std::string(w.begin(), w.end()).c_str());
+		return 3;
+	}
+
 	int LoadingCancelRequested(lua_State* L)
 	{
 		L->luabase->PushBool(loading_screen::CancelRequested());
@@ -5477,6 +5502,65 @@ if meowy.Dxvk then
 	end)
 end
 
+-- meowy_bench [seconds]: frame times while you play (10-300 s, 60 by default),
+-- for comparing a setting on your own PC, such as the Vulkan renderer
+-- (docs/DXVK_TESTING.md). Counts every frame from the menu state's Think;
+-- prints the average, median, 1% and 0.1% lows, frames over 50 ms and the
+-- longest, with the renderer, CPU and graphics card, and appends the same line
+-- to data/meowy_bench.txt. Frames while the game's window isn't in front are
+-- counted apart: the game slows itself down then, so such a run says so.
+local bench
+concommand.Add("meowy_bench", function(_, _, args)
+	if not IsInGame() or IsInLoading() then
+		print("[Meowy Client Pack] bench: join a server first, then run meowy_bench")
+		return
+	end
+	local secs = math.Clamp(tonumber(args[1] or "") or 60, 10, 300)
+	bench = { ends = SysTime() + secs, last = SysTime(), ms = {}, secs = secs, unfocused = 0 }
+	print("[Meowy Client Pack] bench: measuring for " .. secs .. " s; play as usual and keep the game in front")
+end, nil, "Meowy Client Pack: measure frame times for a while (meowy_bench [seconds]) and save the result to data/meowy_bench.txt")
+hook.Add("Think", "MeowyClientPack.Bench", function()
+	if not bench then return end
+	local now = SysTime()
+	if not IsInGame() or IsInLoading() then
+		bench = nil
+		print("[Meowy Client Pack] bench: stopped, you left the server")
+		return
+	end
+	bench.ms[#bench.ms + 1] = (now - bench.last) * 1000
+	bench.last = now
+	if system and system.HasFocus and not system.HasFocus() then bench.unfocused = bench.unfocused + 1 end
+	if now < bench.ends then return end
+	local b = bench
+	bench = nil
+	local s, sum, over50, longest = {}, 0, 0, 0
+	for i, v in ipairs(b.ms) do
+		s[i] = v
+		sum = sum + v
+		if v > 50 then over50 = over50 + 1 end
+		if v > longest then longest = v end
+	end
+	if #s < 100 then
+		print("[Meowy Client Pack] bench: too few frames to say anything")
+		return
+	end
+	table.sort(s)
+	local function low(p) return 1000 / s[math.max(1, math.floor(#s * p))] end
+	local renderer = meowy.DxvkState and (meowy.DxvkState():match("^this start runs on ([^;(]+)") or "?") or "Direct3D 9"
+	local cpu, gpu = "?", "?"
+	if meowy.BenchSave then cpu, gpu = meowy.BenchSave() end
+	local where = meowy.ServerNow and meowy.ServerNow() or "?"
+	local line = string.format("%s | %s | %.0f s, %d frames: average %.0f fps, median %.2f ms, 1%% low %.0f fps, 0.1%% low %.0f fps, %d over 50 ms, longest %.0f ms | %s | %s | %s%s",
+		os.date("%Y-%m-%d %H:%M"), string.Trim(renderer), sum / 1000, #s, #s / (sum / 1000), s[math.floor(#s / 2)], low(0.99), low(0.999),
+		over50, longest, tostring(cpu), tostring(gpu), tostring(where),
+		b.unfocused > #s / 20 and (" | NOT VALID: the game wasn't in front for " .. b.unfocused .. " frames") or "")
+	print("[Meowy Client Pack] bench: " .. line)
+	if meowy.BenchSave then
+		local _, _, path = meowy.BenchSave(line)
+		print("[Meowy Client Pack] bench: saved to " .. tostring(path))
+	end
+end)
+
 -- Warming (shader_count.h, "Warming"): the shaders this PC's game drew with are
 -- kept in shader_warm.bin; at the next start they are drawn once each, while the
 -- game is at the menu or loading a server, so their first use in a server
@@ -5960,6 +6044,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "LoadingDetails", Guarded<LoadingDetails>);
 	SetFunction(LUA, "LoadingStatus", Guarded<LoadingStatus>);
 	SetFunction(LUA, "LoadingHint", Guarded<LoadingHint>);
+	SetFunction(LUA, "BenchSave", Guarded<BenchSave>);
 	SetFunction(LUA, "LoadingCancelRequested", Guarded<LoadingCancelRequested>);
 	SetFunction(LUA, "LoadingInGame", Guarded<LoadingInGame>);
 	SetFunction(LUA, "LoadingEnd", Guarded<LoadingEnd>);
