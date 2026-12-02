@@ -197,7 +197,7 @@ local function nativeSample()
 	if not players then nativeWhy = why return end
 	nativeReads = nativeReads + 1
 	local myTick
-	for _, p in ipairs(players) do if p.localPlayer then myTick = p.tickBase end end
+	for _, p in ipairs(players) do if p.localPlayer then myTick, myIndex = p.tickBase, p.index end end
 	local fresh -- nil: can't tell (no tick base)
 	if myTick ~= nil then
 		fresh = lastTick == nil or myTick > lastTick
@@ -243,6 +243,81 @@ local function nativeSample()
 	end
 end
 
+-- What reaches us about players we can't see (observer.cpp): their footsteps
+-- and other sounds (the server sends them to whoever can hear but not see),
+-- with positions; and the player resource (score, deaths, team, health), sent
+-- to everyone wherever they stand. Per player index, over the whole visit:
+--   activity[index] = { sounds, first = {x,y,z}, spread, changes, last = {score, deaths, team, health} }
+local activity, activityWhy, myIndex = {}, nil, nil
+
+local function activityReset() activity, activityWhy = {}, nil end
+
+local function activityOf(i)
+	local a = activity[i]
+	if not a then a = { sounds = 0, spread = 0, changes = 0 } activity[i] = a end
+	return a
+end
+
+-- Every frame: what the sound system holds now (each sound is recorded once).
+local function pollSounds()
+	if not observer.PollSounds then return end
+	local n, why = observer.PollSounds()
+	if not n then activityWhy = "sounds: " .. tostring(why) end
+end
+
+-- Every second: the sounds recorded since, and the player resource.
+local function activitySample()
+	if observer.TakeSounds then
+		for _, h in ipairs(observer.TakeSounds()) do
+			local a = activityOf(h.source)
+			a.sounds = a.sounds + 1
+			if not a.first then a.first = { x = h.x, y = h.y, z = h.z } end
+			local dx, dy, dz = h.x - a.first.x, h.y - a.first.y, h.z - a.first.z
+			a.spread = math.max(a.spread, math.sqrt(dx * dx + dy * dy + dz * dz))
+		end
+	end
+	if observer.NativeResource then
+		local res, why = observer.NativeResource()
+		if not res then activityWhy = "resource: " .. tostring(why) return end
+		for i, r in pairs(res) do
+			local a = activityOf(i)
+			local last = a.last
+			if last then
+				for _, k in ipairs({ "score", "deaths", "team", "health" }) do
+					if r[k] ~= nil and last[k] ~= nil and r[k] ~= last[k] then a.changes = a.changes + 1 end
+				end
+			end
+			a.last = { score = r.score, deaths = r.deaths, team = r.team, health = r.health }
+		end
+	end
+end
+
+-- Counts for the result, never indices: heard (any sound), heardMoving (sounds
+-- 64+ units apart: walking), changed (score, deaths, team or health moved),
+-- and activeAny: heard moving, changed, or seen moving natively (`movedSet`).
+local function activityCounts(movedSet)
+	local out = { heard = 0, heardMoving = 0, changed = 0, activeAny = 0, tracked = 0 }
+	local counted = {}
+	for i, a in pairs(activity) do
+		if i ~= myIndex then
+			counted[i] = true
+			out.tracked = out.tracked + 1
+			if a.sounds > 0 then out.heard = out.heard + 1 end
+			local moving = a.sounds >= 2 and a.spread >= 64
+			if moving then out.heardMoving = out.heardMoving + 1 end
+			if a.changes > 0 then out.changed = out.changed + 1 end
+			if moving or a.changes > 0 or (movedSet and movedSet[i]) then out.activeAny = out.activeAny + 1 end
+		end
+	end
+	for i in pairs(movedSet or {}) do
+		if not counted[i] and i ~= myIndex then out.activeAny = out.activeAny + 1 end
+	end
+	if activityWhy then out.why = activityWhy end
+	note(string.format("activity: %d tracked, %d heard (%d walking), %d changed score/deaths/team/health, %d active in any way%s",
+		out.tracked, out.heard, out.heardMoving, out.changed, out.activeAny, activityWhy and (" (" .. activityWhy .. ")") or ""))
+	return out
+end
+
 -- A few stale reads are dropped one by one (a player the server stopped
 -- updating, a burst of loss); this many means the connection stalled.
 local MOVE_UNITS, TURN_DEGREES, STALE_MAX = 32, 5, 0.3
@@ -250,7 +325,8 @@ local MOVE_UNITS, TURN_DEGREES, STALE_MAX = 32, 5, 0.3
 local function nativeCounts()
 	if nativeReads < 10 then return nil end
 	local r = { players = 0, visible = 0, observed = 0, still = 0, moved = 0 }
-	for _, t in pairs(nativeTracks) do
+	local movedSet = {}
+	for index, t in pairs(nativeTracks) do
 		r.players = r.players + 1
 		if #t.seen > 0 then r.visible = r.visible + 1 end
 		local f, dist, turned = t.seen[1], 0, 0
@@ -266,7 +342,10 @@ local function nativeCounts()
 			r.observed = r.observed + 1
 			if not movedInView and t.toggles == 0 then r.still = r.still + 1 end
 		end
-		if movedInView or crossed then r.moved = r.moved + 1 end
+		if movedInView or crossed then
+			r.moved = r.moved + 1
+			movedSet[index] = true
+		end
 	end
 	-- Proof the reads were fresh, or no "moved" (and so no AFK share): every
 	-- read had our tick base, and hardly any found it standing still.
@@ -278,8 +357,9 @@ local function nativeCounts()
 	if unprovenReads > 0 or staleShare > STALE_MAX then
 		note("native positions: not proven fresh, no AFK share from this visit")
 		r.moved = nil
+		movedSet = {}
 	end
-	return r
+	return r, movedSet
 end
 
 -- Status-only visits (servers whose anticheat stops the sampler): no code in
@@ -301,9 +381,9 @@ local function statusTick(now)
 	if not IsInGame() then return done({ error = "left during the visit (status only)" }) end
 	if now < nextStatus then return end
 	if statusRuns >= STATUS_RUNS then
-		local native = nativeCounts()
+		local native, movedSet = nativeCounts()
 		if not native then note("native positions: none (" .. tostring(nativeWhy or observer.NativeState()) .. ")") end
-		return done({ statusOnly = true, runs = statusRuns, native = native })
+		return done({ statusOnly = true, runs = statusRuns, native = native, activity = activityCounts(movedSet) })
 	end
 	RunConsoleCommand("gameui_activate") -- keep the menu up: closing it would stop this state
 	RunConsoleCommand("status")
@@ -325,6 +405,7 @@ local function loaded(how)
 		-- sampler does: positions from the first seconds aren't where people stand.
 		phase, since, statusRuns, nextStatus = "status", SysTime(), 0, SysTime() + (job.quick and 10 or 30)
 		nativeReset()
+		activityReset()
 		return
 	end
 	file.Delete("ldr/result.json")
@@ -355,8 +436,17 @@ end
 local nextLook, step, errors, ticks = 0, nil, 0, 0
 hook.Add("Think", "MeowyObserver", function()
 	local now = SysTime()
+	-- Sounds are short: the sound system is read every frame while in a server.
+	if phase == "status" then
+		local ok, err = pcall(pollSounds)
+		if not ok and errors < 5 then errors = errors + 1 note("sound poll error: " .. tostring(err)) end
+	end
 	if now < nextLook then return end
 	nextLook = now + 1
+	if phase == "status" then
+		local ok, err = pcall(activitySample)
+		if not ok and errors < 5 then errors = errors + 1 note("activity error: " .. tostring(err)) end
+	end
 	ticks = ticks + 1
 	if ticks == 1 then note("first check, job file: " .. (observer.ReadJob() and "present" or "missing")) end
 	-- Errors here would only reach a console nobody watches: log the first few.

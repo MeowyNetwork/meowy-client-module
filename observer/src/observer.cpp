@@ -19,6 +19,8 @@
 #include "GarrysMod/Lua/Interface.h"
 #include "observer_lua.h"
 
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -662,6 +664,380 @@ namespace
 		return 1;
 	}
 
+	// --- what reaches us about players we can't see -----------------------------
+	//
+	// A player outside our view is dormant: the server sends no position for it.
+	// Two things still arrive (lab, 2026-12-02; Source SDK 2013):
+	//
+	//  1. The player resource, sent to every client whatever it can see
+	//     (CPlayerResource is FL_EDICT_ALWAYS): ping, score, deaths, connected,
+	//     team, alive and health for every player. A change in score, deaths,
+	//     team or health is someone doing something, anywhere on the map.
+	//  2. Sounds. The server sends a player's footsteps exactly to the clients
+	//     that can hear but not see them (CBasePlayer::PlayStepSound: PAS minus
+	//     PVS), with the player's entity index and position; gunfire and other
+	//     entity sounds reach the PAS too. The engine's sound system holds them
+	//     while they play: IEngineSound::GetActiveSounds lists them.
+	//
+	// Both are read here, from the menu state's ticks, on the game's own thread.
+
+	// The player resource: arrays of MAX_PLAYERS+1 entries, found by name in the
+	// receive table of whichever entity carries them.
+	struct ResourceArray
+	{
+		const char* name;
+		int base = -1;    // offset of element 0 in the entity
+		int stride = 0;   // between elements (4 for ints, 1 for bools)
+		bool isBool = false;
+	};
+	struct ResourceLayout
+	{
+		ResourceArray ping{ "m_iPing" }, score{ "m_iScore" }, deaths{ "m_iDeaths" }, connected{ "m_bConnected", -1, 0, true },
+			team{ "m_iTeam" }, alive{ "m_bAlive", -1, 0, true }, health{ "m_iHealth" };
+		const void* cls = nullptr;
+		int index = -1;   // the resource entity's index
+		bool ok = false;
+	};
+	ResourceLayout g_res;
+	std::string g_resWhy = "not looked up yet";
+
+	// The array prop itself (a DPT_DataTable of elements "000", "001"...), with the
+	// offset of its table in the entity.
+	const RecvProp* FindArrayProp(const RecvTable* t, const char* want, int base, int depth, int& at)
+	{
+		if (!Plausible(t) || depth > 16 || t->nProps < 0 || t->nProps > 4096 || !Plausible(t->props))
+			return nullptr;
+		for (int i = 0; i < t->nProps; ++i)
+		{
+			const RecvProp& p = t->props[i];
+			if (!PlausibleText(p.name))
+				return nullptr;
+			if (std::strcmp(p.name, want) == 0 && p.type == kDptDataTable && Plausible(p.dataTable))
+				return at = base + p.offset, &p;
+			if (p.type == kDptDataTable && p.dataTable)
+				if (const RecvProp* r = FindArrayProp(p.dataTable, want, base + p.offset, depth + 1, at))
+					return r;
+		}
+		return nullptr;
+	}
+
+	// Element 0's offset and the stride, from the array's own element props.
+	bool ResolveArray(const RecvTable* table, ResourceArray& a)
+	{
+		int at = 0;
+		const RecvProp* p = FindArrayProp(table, a.name, 0, 0, at);
+		if (!p)
+			return false;
+		const RecvTable* elems = p->dataTable;
+		if (!Plausible(elems) || elems->nProps < 33 || elems->nProps > 300 || !Plausible(elems->props))
+			return false;
+		int e0 = elems->props[0].offset, e1 = elems->props[1].offset, e2 = elems->props[2].offset;
+		int stride = e1 - e0;
+		if ((stride != 4 && stride != 1) || e2 - e1 != stride)
+			return false;
+		a.base = at + e0;
+		a.stride = stride;
+		return a.base > 0 && a.base < 0x10000;
+	}
+
+	int ReadArray(const void* ent, const ResourceArray& a, int index)
+	{
+		if (a.base < 0)
+			return INT32_MIN;
+		const char* p = reinterpret_cast<const char*>(ent) + a.base + index * a.stride;
+		if (a.stride == 1)
+			return static_cast<unsigned char>(*p);
+		int v;
+		std::memcpy(&v, p, sizeof v);
+		return v;
+	}
+
+	// The entity carrying the player resource, and its arrays; false with a reason.
+	bool FindResource(void* list, std::string& why)
+	{
+		int highest = VCall<int>(list, 6);
+		if (highest < 1 || highest > 8192)
+			return why = "entity list answered nonsense", false;
+		// Still the same entity as last time?
+		if (g_res.ok && g_res.index >= 1 && g_res.index <= highest)
+			if (void* net = VCall<void*>(list, 0, g_res.index); net && Plausible(net) && VCall<const void*>(net, 2) == g_res.cls)
+				return true;
+		g_res = ResourceLayout{};
+		for (int i = 1; i <= highest && i <= 8192; ++i)
+		{
+			void* net = VCall<void*>(list, 0, i);
+			if (!net || !Plausible(net))
+				continue;
+			const void* cls = VCall<const void*>(net, 2);
+			if (!Plausible(cls))
+				continue;
+			const RecvTable* table = reinterpret_cast<const RecvTable* const*>(cls)[3];
+			ResourceArray ping{ "m_iPing" };
+			if (!Plausible(table) || !ResolveArray(table, ping))
+				continue;
+			// Found: the rest of the arrays from the same table (any may be missing).
+			g_res.ping = ping;
+			ResolveArray(table, g_res.score);
+			ResolveArray(table, g_res.deaths);
+			ResolveArray(table, g_res.connected);
+			ResolveArray(table, g_res.team);
+			ResolveArray(table, g_res.alive);
+			ResolveArray(table, g_res.health);
+			g_res.cls = cls;
+			g_res.index = i;
+			g_res.ok = true;
+			char buf[256];
+			std::snprintf(buf, sizeof buf, "ok: %s #%d (ping %d/%d score %d deaths %d connected %d team %d alive %d health %d)",
+				ClassName(cls) ? ClassName(cls) : "?", i, g_res.ping.base, g_res.ping.stride, g_res.score.base, g_res.deaths.base,
+				g_res.connected.base, g_res.team.base, g_res.alive.base, g_res.health.base);
+			g_resWhy = buf;
+			return true;
+		}
+		return why = "no entity carries the player resource", false;
+	}
+
+	// observer.NativeResource() -> { [index] = {ping, score, deaths, team, alive, health} } for connected
+	// players, or nil, reason. Values the layout didn't have are left out.
+	LUA_FUNCTION(NativeResource)
+	{
+		void* list = GameInterface(kClientLibs, "VClientEntityList003");
+		std::string why;
+		if (!list)
+			why = "no client entity list";
+		else if (FindResource(list, why))
+		{
+			void* ent = VCall<void*>(list, 3, g_res.index);
+			if (!Plausible(ent))
+				why = "the resource entity went away";
+			else
+			{
+				LUA->CreateTable();
+				int n = 0;
+				for (int i = 1; i <= 128; ++i)
+				{
+					int connected = ReadArray(ent, g_res.connected, i);
+					if (connected != INT32_MIN && connected != 1)
+						continue;
+					auto put = [&](const char* k, const ResourceArray& a, int lo, int hi) {
+						int v = ReadArray(ent, a, i);
+						if (v != INT32_MIN && v >= lo && v <= hi)
+						{
+							LUA->PushNumber(v);
+							LUA->SetField(-2, k);
+						}
+					};
+					LUA->PushNumber(i);
+					LUA->CreateTable();
+					put("ping", g_res.ping, 0, 10000);
+					put("score", g_res.score, -1000000, 1000000);
+					put("deaths", g_res.deaths, -1000000, 1000000);
+					put("team", g_res.team, -10, 100000);
+					put("alive", g_res.alive, 0, 1);
+					put("health", g_res.health, -100000, 1000000);
+					LUA->SetTable(-3);
+					++n;
+				}
+				return 1;
+			}
+		}
+		LUA->PushNil();
+		LUA->PushString(why.c_str());
+		return 2;
+	}
+
+	// observer.NativeResourceInfo() -> the layout found, or why not
+	LUA_FUNCTION(NativeResourceInfo)
+	{
+		LUA->PushString(g_resWhy.c_str());
+		return 1;
+	}
+
+	// --- sounds -------------------------------------------------------------------
+	//
+	// IEngineSound (engine, "IEngineSoundClient003"; no virtual destructor):
+	// GetActiveSounds is slot 17 (PrecacheSound 0 ... SetVolumeByGuid 16). It
+	// fills a CUtlVector<SndInfo_t> with the sounds playing now. The vector's
+	// memory is grown by the engine's own allocator, so it's kept and reused,
+	// never freed here (it stops growing once big enough).
+	constexpr int kGetActiveSounds = 17;
+	struct Vec3 { float x, y, z; };
+	struct SndInfo
+	{
+		int guid;
+		void* filename;
+		int source;
+		int channel;
+		int speaker;
+		float volume;
+		float lastVolume;
+		float radius;
+		int pitch;
+		Vec3* origin;
+		Vec3* direction;
+		bool updatePositions, isSentence, dryMix, speakerFlag, specialDsp, fromServer;
+	};
+	struct SoundVector // CUtlVector<SndInfo_t>: CUtlMemory { T*, int alloc, int grow }, int size, T* elements
+	{
+		SndInfo* memory = nullptr;
+		int allocated = 0;
+		int grow = 0;
+		int size = 0;
+		SndInfo* elements = nullptr;
+	};
+	SoundVector g_sounds;
+
+	// A sound heard from a player: when, which entity, where.
+	struct Heard
+	{
+		double t;
+		int source;
+		float x, y, z;
+	};
+	std::vector<Heard> g_heard;      // since the last TakeSounds
+	std::vector<int> g_seenGuids;    // sounds already recorded (each is reported once)
+	std::string g_soundWhy = "not polled yet";
+	bool g_soundBad = false;
+	long long AgeSeconds(const std::string& path); // below
+	constexpr long long kSoundBadRetrySeconds = 7LL * 24 * 3600;
+
+	// Sound reads are cross-checked only by their own plausibility, so a crash
+	// while trying them (a GMod build whose interface differs) must turn them off
+	// for good: "pending" before the first call, "ok" after it; a "pending" left
+	// by a crash reads as "bad" at the next start (GMOD_MODULE_OPEN).
+	std::string SoundStatePath()
+	{
+		std::string dir = Dir();
+		return dir.empty() ? std::string() : dir + "/sound-state-1";
+	}
+
+	void WriteSoundState(const char* s)
+	{
+		std::string path = SoundStatePath();
+		if (FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "wb"))
+		{
+			std::fputs(s, f);
+			std::fclose(f);
+		}
+	}
+
+	double NowSeconds()
+	{
+		struct timespec ts;
+		timespec_get(&ts, TIME_UTC);
+		return static_cast<double>(ts.tv_sec) + ts.tv_nsec / 1e9;
+	}
+
+	// observer.PollSounds() -> sounds recorded this call, or nil, reason. Call it often (every frame).
+	LUA_FUNCTION(PollSounds)
+	{
+		if (g_soundBad)
+		{
+			LUA->PushNil();
+			LUA->PushString(g_soundWhy.c_str());
+			return 2;
+		}
+		static bool checked = false;
+		if (!checked)
+		{
+			checked = true;
+			std::string path = SoundStatePath();
+			std::string state = path.empty() ? std::string() : ReadFile(path);
+			if (state.rfind("bad", 0) == 0 && AgeSeconds(path) <= kSoundBadRetrySeconds)
+			{
+				g_soundBad = true;
+				g_soundWhy = "off: " + state;
+				LUA->PushNil();
+				LUA->PushString(g_soundWhy.c_str());
+				return 2;
+			}
+		}
+		void* snd = GameInterface(kEngineLibs, "IEngineSoundClient003");
+		if (!snd || !Plausible(snd))
+		{
+			g_soundWhy = "no IEngineSoundClient003";
+			LUA->PushNil();
+			LUA->PushString(g_soundWhy.c_str());
+			return 2;
+		}
+		static bool tried = false;
+		if (!tried)
+			WriteSoundState("pending");
+		g_sounds.size = 0;
+		VCall<void, SoundVector*>(snd, kGetActiveSounds, &g_sounds);
+		// The answer must look like a sound list, or it's never trusted again.
+		bool sane = g_sounds.size >= 0 && g_sounds.size <= 4096 && g_sounds.allocated >= g_sounds.size &&
+			(g_sounds.size == 0 || Plausible(g_sounds.memory));
+		for (int i = 0; sane && i < g_sounds.size; ++i)
+		{
+			const SndInfo& s = g_sounds.memory[i];
+			sane = s.source >= -1 && s.source <= 16384 && s.pitch >= 0 && s.pitch <= 255 && std::isfinite(s.volume) &&
+				(s.origin == nullptr || PlausibleFloats(&s.origin->x));
+		}
+		if (!sane)
+		{
+			g_soundBad = true;
+			g_soundWhy = "bad: the sound list didn't look like one";
+			WriteSoundState(g_soundWhy.c_str());
+			LUA->PushNil();
+			LUA->PushString(g_soundWhy.c_str());
+			return 2;
+		}
+		if (!tried)
+		{
+			tried = true;
+			WriteSoundState("ok");
+		}
+		double t = NowSeconds();
+		int added = 0;
+		for (int i = 0; i < g_sounds.size; ++i)
+		{
+			const SndInfo& s = g_sounds.memory[i];
+			if (s.source < 1 || s.source > 128 || !s.origin)
+				continue; // players only (entity indices 1..maxplayers)
+			if (std::find(g_seenGuids.begin(), g_seenGuids.end(), s.guid) != g_seenGuids.end())
+				continue;
+			g_seenGuids.push_back(s.guid);
+			if (g_seenGuids.size() > 4096)
+				g_seenGuids.erase(g_seenGuids.begin(), g_seenGuids.begin() + 2048);
+			Vec3 o = *s.origin;
+			if (!(std::isfinite(o.x) && std::fabs(o.x) < 65536 && std::isfinite(o.y) && std::fabs(o.y) < 65536 && std::isfinite(o.z) && std::fabs(o.z) < 65536))
+				continue;
+			if (g_heard.size() < 20000)
+				g_heard.push_back({ t, s.source, o.x, o.y, o.z });
+			++added;
+		}
+		g_soundWhy = "ok";
+		LUA->PushNumber(added);
+		return 1;
+	}
+
+	// observer.TakeSounds() -> { {t, source, x, y, z}, ... } heard since the last call (and clears them)
+	LUA_FUNCTION(TakeSounds)
+	{
+		LUA->CreateTable();
+		int n = 0;
+		for (const Heard& h : g_heard)
+		{
+			LUA->PushNumber(++n);
+			LUA->CreateTable();
+			LUA->PushNumber(h.t); LUA->SetField(-2, "t");
+			LUA->PushNumber(h.source); LUA->SetField(-2, "source");
+			LUA->PushNumber(h.x); LUA->SetField(-2, "x");
+			LUA->PushNumber(h.y); LUA->SetField(-2, "y");
+			LUA->PushNumber(h.z); LUA->SetField(-2, "z");
+			LUA->SetTable(-3);
+		}
+		g_heard.clear();
+		return 1;
+	}
+
+	// observer.SoundInfo() -> "ok", or why the sound reads are off
+	LUA_FUNCTION(SoundInfo)
+	{
+		LUA->PushString(g_soundWhy.c_str());
+		return 1;
+	}
+
 	// observer.NativeInfo() -> what the last read saw (local player, player class, entities)
 	LUA_FUNCTION(NativeInfo)
 	{
@@ -738,6 +1114,11 @@ GMOD_MODULE_OPEN()
 				std::fputs("bad (the game went down during the check)", f);
 				std::fclose(f);
 			}
+		// The same for the first sound read.
+		std::string soundPath = SoundStatePath();
+		std::string soundState = soundPath.empty() ? std::string() : ReadFile(soundPath);
+		if (soundState.rfind("pending", 0) == 0)
+			WriteSoundState("bad (the game went down during the first sound read)");
 	}
 	{
 		std::string dir = Dir();
@@ -776,6 +1157,16 @@ GMOD_MODULE_OPEN()
 	LUA->SetField(-2, "NativeState");
 	LUA->PushCFunction(SetNativeState);
 	LUA->SetField(-2, "SetNativeState");
+	LUA->PushCFunction(NativeResource);
+	LUA->SetField(-2, "NativeResource");
+	LUA->PushCFunction(NativeResourceInfo);
+	LUA->SetField(-2, "NativeResourceInfo");
+	LUA->PushCFunction(PollSounds);
+	LUA->SetField(-2, "PollSounds");
+	LUA->PushCFunction(TakeSounds);
+	LUA->SetField(-2, "TakeSounds");
+	LUA->PushCFunction(SoundInfo);
+	LUA->SetField(-2, "SoundInfo");
 	LUA->PushString(kSamplerLua);
 	LUA->SetField(-2, "SAMPLER");
 	LUA->SetField(-2, "observer");

@@ -42,7 +42,11 @@ This page says who it is, so anyone who wants to can check.
   This is everything any client receives.
 - If your server's anticheat stops that script, later visits run no code in your server's Lua at
   all. They run the game's `status` command, which gives the scoreboard: pings and connection times.
-  They also read the player positions the engine already holds for its view, from its own module.
+  They also read, from the observer's own module and only what the game already received:
+  - the player positions the engine holds for players in its view;
+  - the footsteps and other sounds the server sent it (the server sends footsteps to every
+    player who can hear them);
+  - the scoreboard data every client gets: score, deaths, team and health.
 - It downloads your content like any player, with low texture quality, and skips models,
   materials and sounds unless your map needs them.
 
@@ -50,7 +54,8 @@ This page says who it is, so anyone who wants to can check.
 
 Counts only. For each visit:
 - how many players were there, how many it could see, and how many stood still;
-- how many showed any activity;
+- how many showed any activity: seen moving, heard walking, or whose score, deaths, team or
+  health changed;
 - how many kept a flat ping under 15 ms the whole visit;
 - the largest group that joined within the same two minutes, and how long after the earliest
   join that group arrived;
@@ -58,9 +63,14 @@ Counts only. For each visit:
   or `STEAM_ID_PENDING` for most of the visit;
 - the server's own public player count before, during and after the visit.
 
-No names, SteamIDs, chat, or positions leave the observer's machine. While a visit runs, the
-console log, which holds the `status` tables, stays on that machine, and it is cleared before the
-next visit.
+- how many of the public Steam profiles connected for 10 minutes or more Steam showed playing
+  Garry's Mod on this server, and how many it showed playing something else.
+
+To check that last point, the SteamIDs of players connected for 10 minutes or more go to Meowy
+Network's backend once per visit. The backend asks Steam's public profile API where each
+account is playing and keeps only the two counts. The IDs aren't stored or logged anywhere.
+No names, chat or positions leave the observer's machine. While a visit runs, the console log,
+which holds the `status` tables, stays on that machine, and it is cleared before the next visit.
 
 A visit labels the server in one of three ways:
 - **Verified** only on positive evidence. The visit must check most of the listed players and
