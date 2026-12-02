@@ -553,6 +553,32 @@ export function statusRuns(text) {
   return runs.filter((r) => r.rows.size > 0 || r.bots > 0 || r.dupes > 0);
 }
 
+// Steam's presence check (backend) asks where each account is playing. Only
+// accounts connected this long: Steam's status lags a fresh join by minutes.
+const PRESENCE_MIN_SECONDS = 600;
+const PRESENCE_MAX_IDS = 256;
+
+/** "STEAM_0:1:1234" (or STEAM_1) as a SteamID64 string, or null. */
+export function steamId64(id) {
+  const m = /^STEAM_[01]:([01]):(\d{1,10})$/.exec(id || '');
+  if (!m) return null;
+  return String(76561197960265728n + BigInt(m[2]) * 2n + BigInt(m[1]));
+}
+
+/** SteamID64s of the accounts in the fullest table connected PRESENCE_MIN_SECONDS+, deduplicated. */
+export function steamIdsOf(runs) {
+  const fullest = runs.reduce((best, r) => (!best || r.rows.size > best.rows.size ? r : best), null);
+  if (!fullest) return [];
+  const out = new Set();
+  for (const [id, row] of fullest.rows) {
+    if (!Number.isInteger(row.secs) || row.secs < PRESENCE_MIN_SECONDS) continue;
+    const id64 = steamId64(id);
+    if (id64) out.add(id64);
+    if (out.size >= PRESENCE_MAX_IDS) break;
+  }
+  return [...out];
+}
+
 /**
  * The largest group of join moments within JOIN_WINDOW of each other, and how
  * long after the oldest join it began (a restart's batch begins at the oldest).
@@ -875,12 +901,21 @@ async function visit(job) {
         // Only when every read was proven fresh (the menu leaves it out otherwise).
         if (Number.isInteger(n.moved) && n.moved + n.still <= n.visible) result.moved = n.moved;
       }
+      // Activity of players we couldn't see (footsteps heard, score/deaths/
+      // team/health changes) plus those seen moving: counts only.
+      const act = done.activity;
+      if (act && ['heard', 'heardMoving', 'changed', 'activeAny', 'tracked'].every((k) => Number.isInteger(act[k]) && act[k] >= 0 && act[k] <= 1024)) {
+        Object.assign(result, { heard: act.heard, heardMoving: act.heardMoving, changed: act.changed, activeAny: act.activeAny, tracked: act.tracked });
+      }
       // The menu has disconnected us by now: the count once we're gone.
       await sleep(A2S_AFTER_MS);
       const after = (await a2sInfo(job.address))?.players;
       Object.assign(result, a2sFields(a2s, joinBefore, after));
-      if (!job.local) await api('POST', '/result', result);
-      log('visit_done', { ...result, ...(n && n.check ? { nativeCheck: n.check } : {}) });
+      // The accounts for Steam's presence check go to the backend with the
+      // result and nowhere else: not into this log.
+      const steamIds = steamIdsOf(runs);
+      if (!job.local) await api('POST', '/result', steamIds.length ? { ...result, steamIds } : result);
+      log('visit_done', { ...result, steamIdsSent: steamIds.length, ...(n && n.check ? { nativeCheck: n.check } : {}) });
       return;
     }
     const result = { id: job.id, address: job.address };

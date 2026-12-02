@@ -1,7 +1,22 @@
 // node --test observer/supervisor/status.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statusRuns, statusResult, connectedSeconds, joinCluster, a2sFields } from './supervisor.mjs';
+import { statusRuns, statusResult, connectedSeconds, joinCluster, a2sFields, steamId64, steamIdsOf } from './supervisor.mjs';
+
+test('SteamID64s for the presence check: valid ids connected 10 min+, once each', () => {
+  assert.equal(steamId64('STEAM_0:1:1234'), '76561197960268197');
+  assert.equal(steamId64('STEAM_1:0:7'), '76561197960265742');
+  assert.equal(steamId64('STEAM_ID_LAN'), null);
+  const table = [
+    '# userid name uniqueid connected ping loss state',
+    '#  2 "Old" STEAM_0:1:1234 1:00:00 50 0 active',
+    '#  3 "New" STEAM_0:0:99 5:00 50 0 active',
+    '#  4 "Lan" STEAM_ID_LAN 1:00:00 50 0 active',
+    '#  5 "Dup" STEAM_0:1:1234 1:00:00 50 0 active',
+    '#  6 "Joining" STEAM_0:0:5 spawning',
+  ].join('\n');
+  assert.deepEqual(steamIdsOf(statusRuns(table)), ['76561197960268197']);
+});
 
 // One `status` table as the GMod client prints it, with these pings for four
 // accounts, a bot, and a fifth account only in some runs.
