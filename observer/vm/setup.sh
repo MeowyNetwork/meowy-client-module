@@ -221,6 +221,9 @@ Environment=MEOWY_OBSERVER_DIR=$SHARED
 # job folder (the ~/.meowy-observer link points at nothing in there) and the
 # module never starts.
 Environment=PRESSURE_VESSEL_FILESYSTEMS_RW=$SHARED
+# No sound card in the VM: a dummy audio device, so the game's sound system
+# runs (muted) and holds the sounds the server sends (observer.cpp PollSounds).
+Environment=SDL_AUDIODRIVER=dummy
 # Shared memory Steam left behind (it doesn't clean up when it dies). Seen
 # 2026-11-27: 10,533 leftovers filled /dev/shm (7.9 GB), after which Steam died
 # with SIGBUS 12 s into every start, 9,451 times over five days. Nothing of

@@ -50,8 +50,12 @@ const LAUNCH_TIMEOUT_MS = 3 * 60 * 1000;
 // servers they're most of the game's memory (6.6 GB seen on one).
 // +cl_downloadfilter mapsonly: of a server's own downloads (models, materials,
 // sounds) take only the map, which joining needs. Lua files always come.
+// No -nosound: footsteps of players out of view reach the game only as sounds
+// (observer.cpp PollSounds), and -nosound leaves the sound system empty (seen
+// 2026-12-02: a 90-player visit heard nobody). Muted instead (+volume 0); the
+// VM has no sound card, so observer-desktop sets SDL_AUDIODRIVER=dummy.
 const GAME_ARGS = [
-  '-applaunch', '4000', '-condebug', '-windowed', '-w', '800', '-h', '600', '-nosound', '-nojoy',
+  '-applaunch', '4000', '-condebug', '-windowed', '-w', '800', '-h', '600', '+volume', '0', '-nojoy',
   '+fps_max', '15', '+mat_queue_mode', '0', '+mat_picmip', '2', '+cl_downloadfilter', 'mapsonly',
 ];
 const CONSOLE_LOG =
