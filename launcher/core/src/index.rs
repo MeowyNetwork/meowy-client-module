@@ -28,7 +28,7 @@ pub struct Server {
     pub bots: u32,
     /// 1 password, 0 none, -1 unknown.
     pub password: i8,
-    /// "fake", "verified", "unverified" or "".
+    /// "fake", "verified", "unverified", "suspicious", "checked" or "".
     pub honest: String,
     /// A fake's real player count, -1 otherwise.
     pub real: i32,
@@ -109,7 +109,7 @@ pub fn parse(json: &[u8]) -> Result<Index, String> {
             bots: count(b),
             password: int(get(pw)).clamp(-1, 1) as i8,
             honest: match get(h).and_then(|v| v.as_str()) {
-                Some(s @ ("fake" | "verified" | "unverified")) => s.into(),
+                Some(s @ ("fake" | "verified" | "unverified" | "suspicious" | "checked")) => s.into(),
                 _ => String::new(),
             },
             real: int(get(r)).clamp(-1, 1000) as i32,

@@ -48,15 +48,35 @@ This page says who it is, so anyone who wants to can check.
 
 ## What it keeps
 
-Counts only. For each visit: how many players were there, how many it could see, how many stood
-still, how many showed any activity, and how many kept a flat ping under 15 ms the whole visit.
-No names, SteamIDs, chat, or positions leave the observer's machine. While a visit runs, the
-console log, which holds the `status` tables, stays on that machine, and it is cleared before the next visit.
+Counts only. For each visit:
+- how many players were there, how many it could see, and how many stood still;
+- how many showed any activity;
+- how many kept a flat ping under 15 ms the whole visit;
+- the largest group that joined within the same two minutes, and how long after the earliest
+  join that group arrived;
+- how many connections had a SteamID no real client can have: the same ID twice, `STEAM_ID_LAN`,
+  or `STEAM_ID_PENDING` for most of the visit;
+- the server's own public player count before, during and after the visit.
 
-A server is marked only on clear evidence: at least 6 players, and at least 30% of those it could
-judge, either standing still for ten minutes or idle on a flat ping that never moved. What the
-observer measures is in this repository's `observer/`; the thresholds are in Meowy Network's
-website backend.
+No names, SteamIDs, chat, or positions leave the observer's machine. While a visit runs, the
+console log, which holds the `status` tables, stays on that machine, and it is cleared before the
+next visit.
+
+A visit labels the server in one of three ways:
+- **Verified** only on positive evidence. The visit must check most of the listed players and
+  see at least half of them doing something. The label lasts 48 hours.
+- **Checked**, with no badge, when the visit found nothing wrong but couldn't confirm the count.
+- **Fake** only on clear evidence. Examples:
+  - The server lists more players than are connected.
+  - SteamIDs that no real client can have.
+  - The public count drops while the observer is in and comes back after it leaves.
+  - A block of at least 6 players, and at least 30% of those it could judge, idle on a flat ping
+    that never moved.
+  - Standing still for ten minutes, but only together with another sign, such as a large group
+    that joined together long after the server's other players.
+
+What the observer measures is in this repository's `observer/`; the thresholds are in Meowy
+Network's website backend.
 
 ## Opting out
 

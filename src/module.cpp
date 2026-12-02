@@ -4620,7 +4620,7 @@ local function verdictOf(address)
 	local m = mine[address]
 	if m and SysTime() - m.at < RECHECK then
 		if m.verdict ~= "ok" then return m end
-		if r and (r.verdict == "verified" or (r.verdict == "unverified" and r.source == "observer")) then return r end
+		if r and r.source == "observer" and (r.verdict == "verified" or r.verdict == "unverified" or r.verdict == "suspicious" or r.verdict == "checked") then return r end
 		return nil
 	end
 	return r
@@ -4628,7 +4628,9 @@ end
 
 local function tagFor(v)
 	if v.verdict == "fake" then return "[FAKE - " .. tostring(v.real) .. " real] " end
-	if v.verdict == "verified" then return "[VERIFIED] " end -- the observer joined and saw nothing fake
+	if v.verdict == "verified" then return "[VERIFIED] " end -- the observer saw most of the listed players active
+	if v.verdict == "suspicious" then return "[SUSPICIOUS] " end -- signs of padding, not enough for fake
+	-- "checked" has no tag: visited, nothing wrong found, count not confirmed (its "Why?" says so).
 	if v.verdict == "unverified" then
 		-- A hidden list is a fact, not an accusation: big servers block the query against floods.
 		-- Neither is a server that refuses the observer ("blocks automated checks": VPN/hosting blocks).
@@ -4641,7 +4643,7 @@ end
 -- ones, never hidden: added to the browser's rank, where lower is better.
 local UNVERIFIED_RANK = 40
 local function rankPenalty(v)
-	return v and v.verdict == "unverified" and UNVERIFIED_RANK or 0
+	return v and (v.verdict == "unverified" or v.verdict == "suspicious") and UNVERIFIED_RANK or 0
 end
 
 -- Separate from the verdicts: plenty of honest DarkRP servers are mostly AFK,

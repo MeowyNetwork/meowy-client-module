@@ -113,7 +113,7 @@ function M.indexRowsStep(job, n)
 				quiet = q == 0,
 				lat = la and lo and la / 10 or nil,
 				lon = la and lo and lo / 10 or nil,
-				h = (h == "fake" or h == "verified" or h == "unverified") and h or nil,
+				h = (h == "fake" or h == "verified" or h == "unverified" or h == "suspicious" or h == "checked") and h or nil,
 				real = int(cell(r, cr), 0, 4096),
 			}
 		end
@@ -136,6 +136,8 @@ function M.indexTag(s)
 	if s.h == "fake" and s.real then return "FAKE - " .. s.real .. " real" end
 	if s.h == "verified" then return "VERIFIED" end
 	if s.h == "unverified" then return "UNVERIFIED" end
+	if s.h == "suspicious" then return "SUSPICIOUS" end
+	-- "checked" carries no badge: visited, nothing wrong found, count not confirmed.
 	return nil
 end
 
@@ -154,7 +156,11 @@ function M.why(v)
 		head = tonumber(v.real) and T("Marked fake: about {0} of its players are real.", math.floor(tonumber(v.real)))
 			or T("Marked fake: its player count doesn't hold up.")
 	elseif v.verdict == "verified" then
-		head = T("Verified: the count was checked from inside the server and nothing fake was found.")
+		head = T("Verified: a visit inside the server saw most of its listed players active.")
+	elseif v.verdict == "suspicious" then
+		head = T("Suspicious: a visit inside the server saw signs of a padded count, not enough to call it fake.")
+	elseif v.verdict == "checked" then
+		head = T("Checked: a visit inside the server found nothing fake, but couldn't confirm the count. No badge.")
 	elseif v.verdict == "unverified" then
 		if first:find("hidden", 1, true) then
 			head = T("Its player list is hidden, so the count can't be checked. Many big servers hide it against floods: "
