@@ -249,6 +249,7 @@ end
 -- to everyone wherever they stand. Per player index, over the whole visit:
 --   activity[index] = { sounds, first = {x,y,z}, spread, changes, last = {score, deaths, team, health} }
 local activity, activityWhy, myIndex = {}, nil, nil
+local HEALTH_HIT = 15
 
 local function activityReset() activity, activityWhy = {}, nil end
 
@@ -283,9 +284,13 @@ local function activitySample()
 			local a = activityOf(i)
 			local last = a.last
 			if last then
-				for _, k in ipairs({ "score", "deaths", "team", "health" }) do
+				for _, k in ipairs({ "score", "deaths", "team" }) do
 					if r[k] ~= nil and last[k] ~= nil and r[k] ~= last[k] then a.changes = a.changes + 1 end
 				end
+				-- Health only as damage: a drop of HEALTH_HIT or more within a second.
+				-- Small drops are hunger ticks (DarkRP starves idle players too), and
+				-- rises can be a regeneration addon: neither is anyone doing anything.
+				if r.health ~= nil and last.health ~= nil and last.health - r.health >= HEALTH_HIT then a.changes = a.changes + 1 end
 			end
 			a.last = { score = r.score, deaths = r.deaths, team = r.team, health = r.health }
 		end
