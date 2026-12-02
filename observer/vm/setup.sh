@@ -221,6 +221,11 @@ Environment=MEOWY_OBSERVER_DIR=$SHARED
 # job folder (the ~/.meowy-observer link points at nothing in there) and the
 # module never starts.
 Environment=PRESSURE_VESSEL_FILESYSTEMS_RW=$SHARED
+# Shared memory Steam left behind (it doesn't clean up when it dies). Seen
+# 2026-11-27: 10,533 leftovers filled /dev/shm (7.9 GB), after which Steam died
+# with SIGBUS 12 s into every start, 9,451 times over five days. Nothing of
+# $GAME's runs at this point (the last start of this unit is gone), so all of it goes.
+ExecStartPre=-/usr/bin/find /dev/shm -maxdepth 1 -user $GAME -delete
 ExecStartPre=/bin/bash -c 'Xvfb :99 -screen 0 1600x900x24 -nolisten tcp & sleep 2; openbox & x11vnc -display :99 -forever -shared -localhost -rfbport 5900 -nopw -quiet & websockify --web /usr/share/novnc 127.0.0.1:6080 localhost:5900 >/dev/null 2>&1 &'
 ExecStart=/usr/local/bin/steam -no-browser
 # Steam and the game (with their browsers) can outgrow the VM; past this the
@@ -238,7 +243,12 @@ cat > /etc/systemd/system/observer.service <<EOF
 [Unit]
 Description=Meowy observer: the supervisor (as $VISOR), which runs GMod's visits
 After=observer-desktop.service
-Requires=observer-desktop.service
+# Wants, not Requires: with Requires every restart of the desktop (Steam dying)
+# stopped the supervisor mid-visit, before it could report, so a Steam crash
+# loop looked from the backend like visits handed out and never answered (five
+# days unnoticed, 2026-11-27). The supervisor copes with Steam being gone itself
+# (restartSteam, launch_paused) and reports each visit's failure.
+Wants=observer-desktop.service
 
 [Service]
 User=$VISOR

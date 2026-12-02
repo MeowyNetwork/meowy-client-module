@@ -25,6 +25,7 @@ function foundView(s) {
   parts.push(people + "/" + s.max_players + " players");
   if (fake) parts.push("FAKE: " + s.players + " shown");
   else if (s.honest === "verified") parts.push("verified");
+  else if (s.honest === "suspicious") parts.push("suspicious");
   if (s.location) parts.push(s.location.toUpperCase());
   if (s.password === 1) parts.push("password");
   return { title: s.name || s.address, detail: parts.join(" · "), join: s.password !== 1, up: true };

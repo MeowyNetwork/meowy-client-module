@@ -511,13 +511,24 @@ const FLAT_PING_MAX = 15;
 const FLAT_PING_DRIFT = 1;
 const PRESENT_SHARE = 0.8;
 
+// A group that joined within this many seconds of each other is one batch.
+const JOIN_WINDOW = 120;
+
+/** "2:03:04", "45:10" or "0:30" as seconds, or null. */
+export function connectedSeconds(s) {
+  if (!/^\d+(:\d{1,2}){1,2}$/.test(s || '')) return null;
+  return s.split(':').reduce((n, part) => n * 60 + Number(part), 0);
+}
+
 export function statusRuns(text) {
   const runs = [];
   let run = null;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (/^#\s*userid\s+name/i.test(line)) {
-      run = { bots: 0, rows: new Map() };
+      // rows: one per account (an id's first row); dupes: further rows with an
+      // id already in this table, which no real client can have.
+      run = { bots: 0, rows: new Map(), dupes: 0 };
       runs.push(run);
       continue;
     }
@@ -531,35 +542,74 @@ export function statusRuns(text) {
       run.bots++;
       continue;
     }
+    if (run.rows.has(m[1])) {
+      run.dupes++;
+      continue;
+    }
     // "connected ping loss state [adr]"; a client still connecting lacks the first three.
     const p = m[2].match(/^(\S+)\s+(\d+)\s+(\d+)\s+([a-z]+)/i);
-    run.rows.set(m[1], p ? Number(p[2]) : null);
+    run.rows.set(m[1], { ping: p ? Number(p[2]) : null, secs: p ? connectedSeconds(p[1]) : null });
   }
-  return runs.filter((r) => r.rows.size > 0 || r.bots > 0);
+  return runs.filter((r) => r.rows.size > 0 || r.bots > 0 || r.dupes > 0);
+}
+
+/**
+ * The largest group of join moments within JOIN_WINDOW of each other, and how
+ * long after the oldest join it began (a restart's batch begins at the oldest).
+ * @param {number[]} secs connected times from one table
+ */
+export function joinCluster(secs) {
+  const joins = secs.map((s) => -s).sort((a, b) => a - b); // oldest first
+  let best = 0;
+  let start = 0;
+  for (let i = 0, j = 0; j < joins.length; j++) {
+    while (joins[j] - joins[i] > JOIN_WINDOW) i++;
+    if (j - i + 1 > best) {
+      best = j - i + 1;
+      start = joins[i];
+    }
+  }
+  return { timed: joins.length, joinCluster: best, joinClusterAge: joins.length ? Math.round(start - joins[0]) : 0 };
 }
 
 export function statusResult(runs) {
   const seen = new Map(); // id -> { n, min, max }
   for (const r of runs) {
-    for (const [id, ping] of r.rows) {
+    for (const [id, row] of r.rows) {
       const s = seen.get(id) || { n: 0, min: Infinity, max: -Infinity };
       s.n++;
-      if (ping != null) {
-        s.min = Math.min(s.min, ping);
-        s.max = Math.max(s.max, ping);
+      if (row.ping != null) {
+        s.min = Math.min(s.min, row.ping);
+        s.max = Math.max(s.max, row.ping);
       }
       seen.set(id, s);
     }
   }
   let judged = 0;
   let flat = 0;
-  for (const s of seen.values()) {
+  let invalid = 0;
+  for (const [id, s] of seen) {
     if (s.n < runs.length * PRESENT_SHARE) continue;
     judged++;
-    if (s.max > 0 && s.max <= FLAT_PING_MAX && s.max - s.min <= FLAT_PING_DRIFT) flat++;
+    // Ping 0 counts too: a fake client answering 0 is as flat as one at 5.
+    if (s.max >= 0 && s.max <= FLAT_PING_MAX && s.max - s.min <= FLAT_PING_DRIFT) flat++;
+    // A LAN id on a public server, or still "pending" Steam's check most of the visit.
+    if (/^STEAM_ID_(LAN|PENDING)$/i.test(id)) invalid++;
   }
-  const players = runs.reduce((m, r) => Math.max(m, r.rows.size), 0);
-  return { mode: 'status', players, judged, flat, samples: runs.length };
+  const dupes = runs.reduce((m, r) => Math.max(m, r.dupes || 0), 0);
+  const players = runs.reduce((m, r) => Math.max(m, r.rows.size + (r.dupes || 0)), 0);
+  // Join moments from the fullest table (all times in one table are read together).
+  const fullest = runs.reduce((best, r) => (!best || r.rows.size > best.rows.size ? r : best), null);
+  const secs = fullest ? [...fullest.rows.values()].map((row) => row.secs).filter((s) => Number.isInteger(s)) : [];
+  return {
+    mode: 'status',
+    players,
+    judged,
+    flat,
+    samples: runs.length,
+    badIds: Math.min(players, dupes + invalid),
+    ...(secs.length ? joinCluster(secs) : {}),
+  };
 }
 
 // --- the server's own A2S answer ---------------------------------------------
@@ -683,7 +733,9 @@ async function fullDownloads() {
 
 // The A2S fields of a result: the median answer while we were in, and the
 // count before and right after we joined (a real list rises by one: us).
-export function a2sFields(samples, joinBefore) {
+// And the count once we've left: a list that dipped while we were in and came
+// back afterwards is hiding its fakes from the observer (cloaking).
+export function a2sFields(samples, joinBefore, after) {
   const out = {};
   if (samples.length >= 3) {
     out.a2sPlayers = median(samples.map((s) => s.players));
@@ -693,7 +745,38 @@ export function a2sFields(samples, joinBefore) {
     out.joinBefore = joinBefore;
     out.joinAfter = samples[0].players;
   }
+  if (Number.isInteger(after) && out.a2sPlayers !== undefined) out.a2sAfter = after;
   return out;
+}
+
+// How long after leaving the count is read again: long enough for the server
+// to notice we left and put back whatever it hid, short enough that ordinary
+// joins and leaves barely move it.
+const A2S_AFTER_MS = 20 * 1000;
+
+// The visit in progress, kept beside the job folder so a supervisor that was
+// stopped in the middle (the VM, systemd) reports it as failed when it starts
+// again, instead of leaving the backend waiting for an hour. Written as ours,
+// read only if still ours (readChecked), so the game can't forge one.
+const CURRENT_VISIT = path.join(DIR, 'current-visit.json');
+
+async function reportInterrupted() {
+  const f = await readChecked(CURRENT_VISIT, 'ours');
+  if (!f) return;
+  let job = null;
+  try {
+    job = JSON.parse((await f.fh.readFile('utf8')) || 'null');
+  } catch {}
+  await f.fh.close();
+  await fs.rm(CURRENT_VISIT, { force: true });
+  if (!job || typeof job.id !== 'string' || typeof job.address !== 'string' || job.local) return;
+  log('visit_interrupted', { address: job.address });
+  try {
+    await api('POST', '/failed', { id: job.id, address: job.address, error: 'the supervisor restarted during the visit' });
+  } catch (err) {
+    // Usually a 409: the backend restarted too, or gave the visit up already.
+    log('error', { err: err.message });
+  }
 }
 
 async function visit(job) {
@@ -792,7 +875,10 @@ async function visit(job) {
         // Only when every read was proven fresh (the menu leaves it out otherwise).
         if (Number.isInteger(n.moved) && n.moved + n.still <= n.visible) result.moved = n.moved;
       }
-      Object.assign(result, a2sFields(a2s, joinBefore));
+      // The menu has disconnected us by now: the count once we're gone.
+      await sleep(A2S_AFTER_MS);
+      const after = (await a2sInfo(job.address))?.players;
+      Object.assign(result, a2sFields(a2s, joinBefore, after));
       if (!job.local) await api('POST', '/result', result);
       log('visit_done', { ...result, ...(n && n.check ? { nativeCheck: n.check } : {}) });
       return;
@@ -840,6 +926,8 @@ async function main() {
     await sleep(10 * 60 * 1000);
   }
   log('ready', { dir: DIR, api: API, manageGame: MANAGE_GAME, confirm: CONFIRM, gameUser: GAME_USER || undefined });
+  // A visit the last run was stopped in the middle of: tell the backend.
+  await reportInterrupted();
   if (GAME_USER) {
     // The console log is read from here: the game's folders must let this user in.
     await fs.access(GARRYSMOD, fs.constants.R_OK | fs.constants.X_OK).catch((err) =>
@@ -872,7 +960,17 @@ async function main() {
         // backend, and its result only logged.
         const job = (await takeLocalJob()) || (await api('GET', '/next'));
         if (!job || !job.id || !job.address) break;
-        await visit(job);
+        await writeOwn(CURRENT_VISIT, JSON.stringify({ id: job.id, address: job.address, local: Boolean(job.local) }));
+        try {
+          await visit(job);
+        } catch (err) {
+          // Every visit handed out gets an answer: one that threw here is a
+          // failure on our side, reported so the backend frees the server now.
+          await failed(job, `the supervisor failed during the visit: ${err.message}`.slice(0, 200));
+          throw err;
+        } finally {
+          await fs.rm(CURRENT_VISIT, { force: true });
+        }
       }
     } catch (err) {
       log('error', { err: err.message });

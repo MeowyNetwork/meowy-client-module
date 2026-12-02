@@ -1013,12 +1013,20 @@ on Meowy Network's servers.
     mix with the answer to the second.
   - It also downloads Meowy Network's own verdicts (`meowynetwork.com/api/pack/servers`), from a
     crawler that adds Steam's own count and the count's history, and from an observer that joins
-    servers: `[VERIFIED]` means it joined in the last 7 days and saw nothing fake; `[UNVERIFIED]`
-    means the server refused it (a VPN or hosting block), which is not an accusation. Being full, or
-    having a password, doesn't count as refusing when the crawler had seen the server near full or
-    with a password, unless it turns the observer away like that three times since it last got in.
-    Servers marked `[UNVERIFIED]` or `[LIST HIDDEN]` sit slightly lower in the list than
-    otherwise-equal ones; none are hidden.
+    servers:
+    - `[VERIFIED]` means that in the last 48 hours it judged at least 80% of the listed players and saw
+      at least half of them active. A crawl verdict since then removes it.
+    - A visit that found nothing fake but couldn't confirm the count is "checked": no tag, with the
+      reason in the server's details.
+    - `[SUSPICIOUS]` means the visit saw signs of padding (a large group that joined together long
+      after the server's other players) that weren't enough for `FAKE`.
+    - `[UNVERIFIED]` means the server refused the observer (a VPN or hosting block). This isn't an
+      accusation. A server that doesn't answer at all isn't labelled.
+    - Being full, or having a password, doesn't count as refusing when the crawler had seen the
+      server near full or with a password, unless it turns the observer away like that three times
+      since it last got in.
+    - Servers marked `[UNVERIFIED]`, `[SUSPICIOUS]` or `[LIST HIDDEN]` sit slightly lower in the list
+      than otherwise-equal ones. None are hidden.
   - The tags and rank changes reach the list together, in one call to its page a frame. No check
     starts while a join loads or while you're in game; the rest wait for the main menu. A server
     whose second read falls due then is judged on its first read alone, and a second read that

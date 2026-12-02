@@ -56,7 +56,7 @@ GET /api/pack/index   (Accept-Encoding: gzip; If-None-Match)
 | `p`, `x`, `b` | players, max, bots | Steam (bots also from A2S) |
 | `v` | network version as an int, as the pack's own query reads it | Steam `version` |
 | `pw` | needs a password (1/0) | `\password\0` difference |
-| `h`, `r` | verdict (`fake`/`verified`/`unverified`) and real count of a fake | `serverRep.verdictFor` |
+| `h`, `r` | verdict (`fake`/`verified`/`unverified`/`suspicious`/`checked`; older packs show no badge for the last two) and real count of a fake | `serverRep.verdictFor` |
 
 It lists every server Steam lists, empty ones included: the pack shows the ones with players first,
 just as it does now. That's an estimated 4,800 rows, ~700 KB of JSON, ~200 KB gzipped.
