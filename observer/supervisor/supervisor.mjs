@@ -146,7 +146,9 @@ const run = (cmd, args) =>
 
 // A game-ctl command, run as the game user. sudo starts it with a fresh
 // environment, and sudo itself gets only PATH from here. Its output goes to
-// this log; true if it succeeded.
+// this log; true if it succeeded. The last command's output stays in
+// lastGameOutput (the game's side, so data only, never trusted).
+let lastGameOutput = '';
 function asGame(args, timeout = 60000) {
   return new Promise((resolve) =>
     execFile(
@@ -155,6 +157,7 @@ function asGame(args, timeout = 60000) {
       { timeout, maxBuffer: 1 << 20, env: { PATH: process.env.PATH || '/usr/sbin:/usr/bin:/sbin:/bin' } },
       (err, stdout, stderr) => {
         const out = `${stdout || ''}${stderr || ''}`.trim();
+        lastGameOutput = out.slice(-65536);
         if (out) console.log(out.slice(-8192));
         if (err) log('error', { err: `game-ctl ${args[0]}: ${err.killed ? 'timed out' : (err.code ?? err.message)}` });
         resolve(!err);
@@ -329,8 +332,59 @@ async function startGame() {
   await arm();
   // In parallel with the launch below: gone again as soon as the module is in.
   disarmOnceLoaded(logFrom).catch((err) => log('error', { err: `loader: ${err.message}` }));
-  if (GAME_USER) return (await asGame(['start'], LAUNCH_TIMEOUT_MS + 60000)) && gameRunning();
+  blockingWindows = null;
+  if (GAME_USER) {
+    const ok = (await asGame(['start'], LAUNCH_TIMEOUT_MS + 60000)) && (await gameRunning());
+    if (!ok) blockingWindows = blockingFromOutput(lastGameOutput);
+    return ok;
+  }
   return launchAndConfirm();
+}
+
+// The names of the windows on the display, other than Steam's own main window
+// (and the tray icon, both titled just "Steam"): when a launch goes unanswered,
+// what's there is most likely a Steam dialog waiting for a person (on
+// 2026-12-02 a new Facepunch EULA blocked every launch for a day). Only named:
+// nothing here clicks or accepts it.
+const BLOCKING_MARK = 'MEOWY_BLOCKING_WINDOWS ';
+export function cleanWindowNames(names) {
+  const out = [];
+  for (const raw of Array.isArray(names) ? names : []) {
+    if (typeof raw !== 'string') continue;
+    const name = raw.replace(/[^\x20-\x7e -￿]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!name || name === 'Steam' || out.includes(name)) continue;
+    out.push(name);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+async function windowNames() {
+  const names = [];
+  for (const id of ((await run('xdotool', ['search', '--name', '.'])) || '').split(/\s+/).filter(Boolean).slice(0, 200)) {
+    const name = (await run('xdotool', ['getwindowname', id]))?.trim();
+    if (name) names.push(name);
+  }
+  return cleanWindowNames(names);
+}
+// The windows the last unanswered launch left (set on either side), or null.
+let blockingWindows = null;
+// From game-ctl start's output: the game's side, so read as data only.
+export function blockingFromOutput(out) {
+  const line = String(out || '')
+    .split('\n')
+    .reverse()
+    .find((l) => l.startsWith(BLOCKING_MARK));
+  if (!line) return null;
+  try {
+    return cleanWindowNames(JSON.parse(line.slice(BLOCKING_MARK.length)));
+  } catch {
+    return null;
+  }
+}
+// Why a launch went unanswered, for the visit's failure.
+export function launchFailedWhy(windows) {
+  if (windows && windows.length) return `the game did not start: a Steam dialog may need a person on the VM (windows: ${windows.join(' | ')})`;
+  return 'the game did not start (Steam never launched it, not even after a Steam restart)';
 }
 
 // Launch, click through Steam's prompt when it's shown, and ask again when
@@ -361,7 +415,13 @@ export async function launchAndConfirm() {
       await launch();
     }
   }
-  log('game_start_failed', { clicks, launches });
+  const windows = await windowNames();
+  // A picture of what's in the way, for whoever comes to answer it.
+  const shot = path.join(DIR, 'launch-failed.png');
+  const saved = (await run('import', ['-window', 'root', shot])) !== null;
+  log('game_start_failed', { clicks, launches, windows, screenshot: saved ? shot : null });
+  blockingWindows = windows;
+  console.log(BLOCKING_MARK + JSON.stringify(windows));
   return false;
 }
 
@@ -834,7 +894,7 @@ async function visit(job) {
   let lastA2s = 0;
   // The module reads job.json when it loads, so the game starts after it's written.
   if (MANAGE_GAME && !(await startGameOrRecover())) {
-    return failed(job, 'the game did not start (Steam never launched it, not even after a Steam restart)');
+    return failed(job, launchFailedWhy(blockingWindows));
   }
   let checks = 0;
   // A kick or refusal line seen in the console: believed only once the menu
