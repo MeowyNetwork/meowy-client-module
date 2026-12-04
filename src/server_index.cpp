@@ -137,7 +137,13 @@ namespace
 	server_index::Result g_map;
 	std::atomic<bool> g_mapFetching{ false };
 
-	server_index::Result GetMap(const std::string& name)
+	// The shared Workshop list (server_index.h): its own result and flag.
+	server_index::Result g_shared;
+	std::atomic<bool> g_sharedFetching{ false };
+
+	// A small JSON GET (the map search, a shared list). `query` is URL-safe:
+	// the callers let only [A-Za-z0-9_.:-] through.
+	server_index::Result GetSmall(const wchar_t* path, const std::string& query)
 	{
 		server_index::Result r;
 		r.ready = true;
@@ -145,8 +151,7 @@ namespace
 		req.host = g_host;
 		req.port = g_port;
 		req.secure = g_secure;
-		// ValidMapName let only URL-safe characters through.
-		req.path = L"/api/pack/map?name=" + std::wstring(name.begin(), name.end());
+		req.path = path + std::wstring(query.begin(), query.end());
 		req.headers = L"Accept: application/json\r\n";
 		req.maxBody = kMaxMap;
 		req.t.resolve = 3000;
@@ -281,7 +286,7 @@ namespace server_index
 		const bool started = thread_util::Spawn(L"Meowy map search", [name] {
 			thread_util::OnExit done([] { g_mapFetching = false; });
 			const ULONGLONG start = GetTickCount64();
-			Result r = GetMap(name);
+			Result r = GetSmall(L"/api/pack/map?name=", name);
 			r.seconds = (GetTickCount64() - start) / 1000.0;
 			std::lock_guard<std::mutex> lock(g_mutex);
 			g_map = std::move(r);
@@ -299,6 +304,37 @@ namespace server_index
 			return out;
 		out = std::move(g_map);
 		g_map = Result();
+		return out;
+	}
+
+	bool FetchShared(const std::string& address)
+	{
+		if (address.empty() || address.size() > 21 || address.find_first_not_of("0123456789.:") != std::string::npos)
+			return false;
+		bool expected = false;
+		if (!g_sharedFetching.compare_exchange_strong(expected, true))
+			return false;
+		const bool started = thread_util::Spawn(L"Meowy shared list", [address] {
+			thread_util::OnExit done([] { g_sharedFetching = false; });
+			const ULONGLONG start = GetTickCount64();
+			Result r = GetSmall(L"/api/pack/content?address=", address);
+			r.seconds = (GetTickCount64() - start) / 1000.0;
+			std::lock_guard<std::mutex> lock(g_mutex);
+			g_shared = std::move(r);
+		}, thread_util::Priority::BelowNormal);
+		if (!started)
+			g_sharedFetching = false;
+		return started;
+	}
+
+	Result TakeShared()
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		Result out;
+		if (!g_shared.ready)
+			return out;
+		out = std::move(g_shared);
+		g_shared = Result();
 		return out;
 	}
 

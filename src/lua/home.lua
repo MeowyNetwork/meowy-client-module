@@ -478,11 +478,35 @@ local function learnedFor(address, ids)
 	return Content.merge(ids, istable(learned) and learned or nil, ownAddons())
 end
 
--- Check `address`'s items (the advert's `ids`, plus what its last join mounted).
-local function planStart(address, ids)
+-- Shared Workshop lists (Meowy Network's /api/pack/content): for a server with
+-- no advert and no join record here, the items players who opted in saw it
+-- use, once three accounts agree. Asking sends the server's address, so only
+-- with the server index allowed (menu_page.lua's Home.indexWanted), one at a
+-- time. Such a plan always waits for "Get ready" (never joined: not known).
+local SHARED_TTL, SHARED_WAIT = 600, 15
+local shared = { lists = {}, asking = nil }   -- lists: address -> { at, ids }
+local function sharedFor(address)
+	local l = shared.lists[address]
+	if l and SysTime() - l.at < SHARED_TTL then return l.ids end
+	if shared.asking or not (meowy.ContentSharedFetch and Home.indexWanted and Home.indexWanted()) then return nil end
+	if not Home.publicAddress(address) or (meowy.IsOurServer and meowy.IsOurServer(address) == true) then return nil end
+	if meowy.ContentSharedTake then meowy.ContentSharedTake() end   -- an answer left from before
+	if meowy.ContentSharedFetch(address) then shared.asking = { address = address, at = SysTime() } end
+	return nil
+end
+
+-- Check `address`'s items (the advert's `ids`, plus what its last join mounted;
+-- with neither, the players' shared list).
+local planStart
+function planStart(address, ids)
 	if not (prewarmWorkshopOn() and meowy.WorkshopItemState and steamworks and steamworks.DownloadUGC) then return end
 	if IsInGame() or IsInLoading() then return end
 	local order = learnedFor(address, ids)
+	local fromShared = false
+	if #order == 0 then
+		local s = sharedFor(address)
+		if s and #s > 0 then order, fromShared = Content.merge(nil, s, ownAddons()), true end
+	end
 	if #order == 0 then return end
 	local old = plans[address]
 	if old and (old.state == "checking" or old.state == "going") then return end
@@ -492,7 +516,12 @@ local function planStart(address, ids)
 		started = SysTime(),
 		ours = meowy.IsOurServer and meowy.IsOurServer(address) == true,
 		known = meowy.PrewarmRecorded and meowy.PrewarmRecorded(address) == true,
+		shared = fromShared or nil,
 	}
+	if fromShared then
+		p.known = false
+		log("content: %s has no advert or join record here: %d items from players' shared list", address, #order)
+	end
 	plans[address] = p
 	for _, id in ipairs(order) do
 		local installed, needsUpdate, busy, legacy, updated = meowy.WorkshopItemState(id)
@@ -526,7 +555,63 @@ local function contentFor(address)
 	planStart(address, nil)   -- not asked (not public, or too many in flight): what the last join learned
 end
 
+-- The shared list asked for (sharedFor): kept, then the server's plan again.
+local function takeShared(now)
+	local a = shared.asking
+	if not a then return end
+	local status, body
+	if meowy.ContentSharedTake then status, body = meowy.ContentSharedTake() end
+	if not status and now - a.at < SHARED_WAIT then return end
+	shared.asking = nil
+	local answer = status == "ok" and util and util.JSONToTable and util.JSONToTable(body or "") or nil
+	local ids = istable(answer) and answer.address == a.address and istable(answer.items) and Content.merge(answer.items, nil) or {}
+	if #ids > Content.MAX_ITEMS then for i = #ids, Content.MAX_ITEMS + 1, -1 do ids[i] = nil end end
+	shared.lists[a.address] = { at = now, ids = ids }
+	if status ~= "ok" then log("content: players' shared list for %s: %s", a.address, tostring(status or "no answer")) end
+	if #ids > 0 then planStart(a.address, nil) end
+end
+
+-- Sharing (meowy_share_content, off unless the player turns it on): back at the
+-- menu after a server, what its join opened (never the player's own addons) goes
+-- to Meowy Network with a Steam ticket, once per server and game start. Not for
+-- our own server or one whose advert already says it, nor a private address.
+local shareSetting = meowy.Setting and meowy.Setting("meowy_share_content", "0",
+	"Meowy Client Pack: after you leave a server, tell Meowy Network which Workshop items it used (with a Steam ticket; only a code made from your account and that server is kept), so other players can get it ready before their first join (0 = off)")
+local share = { address = nil, sent = {} }
+function Home.contentShareBody(address, ids)
+	if not Home.publicAddress(address) or not istable(ids) or #ids == 0 then return nil end
+	local out = {}
+	for i = 1, math.min(#ids, Content.MAX_ITEMS) do
+		if not Content.validId(ids[i]) then return nil end
+		out[i] = '"' .. ids[i] .. '"'
+	end
+	return '{"v":1,"address":"' .. address .. '","items":[' .. table.concat(out, ",") .. "]}"
+end
+local function shareAfterLeaving()
+	local address = share.address
+	share.address = nil
+	if not (address and shareSetting and shareSetting:GetBool() and meowy.ContentShare) or share.sent[address] then return end
+	if meowy.IsOurServer and meowy.IsOurServer(address) == true then return end
+	local a = adverts[address]
+	if a and a.ids and #a.ids > 0 then return end
+	local body = Home.contentShareBody(address, learnedFor(address, nil))
+	if not body then return end
+	share.sent[address] = true
+	if meowy.ContentShare(body) then log("content: shared %s's Workshop list with Meowy Network (meowy_share_content 0 turns that off)", address) end
+end
+hook.Add("Think", "MeowyClientPack.ContentShare", function()
+	if IsInGame() then
+		if not share.address and meowy.ServerNow then
+			local address = meowy.ServerNow()
+			if Home.validAddress(address) then share.address = address end
+		end
+	elseif share.address and not IsInLoading() then
+		shareAfterLeaving()
+	end
+end)
+
 local function takeAdverts(now)
+	takeShared(now)
 	if meowy.ContentTake then
 		for _, a in ipairs(meowy.ContentTake() or {}) do
 			local entry = { at = now }

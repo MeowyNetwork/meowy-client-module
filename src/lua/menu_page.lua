@@ -81,6 +81,7 @@ local HINT_SEEN, HINT_DISTANCE, HINT_NONE = 1, 2, 3   -- row.ph: where a ping th
 local pingMem, pingDirty
 local function today() return math.floor(os.time() / 86400) end
 local function indexWanted() return meowy.ServerIndexFetch ~= nil and (indexSetting == nil or indexSetting:GetBool()) end
+Home.indexWanted = indexWanted   -- home.lua's shared Workshop lists ask only with the index allowed
 local function indexAge() return math.max(0, os.time() - idx.at) end
 local function indexFresh(now) return idx.rows ~= nil and now - idx.got < INDEX_FRESH and indexAge() <= BrowseLogic.MAX_AGE end
 
