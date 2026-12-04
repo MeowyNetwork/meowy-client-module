@@ -1970,6 +1970,17 @@ namespace
 		return 1;
 	}
 
+	// Menu only: meowy.ContentShare(json) -> whether it was handed to a worker
+	// (home.lua: a shared Workshop list, only with meowy_share_content on).
+	int ContentShare(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		unsigned int len = 0;
+		const char* text = LUA->IsType(1, Type::String) ? LUA->GetString(1, &len) : nullptr;
+		LUA->PushBool(text && server_rep::SendContentReport(std::string(text, len)));
+		return 1;
+	}
+
 	// meowy.QueryPlayers(address) -> true if asked, false if not (too many in
 	// flight, or not a public address): then no answer is coming.
 	int QueryPlayers(lua_State* L)
@@ -4027,6 +4038,31 @@ namespace
 	{
 		ILuaBase* LUA = L->luabase;
 		server_index::Result r = server_index::TakeMap();
+		if (!r.ready)
+		{
+			LUA->PushNil();
+			return 1;
+		}
+		LUA->PushString(r.status.c_str(), static_cast<unsigned int>(r.status.size()));
+		LUA->PushString(r.body.c_str(), static_cast<unsigned int>(r.body.size()));
+		return 2;
+	}
+
+	// ContentSharedFetch(address) -> true when a fetch of a server's shared
+	// Workshop list started (false: not an a.b.c.d:port, or one is running);
+	// ContentSharedTake() -> nil while nothing finished, else status and body.
+	int ContentSharedFetch(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const char* address = LUA->IsType(1, Type::String) ? LUA->GetString(1) : nullptr;
+		LUA->PushBool(address && server_index::FetchShared(address));
+		return 1;
+	}
+
+	int ContentSharedTake(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		server_index::Result r = server_index::TakeShared();
 		if (!r.ready)
 		{
 			LUA->PushNil();
@@ -6183,6 +6219,7 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "MenuSettingsWrite", Guarded<MenuSettingsWrite>);
 	SetFunction(LUA, "MenuFileRead", Guarded<MenuFileRead>);
 	SetFunction(LUA, "HookReport", Guarded<HookReport>);
+	SetFunction(LUA, "ContentShare", Guarded<ContentShare>);
 	SetFunction(LUA, "MenuFileWrite", Guarded<MenuFileWrite>);
 	SetFunction(LUA, "SetMulticoreManaged", Guarded<SetMulticoreManaged>);
 	SetFunction(LUA, "FastClientDb", Guarded<FastClientDb>);
@@ -6235,6 +6272,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "ServerHistoryFetch", Guarded<ServerHistoryFetch>);
 	SetFunction(LUA, "ServerHistoryTake", Guarded<ServerHistoryTake>);
 	SetFunction(LUA, "MapSearchFetch", Guarded<MapSearchFetch>);
+	SetFunction(LUA, "ContentSharedFetch", Guarded<ContentSharedFetch>);
+	SetFunction(LUA, "ContentSharedTake", Guarded<ContentSharedTake>);
 	SetFunction(LUA, "MapSearchTake", Guarded<MapSearchTake>);
 	SetFunction(LUA, "SteamWorkshopLog", Guarded<SteamWorkshopLog>);
 	SetFunction(LUA, "ServerIndexState", Guarded<ServerIndexState>);

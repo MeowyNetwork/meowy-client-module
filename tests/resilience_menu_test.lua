@@ -2938,6 +2938,69 @@ w.lists = LISTS
 w.run(4.5)
 check("content: an unusable advert logged", (w.logs or ""):find(OURS .. "'s advert isn't usable (not version 1)", 1, true) ~= nil, true)
 check("content: nothing asked of Steam for it", #w.ugc + #w.infos, 0)
+-- Shared Workshop lists: a server with no advert and no join record here gets
+-- the players' list (only with the index allowed), and always waits for Get
+-- ready. Sharing after a server is off unless turned on, never has the
+-- player's own addons, and goes once per server.
+do
+	local sw = world({ settings = ON, menu = true, adverts = { ["9.9.9.9:27015"] = "1;ws=1" } })
+	sw.lists = LISTS
+	sw.addons = { { wsid = "801", title = "Mine" } }
+	local m = sw.env.meowy
+	local asked, sent = {}, {}
+	m.ServerIndexFetch = function() return false end
+	m.ServerIndexTake = function() return nil end
+	m.ContentSharedFetch = function(a) asked[#asked + 1] = a return true end
+	m.ContentSharedTake = function() local r = sw.sharedResult sw.sharedResult = nil if r then return r[1], r[2] end end
+	m.ContentShare = function(b) sent[#sent + 1] = b return true end
+	sw.env.util = { JSONToTable = function(s) return s == "SHARED" and { v = 1, address = "1.1.1.1:27015", items = { "701", "702", "x", "801" } } or nil end }
+	sw.wsState = { ["701"] = { false, false, false, false, 0 }, ["702"] = { false, false, false, false, 0 } }
+	sw.sizes = { ["701"] = 100 * MB, ["702"] = 50 * MB }
+	sw.run(1)
+	sw.env.MeowyClientPackHomeIntent(4)   -- 1.1.1.1
+	sw.run(0.5)
+	check("shared: asked for a server with no advert or join record", asked[1], "1.1.1.1:27015")
+	sw.sharedResult = { "ok", "SHARED" }
+	sw.run(0.5)
+	sw.answerInfos()
+	sw.run(1)
+	check("shared: its plan from the list (bad IDs and your own addons left out), waiting for Get ready",
+		(sw.logs or ""):find("1.1.1.1:27015 needs 2 of 2 Workshop items (150 MB): waiting for Get ready", 1, true) ~= nil, true)
+	check("shared: nothing downloaded without the click", #sw.ugc, 0)
+	-- Sharing: off by default.
+	sw.workshop = { ["1.1.1.1:27015"] = { "701", "801" } }
+	sw.state, sw.otherNow, sw.inGame = "other", "1.1.1.1:27015", true
+	sw.run(1)
+	sw.state, sw.inGame = "none", false
+	sw.run(1)
+	check("share: off by default, nothing sent", #sent, 0)
+	sw.convars.meowy_share_content = "1"
+	sw.state, sw.inGame = "other", true
+	sw.run(1)
+	sw.state, sw.inGame = "none", false
+	sw.run(1)
+	check("share: on, what the join opened without your own addons", sent[1], '{"v":1,"address":"1.1.1.1:27015","items":["701"]}')
+	sw.state, sw.inGame = "other", true
+	sw.run(1)
+	sw.state, sw.inGame = "none", false
+	sw.run(1)
+	check("share: once per server and game start", #sent, 1)
+	sw.state, sw.otherNow, sw.inGame = "other", "192.168.1.5:27015", true
+	sw.workshop["192.168.1.5:27015"] = { "701" }
+	sw.run(1)
+	sw.state, sw.inGame = "none", false
+	sw.run(1)
+	check("share: never a private address", #sent, 1)
+	-- The index switched off: no list is asked for.
+	local ow = world({ settings = ON, menu = true, adverts = { ["9.9.9.9:27015"] = "1;ws=1" } })
+	ow.lists = LISTS
+	local oasked = 0
+	ow.env.meowy.ContentSharedFetch = function() oasked = oasked + 1 return true end
+	ow.run(1)
+	ow.env.MeowyClientPackHomeIntent(4)
+	ow.run(1)
+	check("shared: not asked without the index", oasked, 0)
+end
 check("files off: nothing warmed", w.pwStarts, nil)
 
 -- The home screen left preview: on by default, and once for everyone (a saved

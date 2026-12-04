@@ -72,6 +72,8 @@ local PROTECTED = {
 	meowy_multicore = number,
 	-- The hook-health report (hooks.lua): only the player turns it on.
 	meowy_hook_reports = number,
+	-- Shared Workshop lists (home.lua): only the player turns it on.
+	meowy_share_content = number,
 }
 
 -- Meowy Network's signed policy (policy.h) can turn a setting off ("off

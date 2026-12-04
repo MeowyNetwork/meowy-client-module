@@ -56,6 +56,13 @@ namespace server_index
 	bool FetchMap(const std::string& name);
 	Result TakeMap();
 
+	// A server's shared Workshop list: https://meowynetwork.com/api/pack/content?address=
+	// (the items players who opted in saw it use, once enough agree). Sends the
+	// server's address, so Lua only asks for a server without an advert or a
+	// join record, with the index allowed. Same rules as the map search.
+	bool FetchShared(const std::string& address);
+	Result TakeShared();
+
 	// The ping memory: the whole file (JSON), "" when there is none.
 	std::string LoadPings(const std::wstring& dataDir);
 	// Replaces it. False for anything but a JSON object of at most 256 KB.

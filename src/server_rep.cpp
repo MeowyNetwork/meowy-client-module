@@ -20,6 +20,7 @@ namespace
 	const wchar_t* const kListPath = L"/api/pack/servers";
 	const wchar_t* const kReportPath = L"/api/pack/servers/report";
 	const wchar_t* const kHookReportPath = L"/api/pack/hooks";
+	const wchar_t* const kContentPath = L"/api/pack/content";
 	constexpr size_t kMaxBody = 512 * 1024;
 	constexpr size_t kMaxCapture = 64 * 1024;
 	// A2S_PLAYER: the header's count is one byte, so no honest reply lists more
@@ -374,6 +375,46 @@ namespace server_rep
 		return out;
 	}
 
+	// POSTs `json` to `path` with a Steam ticket for Meowy Network added
+	// (steam_ticket.h), so it counts as one Steam account's. Steam answers through
+	// a callback on the game's thread; the worker waits up to 10 s for it.
+	// `needTicket`: without one, nothing is sent (the backend would refuse it).
+	static bool SendWithTicket(const wchar_t* path, const char* what, const std::string& json, bool needTicket)
+	{
+		steam_ticket::Pump();
+		std::string why;
+		const uint32_t handle = steam_ticket::Request(&why);
+		if (!handle && needTicket)
+		{
+			Log(std::string(what) + " not sent: no Steam ticket (" + why + ")");
+			return false;
+		}
+		const std::string label = what;
+		const bool started = thread_util::Spawn(L"Meowy report", [path, label, json, handle, why, needTicket] {
+			// The ticket is given back however the body ends; the backend has
+			// checked it by then. Cancelled on the game thread.
+			thread_util::OnExit release([handle] { steam_ticket::Release(handle); });
+			std::string whyNot = why;
+			const std::string hex = handle ? steam_ticket::Wait(handle, 10000, &whyNot) : std::string();
+			if (hex.empty() && needTicket)
+			{
+				Log(label + " not sent: no Steam ticket (" + whyNot + ")");
+				return;
+			}
+			const std::string body = hex.empty() ? json : steam_ticket::detail::WithTicket(json, hex);
+			DWORD status = 0;
+			Request(L"POST", path, body, &status);
+			Log(label + " sent, " + std::to_string(body.size()) + " bytes, HTTP " + std::to_string(status)
+				+ (hex.empty() ? ", no Steam ticket (" + whyNot + ")" : ", with a Steam ticket"));
+		}, thread_util::Priority::BelowNormal);
+		if (!started)
+		{
+			steam_ticket::Release(handle);   // just asked for: never used
+			Log(std::string(what) + " not sent: no thread for it");
+		}
+		return started;
+	}
+
 	void SendReport(const std::string& json)
 	{
 		if (json.empty())
@@ -384,30 +425,16 @@ namespace server_rep
 			Log("report dropped: " + std::to_string(json.size()) + " bytes");
 			return;
 		}
-		// A Steam ticket for Meowy Network goes with it (steam_ticket.h), so the
-		// report counts as one Steam account's. Steam answers through a callback
-		// on the game's thread; the worker waits up to 10 s for it, and without
-		// one the report goes as 1.7.0/1.7.1 sent theirs.
-		steam_ticket::Pump();
-		std::string why;
-		const uint32_t handle = steam_ticket::Request(&why);
-		const bool started = thread_util::Spawn(L"Meowy report", [json, handle, why] {
-			// The ticket is given back however the body ends; the backend has
-			// checked it by then. Cancelled on the game thread.
-			thread_util::OnExit release([handle] { steam_ticket::Release(handle); });
-			std::string whyNot = why;
-			const std::string hex = handle ? steam_ticket::Wait(handle, 10000, &whyNot) : std::string();
-			const std::string body = hex.empty() ? json : steam_ticket::detail::WithTicket(json, hex);
-			DWORD status = 0;
-			Request(L"POST", kReportPath, body, &status);
-			Log("report sent, " + std::to_string(body.size()) + " bytes, HTTP " + std::to_string(status)
-				+ (hex.empty() ? ", no Steam ticket (" + whyNot + ")" : ", with a Steam ticket"));
-		}, thread_util::Priority::BelowNormal);
-		if (!started)
-		{
-			steam_ticket::Release(handle);   // just asked for: never used
-			Log("report not sent: no thread for it");
-		}
+		// Without a ticket the report goes as 1.7.0/1.7.1 sent theirs.
+		SendWithTicket(kReportPath, "report", json, false);
+	}
+
+	bool SendContentReport(const std::string& json)
+	{
+		// 200 IDs of 20 digits fit in 5 KB; the backend takes 16 KB with the ticket.
+		if (json.empty() || json.size() > 8 * 1024 || json[0] != '{')
+			return false;
+		return SendWithTicket(kContentPath, "content report", json, true);
 	}
 
 	bool SendHookReport(const std::string& json)

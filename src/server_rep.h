@@ -33,6 +33,10 @@ namespace server_rep
 	// on a worker thread. No Steam ticket and nothing else added: the body is
 	// all that's sent. False when it's too big or no thread could start.
 	bool SendHookReport(const std::string& json);
+	// POSTs a shared Workshop list (JSON built by home.lua: { v, address, items })
+	// to /api/pack/content with a Steam ticket, which the backend requires: with
+	// none from Steam nothing is sent. Game thread. False when it's not sent.
+	bool SendContentReport(const std::string& json);
 
 	// "a.b.c.d:port" on the public internet (not LAN, loopback, CGNAT or
 	// multicast): the only servers the pack queries or reports on.

@@ -717,6 +717,11 @@ local function openSettings(startTab)
 			.. "most once a day the pack sends its version, the game's build and what each speed-up is doing (and why one "
 			.. "isn't running), so it gets fixed sooner. Nothing about you, your PC or the servers you play on. Off: "
 			.. "nothing is sent.")
+		settingToggle(blocks, "meowy_share_content", "Share which Workshop items servers use",
+			"After you leave a server that doesn't say what it needs, the pack tells Meowy Network which Workshop items "
+			.. "it used, with a Steam ticket so each account counts once. Only a code made from your account and that "
+			.. "server is kept, not your account. Once three players agree, others can get that server ready before "
+			.. "their first join. Off: nothing is sent.")
 		settingToggle(blocks, "meowy_updates", "Keep the pack up to date",
 			"New versions, signed by Meowy Network, download while you play and start the next time you open the "
 			.. "game. Off: you stay on this version until you run a newer installer.")
