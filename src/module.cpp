@@ -1089,6 +1089,29 @@ namespace
 		return 0;
 	}
 
+	// meowy.PlayProfileBegin() -> true when it started (the hitch sampler must be
+	// running). meowy.PlayProfileEnd() -> the text, also written to play_profile.txt.
+	int PlayProfileBegin(lua_State* L)
+	{
+		const bool on = hitch_sampler::PlayBegin();
+		if (on)
+			lua_profile::PlayBegin();   // the Lua part, when there's a client state
+		L->luabase->PushBool(on);
+		return 1;
+	}
+
+	int PlayProfileEnd(lua_State* L)
+	{
+		std::string text = hitch_sampler::PlayEnd();
+		const std::string lua = lua_profile::PlayEnd();
+		if (!text.empty())
+			text += lua;
+		if (!text.empty())
+			file_util::WriteAtomic(DataDir() + L"\\play_profile.txt", text, file_util::Durability::Relaxed);
+		L->luabase->PushString(text.c_str());
+		return 1;
+	}
+
 	int HitchLast(lua_State* L)
 	{
 		ILuaBase* LUA = L->luabase;
@@ -5669,6 +5692,26 @@ hook.Add("Think", "MeowyClientPack.FastWorkshop", function()
 	hookResult("workshop_fast", want, ok, why)
 	if not ok then print("[Meowy Client Pack] fast Workshop items: " .. tostring(why)) end
 end)
+-- What the slow frames do (hitch_sampler.h, "Play profile"): meowy_play_profile [seconds]
+-- samples every frame for that long (60 by default) and writes play_profile.txt.
+-- Needs the hitch sampler on (meowy_hitch_sampler 1) and a server being played.
+local playProfileEnds
+concommand.Add("meowy_play_profile", function(_, _, args)
+	if not meowy.PlayProfileBegin then return end
+	local seconds = math.Clamp(tonumber(args[1] or "") or 60, 5, 120)
+	if not meowy.PlayProfileBegin() then
+		print("[Meowy Client Pack] play profile: couldn't start (meowy_hitch_sampler 1 needed, and not while a join loads)")
+		return
+	end
+	playProfileEnds = SysTime() + seconds
+	print("[Meowy Client Pack] play profile: sampling every frame for " .. seconds .. " s")
+end)
+hook.Add("Think", "MeowyClientPack.PlayProfile", function()
+	if not playProfileEnds or SysTime() < playProfileEnds then return end
+	playProfileEnds = nil
+	local text = meowy.PlayProfileEnd()
+	for l in string.gmatch(text, "[^\n]+") do print("[Meowy Client Pack] " .. l) end
+end)
 concommand.Add("meowy_fast_workshop_log", function()
 	if not meowy.FastWorkshopLog then return end
 	for l in string.gmatch(meowy.FastWorkshopLog(), "[^\n]+") do print("[Meowy Client Pack] workshop " .. l) end
@@ -6260,6 +6303,8 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "HitchSampler", Guarded<HitchSampler>);
 	SetFunction(LUA, "HitchBeat", Guarded<HitchBeat>);
 	SetFunction(LUA, "HitchIdle", Guarded<HitchIdle>);
+	SetFunction(LUA, "PlayProfileBegin", Guarded<PlayProfileBegin>);
+	SetFunction(LUA, "PlayProfileEnd", Guarded<PlayProfileEnd>);
 	SetFunction(LUA, "HitchLast", Guarded<HitchLast>);
 	SetFunction(LUA, "FileOpenWatch", Guarded<FileOpenWatch>);
 	SetFunction(LUA, "FileOpenCount", Guarded<FileOpenCount>);

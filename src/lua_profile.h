@@ -48,6 +48,15 @@ namespace lua_profile
 	// 3.5 s every time. Main thread.
 	void SetTune(int bits);
 
+	// In game (meowy_play_profile): the same profiler on the client state while a
+	// server is played, so the Lua share of every frame can be put on an addon, a
+	// file and a function (the function at the top of the Lua stack: a hook's own
+	// function, mostly, since hooks are where a frame's Lua starts). PlayBegin:
+	// false when there is no client state or a join is being profiled. PlayEnd:
+	// the text for play_profile.txt ("" when it didn't run). Main thread.
+	bool PlayBegin();
+	std::string PlayEnd();
+
 	namespace detail
 	{
 		// "@addons/x/lua/a.lua:12" -> "addons/x/lua/a.lua" (the chunk name, without

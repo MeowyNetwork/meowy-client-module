@@ -169,6 +169,29 @@ namespace hitch_sampler
 	std::string JoinEnd();
 	// A join is being profiled (JoinBegin with the sampler running, until JoinEnd).
 	bool Joining();
+
+	// --- Play profile: what the slow frames do (the 1% lows) ----------------
+	// A frame is only sampled once it is kStartMs old, so the frames behind the
+	// 1% low (~8 ms at 120 fps) are never seen. PlayBegin has the watchdog sample
+	// the main thread every kEveryMs in every frame (at most kMaxPlaySamples), each
+	// sample tagged with its frame; Beat notes each frame's length. PlayEnd splits
+	// the frames into slow ones (the slowest 1%: the 1% low's own threshold; twice
+	// the median if those are no slower than the median) and the rest, and gives both tallies (what the main
+	// thread was doing, running in, waiting in, the busiest code) side by side,
+	// with the frame times, as text. Hitches aren't sampled the usual way while it
+	// runs. Main thread.
+	constexpr size_t kMaxPlaySamples = 60000;   // 120 s
+	bool PlayBegin();
+	std::string PlayEnd();
+	bool Playing();
+	// The frame-time summary PlayEnd starts with (for tests): count, average,
+	// median, the 1% low threshold (99th percentile), and the slow-frame threshold.
+	struct FrameStats
+	{
+		size_t frames = 0;
+		double averageMs = 0, medianMs = 0, p99Ms = 0, slowMs = 0;
+	};
+	FrameStats Stats(const std::vector<float>& frameMs);
 	// The frame that ended at the last Beat: empty when it wasn't sampled.
 	Report Last();
 	// How many times the watched thread was suspended since Start.
