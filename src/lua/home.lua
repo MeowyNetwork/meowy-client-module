@@ -291,17 +291,36 @@ local adverts = {}          -- address -> { at, ids (nil: no advert) }
 local asking = {}           -- address -> SysTime it was asked
 
 local function planLine(address, p)
-	return string.format("%s: %d Workshop items, %d needed an update, download or unpack (%s), %d done, %d failed, %.1f s",
-		address, p.total, p.items or 0, Content.size(p.bytes), p.ok or 0, p.failed or 0, SysTime() - p.started)
+	return string.format("%s: %d Workshop items, %d needed an update, download or unpack (%s), %d done, %d failed%s, %.1f s",
+		address, p.total, p.items or 0, Content.size(p.bytes), p.ok or 0, p.failed or 0,
+		p.failedIds and #p.failedIds > 0 and (" (" .. table.concat(p.failedIds, ", ", 1, math.min(#p.failedIds, 10)) .. (#p.failedIds > 10 and ", ..." or "") .. ")") or "",
+		SysTime() - p.started)
 end
 
 local failedRuns = {}       -- address -> tries in a row that ended with items not downloaded (Content.label)
+
+-- Steam's own log (steam_health.h): has it been skipping the game's Workshop
+-- items since it started? Asked when a download fails and before a join's
+-- "Missing map" card offers anything. nil when the log can't be read.
+local steamLogAt, steamLogBroken = -math.huge, nil
+function Home.steamWorkshopBroken()
+	if not meowy.SteamWorkshopLog then return nil end
+	local now = SysTime()
+	if now - steamLogAt >= 5 then
+		steamLogAt = now
+		local broken, skipped, last = meowy.SteamWorkshopLog()
+		steamLogBroken = broken
+		if broken then log("content: Steam's workshop log: %d of the game's Workshop items skipped since Steam started (last %s): Steam needs a restart", tonumber(skipped) or 0, tostring(last)) end
+	end
+	return steamLogBroken
+end
 
 local function planEnd(address, p, state)
 	p.state = state
 	if state == "ready" then
 		failedRuns[address] = (p.failed or 0) > 0 and (failedRuns[address] or 0) + 1 or nil
 		p.failedRuns = failedRuns[address]
+		if (p.failed or 0) > 0 then p.steamBroken = Home.steamWorkshopBroken() == true end
 	end
 	run.result = (state == "stopped" and "stopped preparing " or "checked ") .. planLine(address, p)
 	log("content: %s", run.result)
@@ -326,9 +345,12 @@ local function pump()
 		if q == p and p.state == "going" then
 			if path then
 				p.ok = (p.ok or 0) + 1
+				p.okSet[job.id] = true
 				p.done = p.done + (p.need[job.id] or 0)
 			else
 				p.failed = (p.failed or 0) + 1
+				p.failedIds = p.failedIds or {}
+				p.failedIds[#p.failedIds + 1] = job.id
 			end
 			p.left = p.left - 1
 			if p.left <= 0 then planEnd(job.address, p, "ready") end
@@ -418,9 +440,10 @@ local function planDecided(address, p)
 	enqueue(address, p, allowed[address])
 end
 
-local function decide(address, p, id, needs, size)
+local function decide(address, p, id, needs, size, title)
 	if plans[address] ~= p or p.state ~= "checking" then return end
 	p.pending = p.pending - 1
+	if isstring(title) and title ~= "" then p.titleOf[id] = Home.clean(title) end
 	-- Every item's size, needed or not: the server's whole Workshop content (Content.summary).
 	if tonumber(size) and tonumber(size) > 0 and not p.sizeOf[id] then
 		p.sizeOf[id] = tonumber(size)
@@ -433,18 +456,39 @@ local function decide(address, p, id, needs, size)
 	if p.pending <= 0 then planDecided(address, p) end
 end
 
+-- The player's own subscribed addons (id -> true), looked at every 10 s at
+-- most: a join opens them too, so the join record has them, but the server
+-- never asked for them and Steam keeps them up to date (Content.merge).
+local ownAt, ownSet = -math.huge, {}
+local function ownAddons()
+	local now = SysTime()
+	if now - ownAt < 10 then return ownSet end
+	ownAt, ownSet = now, {}
+	local ok, addons = pcall(engine and engine.GetAddons or function() return {} end)
+	for _, a in ipairs(ok and istable(addons) and addons or {}) do
+		local id = istable(a) and tostring(a.wsid or "") or ""
+		if Content.validId(id) then ownSet[id] = true end
+	end
+	return ownSet
+end
+
+-- What `address`'s last join opened, without the player's own addons.
+local function learnedFor(address, ids)
+	local learned = meowy.PrewarmWorkshop and meowy.PrewarmWorkshop(address)
+	return Content.merge(ids, istable(learned) and learned or nil, ownAddons())
+end
+
 -- Check `address`'s items (the advert's `ids`, plus what its last join mounted).
 local function planStart(address, ids)
 	if not (prewarmWorkshopOn() and meowy.WorkshopItemState and steamworks and steamworks.DownloadUGC) then return end
 	if IsInGame() or IsInLoading() then return end
-	local learned = meowy.PrewarmWorkshop and meowy.PrewarmWorkshop(address)
-	local order = Content.merge(ids, istable(learned) and learned or nil)
+	local order = learnedFor(address, ids)
 	if #order == 0 then return end
 	local old = plans[address]
 	if old and (old.state == "checking" or old.state == "going") then return end
 	local p = {
 		state = "checking", order = order, need = {}, bytes = 0, done = 0, total = #order, pending = #order,
-		sizeOf = {}, sizeAll = 0, sized = 0,
+		sizeOf = {}, sizeAll = 0, sized = 0, titleOf = {}, okSet = {},
 		started = SysTime(),
 		ours = meowy.IsOurServer and meowy.IsOurServer(address) == true,
 		known = meowy.PrewarmRecorded and meowy.PrewarmRecorded(address) == true,
@@ -461,7 +505,7 @@ local function planStart(address, ids)
 			-- The size of what's needed, and for what's there, whether the Workshop has newer.
 			steamworks.FileInfo(id, function(info)
 				local remote = istable(info) and info or {}
-				decide(address, p, id, needs or Content.newer(remote.updated, updated, WS_TIME_SLACK), remote.size)
+				decide(address, p, id, needs or Content.newer(remote.updated, updated, WS_TIME_SLACK), remote.size, remote.title)
 			end)
 		else
 			decide(address, p, id, needs)
@@ -587,6 +631,30 @@ end
 function MeowyClientPackContentSummary(address)
 	local p = isstring(address) and plans[address]
 	return p and Content.summary(p) or nil
+end
+
+-- The server's Workshop items for its details in Find servers, in the plan's
+-- order: { { t = title (the Workshop's, or ""), s = size, n = needs a
+-- download } }, at most 60. The page sends back a row number only
+-- (MeowyClientPackContentItemPage); nil while the plan is being checked.
+function MeowyClientPackContentItems(address)
+	local p = isstring(address) and plans[address]
+	if not p or p.state == "checking" then return nil end
+	local out = {}
+	for i, id in ipairs(p.order) do
+		if i > 60 then break end
+		out[i] = { t = p.titleOf[id] or "", s = p.sizeOf[id] or 0, n = p.need[id] ~= nil and not p.okSet[id] }
+	end
+	return out
+end
+
+-- Row `n` of MeowyClientPackContentItems(address): its Workshop page.
+function MeowyClientPackContentItemPage(address, n)
+	local p = isstring(address) and plans[address]
+	local id = p and p.order[math.floor(tonumber(n) or 0)]
+	if id and Content.validId(id) and gui and isfunction(gui.OpenURL) then
+		gui.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id=" .. id)
+	end
 end
 
 function MeowyClientPackHomeIntent(id)

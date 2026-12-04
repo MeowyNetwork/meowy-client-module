@@ -1839,6 +1839,73 @@ check("disconnect: no address, no retry", #w.commands, connects)
 w.post("disc_dismiss")
 w.run(0.5)
 check("disconnect: Dismiss closes it", discData(), "null")
+-- "Missing map": Steam's log first, then the map search (only with the index
+-- allowed), then subscribing to the item it found, from this side only.
+do
+	local m = w.env.meowy
+	local searches, fetchFree = {}, true
+	m.ServerIndexFetch = function() return false end
+	m.ServerIndexTake = function() return nil end
+	m.SteamWorkshopLog = function() return w.steamBroken == true, 3, "2026-12-04 07:32:01" end
+	m.MapSearchFetch = function(name) if not fetchFree then return false end searches[#searches + 1] = name fetchFree = false return true end
+	m.MapSearchTake = function() local r = w.mapResult w.mapResult = nil if r then fetchFree = true return r[1], r[2] end end
+	w.env.util = { JSONToTable = function(s) return s == "MAP" and { v = 1, map = "ttt_x", items = {
+		{ id = "1", title = "TTT X + extras", size = 5, exact = false },
+		{ id = "2217754806", title = "ttt_x", size = 92000000, exact = true } } } or nil end }
+	w.env.steamworks.Subscribe = function(id) w.subscribed = id end
+	w.env.gui.OpenURL = function(u) w.url = u end
+	local function missing()
+		w.loading = true
+		w.run(0.5)
+		w.refusal, w.refusedAt, w.refusalAddress = "Missing map 'maps/ttt_x.bsp', disconnecting", w.now, "1.2.3.4:27015"
+		w.loading = false
+		w.run(0.5)
+	end
+	missing()
+	check("missing map: searched for by name", table.concat(searches, ","), "ttt_x")
+	check("missing map: looking", (discData() or ""):find("Looking for ttt_x on the Workshop", 1, true) ~= nil, true)
+	w.mapResult = { "ok", "MAP" }
+	w.run(0.5)
+	check("missing map: the exact item offered", (discData() or ""):find("on the Workshop: ", 1, true) ~= nil
+		and (discData() or ""):find('"disc_map_sub"', 1, true) ~= nil, true)
+	w.wsState = { ["2217754806"] = { false, false, true, false, 0 } }
+	w.post("disc_map_sub")
+	check("missing map: subscribed to the item found", w.subscribed, "2217754806")
+	w.run(3)
+	check("missing map: downloading", (discData() or ""):find("Steam is downloading ttt_x", 1, true) ~= nil, true)
+	w.subscribed = nil
+	w.post("disc_map_sub")
+	check("missing map: subscribed once", w.subscribed, nil)
+	w.wsState = nil
+	w.run(3)
+	check("missing map: installed, Retry", (discData() or ""):find("ttt_x is installed. Retry to join.", 1, true) ~= nil, true)
+	w.post("disc_map_page")
+	check("missing map: the item's Workshop page", w.url, "https://steamcommunity.com/sharedfiles/filedetails/?id=2217754806")
+	w.post("disc_dismiss")
+	w.run(0.5)
+	-- Steam skipping Workshop items: restart it; nothing is searched.
+	w.steamBroken = true
+	w.run(6)   -- past the log's 5 s
+	missing()
+	check("missing map, Steam broken: restart Steam", (discData() or ""):find("Restart Steam, then Retry", 1, true) ~= nil, true)
+	check("missing map, Steam broken: no search", #searches, 1)
+	w.post("disc_map_sub")
+	check("missing map, Steam broken: nothing to subscribe", w.subscribed, nil)
+	w.post("disc_dismiss")
+	w.steamBroken = false
+	w.run(6)
+	-- The index switched off: the name never leaves the PC; the Workshop's own search instead.
+	m.ServerIndexFetch = nil
+	missing()
+	check("missing map, index off: no search", #searches, 1)
+	check("missing map, index off: find it yourself", (discData() or ""):find('"disc_map_search"', 1, true) ~= nil, true)
+	w.post("disc_map_search")
+	check("missing map, index off: the Workshop's search", w.url, "https://steamcommunity.com/workshop/browse/?appid=4000&requiredtags%5B%5D=Map&searchtext=ttt_x")
+	w.post("disc_dismiss")
+	w.run(0.5)
+	m.SteamWorkshopLog, m.MapSearchFetch, m.MapSearchTake, m.ServerIndexTake = nil, nil, nil, nil
+	w.env.util, w.env.steamworks.Subscribe, w.env.gui.OpenURL = nil, nil, nil
+end
 w.refusedAt = nil
 -- In game: off (the Escape menu is the stock one); back at the menu: on again.
 w.play(2)

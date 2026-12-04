@@ -137,6 +137,7 @@
 #include "console_capture.h"
 #include "server_query.h"
 #include "server_index.h"
+#include "steam_health.h"
 #include "party_steam.h"
 #include "steam_ugc.h"
 #include "storage.h"
@@ -4010,6 +4011,51 @@ namespace
 		return 2;
 	}
 
+	// MapSearchFetch(name) -> true when a search for the map's Workshop item
+	// started (false: a bad name, or one is running); MapSearchTake() -> nil
+	// while nothing finished, else status ("ok", "error: ...") and the body
+	// (JSON for "ok", else ""). The caller checks every item it uses.
+	int MapSearchFetch(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const char* name = LUA->IsType(1, Type::String) ? LUA->GetString(1) : nullptr;
+		LUA->PushBool(name && server_index::FetchMap(name));
+		return 1;
+	}
+
+	int MapSearchTake(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		server_index::Result r = server_index::TakeMap();
+		if (!r.ready)
+		{
+			LUA->PushNil();
+			return 1;
+		}
+		LUA->PushString(r.status.c_str(), static_cast<unsigned int>(r.status.size()));
+		LUA->PushString(r.body.c_str(), static_cast<unsigned int>(r.body.size()));
+		return 2;
+	}
+
+	// SteamWorkshopLog() -> nil when Steam's workshop_log.txt can't be read;
+	// else broken (since Steam last started it skipped GMod's non-legacy
+	// Workshop items: restarting Steam fixes it), how many it skipped, and the
+	// last skip's time ("2026-12-04 07:32:01" or ""). steam_health.h.
+	int SteamWorkshopLog(lua_State* L)
+	{
+		ILuaBase* LUA = L->luabase;
+		const steam_health::WorkshopLog r = steam_health::ReadWorkshopLog();
+		if (!r.found)
+		{
+			LUA->PushNil();
+			return 1;
+		}
+		LUA->PushBool(r.broken);
+		LUA->PushNumber(r.skipped);
+		LUA->PushString(r.last.c_str(), static_cast<unsigned int>(r.last.size()));
+		return 3;
+	}
+
 	int ServerIndexState(lua_State* L)
 	{
 		L->luabase->PushString(server_index::Describe().c_str());
@@ -6188,6 +6234,9 @@ int MenuOpenBody(ILuaBase* LUA)
 	SetFunction(LUA, "ServerIndexTake", Guarded<ServerIndexTake>);
 	SetFunction(LUA, "ServerHistoryFetch", Guarded<ServerHistoryFetch>);
 	SetFunction(LUA, "ServerHistoryTake", Guarded<ServerHistoryTake>);
+	SetFunction(LUA, "MapSearchFetch", Guarded<MapSearchFetch>);
+	SetFunction(LUA, "MapSearchTake", Guarded<MapSearchTake>);
+	SetFunction(LUA, "SteamWorkshopLog", Guarded<SteamWorkshopLog>);
 	SetFunction(LUA, "ServerIndexState", Guarded<ServerIndexState>);
 	SetFunction(LUA, "PingMemoryLoad", Guarded<PingMemoryLoad>);
 	SetFunction(LUA, "PingMemorySave", Guarded<PingMemorySave>);

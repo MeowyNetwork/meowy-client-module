@@ -61,12 +61,15 @@ function M.parseAdvert(value)
 end
 
 -- The lists' union, each ID once: `a`'s order first, then what only `b` has.
-function M.merge(a, b)
+-- `own` (optional, id -> true) leaves those out of `b` only: `a` is the
+-- server's advert, `b` what its last join opened, which also has the player's
+-- own subscribed addons (mounted for every server, kept up to date by Steam).
+function M.merge(a, b, own)
 	local out, seen = {}, {}
-	for _, list in ipairs({ a or {}, b or {} }) do
+	for n, list in ipairs({ a or {}, b or {} }) do
 		for _, id in ipairs(list) do
 			id = tostring(id)
-			if M.validId(id) and not seen[id] then
+			if M.validId(id) and not seen[id] and not (n == 2 and own and own[id]) then
 				seen[id] = true
 				out[#out + 1] = id
 			end
@@ -123,7 +126,10 @@ end
 --          fails the same items again usually has a stale copy of the game's
 --          Workshop info, which a restart of Steam rebuilds),
 --          damaged (installed items whose file in Steam's Workshop folder is cut
---          short or broken: gma_check.h; the console says which folder to delete) }.
+--          short or broken: gma_check.h; the console says which folder to delete),
+--          steamBroken (Steam's own log says it has been skipping the game's
+--          Workshop items since it started: steam_health.h; only a restart of
+--          Steam fixes that, so the line says so from the first try) }.
 -- nil when there's nothing worth a line (checking, nothing needed, stopped).
 function M.label(plan)
 	if type(plan) ~= "table" then return nil end
@@ -137,7 +143,9 @@ function M.label(plan)
 	elseif plan.state == "ready" then
 		local failed = math.min(tonumber(plan.failed) or 0, items)
 		local damaged = math.floor(tonumber(plan.damaged) or 0)
-		if failed > 0 and (tonumber(plan.failedRuns) or 0) >= 2 then
+		if failed > 0 and plan.steamBroken then
+			return T("Not ready \194\183 Steam isn't downloading Workshop items \194\183 Restart Steam, then try again"), true
+		elseif failed > 0 and (tonumber(plan.failedRuns) or 0) >= 2 then
 			return T("Not ready \194\183 {0} didn't download again \194\183 Restart Steam, then try again",
 				failed == 1 and T("1 item") or T("{0} items", failed)), true
 		elseif failed > 0 then
