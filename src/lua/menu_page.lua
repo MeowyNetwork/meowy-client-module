@@ -645,8 +645,48 @@ local function queueStop(why)
 	queue = nil
 end
 
+-- Why the last join or game ended: Garry's Mod hides its menu page (our home)
+-- while its own message is up, so after Close the home says it again, with
+-- Retry, Copy and Dismiss. Taken from the engine's "Disconnected: <reason>"
+-- line when the player is back at the menu. Not for leaving on purpose; gone
+-- when the next join starts or it's dismissed. The reason is shown as text.
+-- Only a reason from this trip away: leaving with `disconnect` prints no
+-- "Disconnected:" line, so the one before would come back otherwise.
+local disc             -- { reason, address } or nil
+local discSent         -- what the page was last told (a reason, or false)
+local awayAt = -math.huge   -- when the last join (loading) or game began
+local function discTake(now)
+	if not meowy.ResilienceLastDisconnect then return end
+	local reason, ago, address = meowy.ResilienceLastDisconnect()
+	if not (isstring(reason) and reason ~= "" and isnumber(ago) and now - ago >= awayAt) then return end
+	if reason:lower():find("^disconnect by user") then return end
+	disc = { reason = reason:sub(1, 128), address = ipv4(address) and address or nil }
+	log("menu page: last disconnect shown (%s)", disc.reason)
+end
+local function discTell()
+	if not (IsValid(pnlMainMenu) and pnlMainMenu.Call) then return end
+	local key = disc and (disc.reason .. "|" .. tostring(disc.address)) or false
+	if key == discSent then return end
+	discSent = key
+	pnlMainMenu:Call("window.MeowyDisconnect = " .. (disc and Home.encode({ r = disc.reason, a = disc.address or "" }) or "null")
+		.. ";\nif (window.MeowyShellDisconnect) window.MeowyShellDisconnect();\n")
+end
+
 -- The page's messages: kind -> handler(value). Anything else is ignored.
 local handlers = {
+	-- The disconnect card's buttons (shell.js).
+	disc_retry = function()
+		local d = disc
+		disc = nil
+		if d and d.address and not (IsInGame() or IsInLoading()) then
+			log("menu page: retrying %s after the disconnect card", d.address)
+			join(d.address)
+		end
+	end,
+	disc_copy = function()
+		if disc and SetClipboardText then SetClipboardText(disc.reason .. (disc.address and " (" .. disc.address .. ")" or "")) end
+	end,
+	disc_dismiss = function() disc = nil end,
 	browse = function(v) browseStart(v) end,
 	browse_stop = function() browseStop() end,
 	-- Parties (party.lua): "create", "leave", "invite" (Steam's dialog), "stay".
@@ -955,6 +995,7 @@ local function tick()
 			browse.langSent = nil
 			browse.histSentFor = nil
 			queueSent = nil   -- the new page is told again
+			discSent = nil
 			rulesAsked = {}   -- and has no server's settings yet
 			friendsSent = nil
 			-- A new document: every script put in once a page (home.lua's, resilience.lua's) goes in again.
@@ -971,7 +1012,8 @@ local function tick()
 	-- A join starting drops the browser's work; back at the menu, the pings Steam
 	-- measured are saved (never during a join).
 	local away = IsInLoading() or IsInGame()
-	if away and not wasAway then browseSuspend() end
+	if away and not wasAway then browseSuspend() disc = nil awayAt = now - 0.5 end
+	if wasAway and not away then discTake(now) end
 	-- Servers' settings that arrived (asked in browse_select): to the page.
 	if meowy.RulesTake then
 		for _, a in ipairs(meowy.RulesTake() or {}) do
@@ -1025,6 +1067,7 @@ local function tick()
 	end
 	if want then browsePrep() browseFriends() browseHistory(now) end
 	if want or queueSent then queueTell() end
+	if want or discSent then discTell() end
 
 	-- The page's zoom (meowy_menu_scale), on whatever it shows: sent when it
 	-- changes or the page has reloaded (a language change does), and only while

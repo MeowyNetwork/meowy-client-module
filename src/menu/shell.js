@@ -28,6 +28,14 @@
 		+ '#meowy-shell .ms-qtext { display: inline-block; max-width: 620px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }'
 		+ '#meowy-shell .ms-qcancel { display: inline-block; margin-left: 12px; padding: 2px 12px; border-radius: 12px; background: rgba(255,255,255,0.14); cursor: pointer; vertical-align: middle; }'
 		+ '#meowy-shell .ms-qcancel:hover { background: rgba(255,255,255,0.26); }'
+		// The disconnect card (menu_page.lua's window.MeowyDisconnect): why the last join or game ended.
+		+ '#meowy-shell .ms-disc { position: absolute; left: 50%; top: 48px; transform: translateX(-50%); width: 420px; z-index: 30; background: rgba(16,15,21,0.94); border: 1px solid rgba(255,140,120,0.45); border-radius: 8px; padding: 12px 14px; box-sizing: border-box; }'
+		+ '#meowy-shell .ms-dtitle { font-size: 13px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; opacity: 0.75; }'
+		+ '#meowy-shell .ms-dreason { font-size: 17px; margin: 6px 0 2px 0; word-wrap: break-word; }'
+		+ '#meowy-shell .ms-daddr { font-size: 13px; opacity: 0.65; }'
+		+ '#meowy-shell .ms-dbtns { margin-top: 10px; overflow: hidden; }'
+		+ '#meowy-shell .ms-dbtns .ms-pbtn { float: left; margin: 0 6px 0 0; }'
+		+ '#meowy-shell.ms-browsing .ms-disc { top: auto; bottom: 64px; }'
 		+ '#meowy-shell .ms-cont { display: none; }'
 		+ '#meowy-shell .ms-cont.on { display: block; }'
 		+ '#meowy-shell .ms-csub { display: block; font-size: 15px; font-weight: normal; opacity: 0.85; white-space: nowrap; }'
@@ -124,6 +132,26 @@
 			s.appendChild(b);
 		}
 		b.children[0].textContent = T('Waiting for a slot on {0}\u2026 You\u2019ll join the moment there\u2019s room.', typeof q.n === 'string' && q.n ? q.n : q.a);
+	}
+	// The disconnect card (window.MeowyDisconnect = { r: reason, a: address or
+	// '' } or null): Garry's Mod's own message is hidden from our home once
+	// closed, so the reason is said again here. Retry only with an address.
+	function disconnectCard() {
+		var s = shell(), d = window.MeowyDisconnect;
+		var c = s ? s.querySelector('.ms-disc') : null;
+		if (c && c.parentNode) c.parentNode.removeChild(c);
+		if (!s || !d || typeof d.r !== 'string' || !d.r) return;
+		c = node('div', 'ms-disc');
+		c.appendChild(node('div', 'ms-dtitle', T('Disconnected')));
+		c.appendChild(node('div', 'ms-dreason', d.r));
+		if (typeof d.a === 'string' && d.a) c.appendChild(node('div', 'ms-daddr', d.a));
+		var btns = node('div', 'ms-dbtns');
+		var gone = function () { window.MeowyDisconnect = null; disconnectCard(); };
+		if (typeof d.a === 'string' && d.a) btns.appendChild(pbtn(T('Retry'), 'go', function () { post('disc_retry'); gone(); }));
+		btns.appendChild(pbtn(T('Copy'), '', function () { post('disc_copy'); }));
+		btns.appendChild(pbtn(T('Dismiss'), '', function () { post('disc_dismiss'); gone(); }));
+		c.appendChild(btns);
+		s.appendChild(c);
 	}
 	// Resting the pointer on a row for a moment: get that server ready (prewarm.h).
 	function intentOn(el, kind, id) {
@@ -475,6 +503,7 @@
 			lists();
 			continueEntry();
 			party();
+			disconnectCard();
 		}
 	}
 
@@ -488,6 +517,7 @@
 		queueBanner();
 	};
 	window.MeowyShellQueue = queueBanner;
+	window.MeowyShellDisconnect = disconnectCard;
 	// The language and its table ({ 'English text': 'translation' }, possibly
 	// partial or empty). A change draws the home again in the new language.
 	window.MeowyStrings = function (lang, table) {

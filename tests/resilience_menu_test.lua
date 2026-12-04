@@ -348,7 +348,7 @@ local function world(opts)
 		-- The engine's last "Disconnected: <reason>" (w.refuse sets it).
 		ResilienceLastDisconnect = function()
 			if not w.refusedAt then return nil end
-			return w.refusal, w.now - w.refusedAt
+			return w.refusal, w.now - w.refusedAt, w.refusalAddress
 		end,
 	}
 	-- The jitter at its middle, so timings in these tests are the same every run.
@@ -465,6 +465,7 @@ local function world(opts)
 			elseif js:find("MeowyBrowse.prep(", 1, true) then w.prepJS = js
 			elseif js:find("window.MeowyBrowse", 1, true) then w.browseJS = js w.browseCalls = w.browseCalls or {} w.browseCalls[#w.browseCalls + 1] = js
 			elseif js:find("window.MeowyShell(", 1, true) then w.shellJS = js w.shellSends = (w.shellSends or 0) + 1
+			elseif js:find("window.MeowyDisconnect = ", 1, true) then w.discJS = js w.discSends = (w.discSends or 0) + 1
 			elseif js:find("style.zoom", 1, true) then w.zoomCalls = w.zoomCalls or {} w.zoomCalls[#w.zoomCalls + 1] = js
 			elseif js:find("meowy.post('cef'", 1, true) then w.cefAsks = (w.cefAsks or 0) + 1   -- which web browser the game has
 			else
@@ -1786,6 +1787,59 @@ w.post("continue")
 check("shell: Continue", w.lastConnect(), "connect 1.2.3.4:27015")
 w.concommands.meowy_menu_status()
 check("shell: meowy_menu_status", (w.logs or ""):find("menu page: our home, switch on", 1, true) ~= nil, true)
+-- The disconnect card: why the last join ended, once back at the menu (the
+-- game hides our home while its own message is up).
+local function discData() return (w.discJS or ""):match("window%.MeowyDisconnect = (.-);\n") end
+w.loading = true
+w.run(0.5)
+w.refusal, w.refusedAt, w.refusalAddress = "Kicked by Console : <b>test</b>", w.now, "1.2.3.4:27015"
+w.run(0.5)
+check("disconnect: nothing while the game's own message is up", discData() ~= nil and discData() ~= "null", false)
+w.loading = false
+w.run(0.5)
+check("disconnect: the reason on our home", (discData() or ""):find("Kicked by Console", 1, true) ~= nil, true)
+check("disconnect: with the address", (discData() or ""):find("1.2.3.4:27015", 1, true) ~= nil, true)
+local discSends = w.discSends
+w.run(2)
+check("disconnect: told once", w.discSends, discSends)
+w.post("disc_copy")
+check("disconnect: Copy", w.clipboard, "Kicked by Console : <b>test</b> (1.2.3.4:27015)")
+w.post("disc_retry")
+check("disconnect: Retry joins the address", w.lastConnect(), "connect 1.2.3.4:27015")
+w.run(0.5)
+check("disconnect: Retry closes it", discData(), "null")
+-- Leaving with `disconnect` prints no reason: the kick before isn't shown again.
+w.loading = true
+w.run(0.5)
+w.loading = false
+w.run(0.5)
+check("disconnect: no new reason, no card (not the one before)", discData(), "null")
+-- Leaving on purpose: no card. A reason not from this trip back (too old): none either.
+w.loading = true
+w.run(0.5)
+w.refusal, w.refusedAt, w.refusalAddress = "Disconnect by user.", w.now, "1.2.3.4:27015"
+w.loading = false
+w.run(0.5)
+check("disconnect: not for leaving on purpose", discData(), "null")
+w.loading = true
+w.run(0.5)
+w.refusal, w.refusedAt, w.refusalAddress = "Server shutting down", w.now - 2000, "garbage; quit"
+w.loading = false
+w.run(0.5)
+check("disconnect: not for an old reason", discData(), "null")
+w.loading = true
+w.run(0.5)
+w.refusal, w.refusedAt = "Server shutting down", w.now
+w.loading = false
+w.run(0.5)
+check("disconnect: a bad address is left out", (discData() or ""):find('"a":""', 1, true) ~= nil, true)
+local connects = #w.commands
+w.post("disc_retry")
+check("disconnect: no address, no retry", #w.commands, connects)
+w.post("disc_dismiss")
+w.run(0.5)
+check("disconnect: Dismiss closes it", discData(), "null")
+w.refusedAt = nil
 -- In game: off (the Escape menu is the stock one); back at the menu: on again.
 w.play(2)
 check("shell: in game, off", shellState(w), "false")
