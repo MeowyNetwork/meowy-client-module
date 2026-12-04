@@ -278,5 +278,50 @@ do
 	check("grant ask: a server's own words never reach the card", e.grant, nil)
 end
 
+-- "Missing map" on the disconnect card
+check("missing map: the name", H.missingMap("Missing map 'maps/ttt_tokyodistrict.bsp', disconnecting"), "ttt_tokyodistrict")
+check("missing map: without quotes", H.missingMap("Missing map maps/rp_downtown_v4c-v2.bsp, disconnecting"), "rp_downtown_v4c-v2")
+check("missing map: the Host Error form", H.missingMap("Host Error: Map maps/ttt_tokyodistrict.bsp is missing"), "ttt_tokyodistrict")
+check("next: map differs", (H.discNext("Your map [maps/rp_downtown_meowy.bsp] differs from the server's.") or ""):find("Your copy of rp_downtown_meowy isn't", 1, true) ~= nil, true)
+check("next: map differs, Host Error form", H.discNext("Host Error: Client's map [maps/rp_x.bsp] differs from the server's") ~= nil, true)
+check("next: bad password", H.discNext("Bad password."), "Type the server's password in Find servers (its details), then join.")
+check("next: still starting", H.discNext("The server is still starting up. Please try again in a moment."), "Give it a minute, then Retry.")
+check("next: no answer", H.discNext("Connection failed after 6 retries.") ~= nil, true)
+check("next: a kick says nothing more", H.discNext("Disconnect: Kicked by X: bye"), nil)
+check("missing map: another reason", H.missingMap("Kicked by Console"), nil)
+check("missing map: a name the search wouldn't take", H.missingMap("Missing map 'maps/a b.bsp'"), nil)
+check("missing map: a path", H.missingMap("Missing map 'maps/../x.bsp'"), nil)
+check("missing map: too long", H.missingMap("Missing map 'maps/" .. ("x"):rep(65) .. ".bsp'"), nil)
+check("missing map: not a string", H.missingMap(nil), nil)
+do
+	local it = H.mapItem({ map = "ttt_x", items = {
+		{ id = "1", title = "TTT X + extras", size = 5, exact = false },
+		{ id = "2217754806", title = "ttt_x\1", size = 92000000, exact = true },
+	} })
+	check("map item: the exact one", it and it.id, "2217754806")
+	check("map item: title cleaned", it and it.title, "ttt_x")
+	check("map item: only an exact title", H.mapItem({ items = { { id = "1", title = "TTT X + extras", exact = false } } }), nil)
+	check("map item: a bad id", H.mapItem({ items = { { id = "12; quit", exact = true } } }), nil)
+	check("map item: junk", H.mapItem("x") or H.mapItem({ items = "x" }) or H.mapItem({ items = { 5 } }), nil)
+	local function labels(b) local o = {} for i, x in ipairs(b) do o[i] = x[1] .. "=" .. x[2] end return table.concat(o, ",") end
+	local hint, b = H.discMap({ map = "ttt_x", steam = true, item = it })
+	check("card: Steam skipping items: restart it, nothing to subscribe", hint .. "|" .. labels(b),
+		"Steam isn't downloading Workshop items, so the map couldn't arrive. Restart Steam, then Retry.|")
+	hint, b = H.discMap({ map = "ttt_x", search = "asking" })
+	check("card: looking", hint .. "|" .. labels(b), "Looking for ttt_x on the Workshop\226\128\166|")
+	hint, b = H.discMap({ map = "ttt_x", search = "done", item = it })
+	check("card: found", hint, "The server didn't send ttt_x. It's on the Workshop: \226\128\156ttt_x\226\128\157 (88 MB).")
+	check("card: found, buttons", labels(b), "Subscribe to the map=disc_map_sub,Open on Workshop=disc_map_page")
+	hint, b = H.discMap({ map = "ttt_x", item = it, sub = true })
+	check("card: subscribed", hint .. "|" .. labels(b), "Steam is downloading ttt_x. Retry once it's done.|Open on Workshop=disc_map_page")
+	hint, b = H.discMap({ map = "ttt_x", item = it, sub = true, ready = true })
+	check("card: installed", hint .. "|" .. labels(b), "ttt_x is installed. Retry to join.|")
+	hint, b = H.discMap({ map = "ttt_x", search = "off" })
+	check("card: no search (index off) or nothing found", hint .. "|" .. labels(b),
+		"The server didn't send ttt_x. Find it on the Workshop, subscribe, then Retry.|Search the Workshop=disc_map_search")
+	hint, b = H.discMap({ reason = "Kicked" })
+	check("card: other reasons, nothing", tostring(hint) .. "|" .. #b, "nil|0")
+end
+
 print(("%d checks, %d failed"):format(count, failures))
 os.exit(failures == 0 and 0 or 1)

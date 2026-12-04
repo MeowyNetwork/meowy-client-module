@@ -360,6 +360,92 @@ function M.menuZoom(setting, scrH)
 	return math.floor(z * 100 + 0.5) / 100
 end
 
+-- "Missing map" on the disconnect card -------------------------------------------------
+
+-- The map's name in Garry's Mod's "Missing map 'maps/<name>.bsp', disconnecting"
+-- (or "Host Error: Map maps/<name>.bsp is missing"), or nil. Only names the
+-- map search takes (1-64 of A-Z a-z 0-9 _ . -).
+function M.missingMap(reason)
+	if type(reason) ~= "string" then return nil end
+	local name = string.match(reason, "^Missing map '?maps/([%w_%.%-]+)%.bsp")
+		or string.match(reason, "^Host Error: Map maps/([%w_%.%-]+)%.bsp is missing")
+	if name and #name <= 64 then return name end
+	return nil
+end
+
+-- The Workshop's own search for a map (Steam's page, nothing of ours), or nil
+-- for anything but a map's name.
+function M.mapSearchURL(name)
+	if type(name) ~= "string" or #name < 1 or #name > 64 or not string.match(name, "^[%w_%.%-]+$") then return nil end
+	return "https://steamcommunity.com/workshop/browse/?appid=4000&requiredtags%5B%5D=Map&searchtext=" .. name
+end
+
+-- What to do about the other reasons the card sees most, or nil.
+function M.discNext(reason)
+	if type(reason) ~= "string" then return nil end
+	local differs = string.match(reason, "^Your map %[maps/([%w_%.%-]+)%.bsp%] differs")
+		or string.match(reason, "^Host Error: Client's map %[maps/([%w_%.%-]+)%.bsp%] differs")
+	if differs then
+		return T("Your copy of {0} isn't the one the server runs. If another server's download put it in garrysmod\\download\\maps, delete it there; if it's a Workshop map, let Steam update it. Then Retry.", differs)
+	elseif reason == "Bad password." then
+		return T("Type the server's password in Find servers (its details), then join.")
+	elseif string.find(reason, "^The server is still starting up") then
+		return T("Give it a minute, then Retry.")
+	elseif string.find(reason, "^Connection failed after %d+ retries") then
+		return T("The server didn't answer. It may be down, restarting, or out of reach from here; try again later.")
+	end
+	return nil
+end
+
+-- The map search's answer (/api/pack/map, decoded): the item to offer, only
+-- one whose title is the map's name, as { id, title, size }. nil otherwise.
+function M.mapItem(body)
+	if type(body) ~= "table" or type(body.items) ~= "table" then return nil end
+	for i = 1, math.min(#body.items, 5) do
+		local it = body.items[i]
+		if type(it) == "table" and it.exact == true and type(it.id) == "string" and #it.id <= 20 and string.match(it.id, "^%d+$") then
+			local size = tonumber(it.size) or 0
+			return { id = it.id, title = M.clean(it.title), size = (size == size and size > 0) and size or 0 }
+		end
+	end
+	return nil
+end
+
+local function mb(bytes)
+	local m = bytes / 1048576
+	if m < 1000 then return math.max(1, math.ceil(m)) .. " MB" end
+	return string.format("%.1f GB", m / 1024)
+end
+
+-- The card's line under the reason, and its extra buttons ({ label, message }),
+-- for a map the server didn't send. d = { map, steam (Steam's log says it has
+-- been skipping the game's Workshop items: steam_health.h), search ("asking",
+-- "done" or "off"), item (M.mapItem), sub (subscribed from the card), ready
+-- (Steam has it installed) }. nil and no buttons for any other reason.
+-- Subscribing is what works: a map the server didn't list is never mounted for
+-- the join, but the player's own subscriptions always are.
+function M.discMap(d)
+	if type(d) ~= "table" or type(d.map) ~= "string" then return nil, {} end
+	if d.steam then
+		return T("Steam isn't downloading Workshop items, so the map couldn't arrive. Restart Steam, then Retry."), {}
+	end
+	local item = type(d.item) == "table" and d.item or nil
+	if item and d.ready then
+		return T("{0} is installed. Retry to join.", d.map), {}
+	elseif item and d.sub then
+		return T("Steam is downloading {0}. Retry once it's done.", d.map), { { T("Open on Workshop"), "disc_map_page" } }
+	elseif item then
+		local title = item.title ~= "" and item.title or d.map
+		return T("The server didn't send {0}. It's on the Workshop: \226\128\156{1}\226\128\157{2}.", d.map, title,
+				(tonumber(item.size) or 0) > 0 and (" (" .. mb(item.size) .. ")") or ""),
+			{ { T("Subscribe to the map"), "disc_map_sub" }, { T("Open on Workshop"), "disc_map_page" } }
+	elseif d.search == "asking" then
+		return T("Looking for {0} on the Workshop\226\128\166", d.map), {}
+	end
+	return T("The server didn't send {0}. Find it on the Workshop, subscribe, then Retry.", d.map),
+		{ { T("Search the Workshop"), "disc_map_search" } }
+end
+
 -- A Lua value as a JavaScript literal: strings through Logic.jsString, numbers,
 -- booleans, nil as null; a table with [1] as an array, otherwise an object
 -- (keys sorted, so the same model always reads the same).

@@ -132,6 +132,45 @@ namespace
 		return r;
 	}
 
+	// The map search (server_index.h): its own result and flag.
+	constexpr size_t kMaxMap = 64 * 1024;
+	server_index::Result g_map;
+	std::atomic<bool> g_mapFetching{ false };
+
+	server_index::Result GetMap(const std::string& name)
+	{
+		server_index::Result r;
+		r.ready = true;
+		net_http::Request req;
+		req.host = g_host;
+		req.port = g_port;
+		req.secure = g_secure;
+		// ValidMapName let only URL-safe characters through.
+		req.path = L"/api/pack/map?name=" + std::wstring(name.begin(), name.end());
+		req.headers = L"Accept: application/json\r\n";
+		req.maxBody = kMaxMap;
+		req.t.resolve = 3000;
+		req.t.connect = 3000;
+		req.t.send = 3000;
+		req.t.receive = 8000;
+		req.t.totalMs = 10000;
+		net_http::Response resp = net_http::Session::Shared().Send(req);
+		if (resp.status == 0)
+			r.status = "error: " + resp.error;
+		else if (resp.status != 200)
+			r.status = "error: HTTP " + std::to_string(resp.status);
+		else if (!resp.complete)
+			r.status = "error: " + resp.error;
+		else if (resp.body.empty() || resp.body[0] != '{')
+			r.status = "error: not JSON";
+		else
+		{
+			r.status = "ok";
+			r.body = std::move(resp.body);
+		}
+		return r;
+	}
+
 	std::wstring PingsPath(const std::wstring& dataDir)
 	{
 		return dataDir.empty() ? L"" : dataDir + L"\\pings.json";
@@ -219,6 +258,47 @@ namespace server_index
 			return out;
 		out = std::move(g_history);
 		g_history = Result();
+		return out;
+	}
+
+	bool ValidMapName(const std::string& name)
+	{
+		if (name.empty() || name.size() > 64)
+			return false;
+		for (char c : name)
+			if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'))
+				return false;
+		return true;
+	}
+
+	bool FetchMap(const std::string& name)
+	{
+		if (!ValidMapName(name))
+			return false;
+		bool expected = false;
+		if (!g_mapFetching.compare_exchange_strong(expected, true))
+			return false;
+		const bool started = thread_util::Spawn(L"Meowy map search", [name] {
+			thread_util::OnExit done([] { g_mapFetching = false; });
+			const ULONGLONG start = GetTickCount64();
+			Result r = GetMap(name);
+			r.seconds = (GetTickCount64() - start) / 1000.0;
+			std::lock_guard<std::mutex> lock(g_mutex);
+			g_map = std::move(r);
+		}, thread_util::Priority::BelowNormal);
+		if (!started)
+			g_mapFetching = false;
+		return started;
+	}
+
+	Result TakeMap()
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		Result out;
+		if (!g_map.ready)
+			return out;
+		out = std::move(g_map);
+		g_map = Result();
 		return out;
 	}
 

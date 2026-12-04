@@ -253,6 +253,11 @@
 		+ '#meowy-browser .mb-main { position: absolute; left: 236px; top: 0; right: 0; bottom: 0; }'
 		+ '#meowy-browser .mb-title { font-size: 26px; font-weight: bold; letter-spacing: -0.5px; }'
 		+ '#meowy-browser .mb-small { font-size: 13px; opacity: 0.75; margin: 2px 0; }'
+		+ '#meowy-browser .mb-witems { margin: 4px 0 6px 0; max-height: 240px; overflow-y: auto; }'
+		+ '#meowy-browser .mb-witem { font-size: 13px; padding: 1px 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }'
+		+ '#meowy-browser .mb-witem:hover { color: #ffa; }'
+		+ '#meowy-browser .mb-witem .mb-wsize { opacity: 0.6; }'
+		+ '#meowy-browser .mb-witem.need .mb-wsize { color: #ffb070; opacity: 0.9; }'
 		+ '#meowy-browser .mb-label { font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; opacity: 0.6; margin: 14px 0 4px 0; }'
 		+ '#meowy-browser .mb-btn { display: inline-block; font-size: 14px; padding: 4px 11px; margin: 2px 4px 2px 0; border-radius: 12px; background: rgba(255,255,255,0.12); cursor: pointer; white-space: nowrap; }'
 		+ '#meowy-browser .mb-btn:hover { background: rgba(255,255,255,0.24); }'
@@ -1091,6 +1096,32 @@
 		if (s.pass && pw) post('browse_pass', s.i + ':' + pw);
 		post('browse_join', s.i);
 	}
+	// The picked server's Workshop items, folded until asked for: each one's
+	// title (the Workshop's, as text) and size, opening its Workshop page.
+	function mbText(bytes) {
+		var mb = (Number(bytes) || 0) / 1048576;
+		if (mb <= 0) return '';
+		return mb < 1000 ? Math.max(1, Math.ceil(mb)) + ' MB' : (mb / 1024).toFixed(1) + ' GB';
+	}
+	function drawItems(s, items) {
+		var head = button(st.itemsOpen ? T('Hide its Workshop items') : T('Show its Workshop items ({0})', items.length), st.itemsOpen ? 'on' : '', function () {
+			st.itemsOpen = !st.itemsOpen;
+			updateDetail();
+		});
+		ui.dFacts.appendChild(head);
+		if (!st.itemsOpen) return;
+		var box = node('div', 'mb-witems');
+		for (var k = 0; k < items.length; k++) {
+			var it = items[k] || {};
+			var row = node('div', 'mb-witem' + (it.n === true ? ' need' : ''), typeof it.t === 'string' && it.t ? it.t : T('Workshop item {0}', k + 1));
+			var size = mbText(it.s);
+			if (size || it.n === true) row.appendChild(node('span', 'mb-wsize', (size ? ' · ' + size : '') + (it.n === true ? ' · ' + T('to download') : '')));
+			row.title = T('Open on the Workshop');
+			row.onclick = (function (n) { return function () { post('browse_ws_item', s.i + ':' + n); }; })(k + 1);
+			box.appendChild(row);
+		}
+		ui.dFacts.appendChild(box);
+	}
 	function fact(box, label, text) {
 		var f = node('div', 'mb-fact');
 		f.appendChild(node('span', '', label));
@@ -1243,6 +1274,15 @@
 		if (friendsOn(s)) fact(ui.dFacts, T('Friends'), friendsOn(s).join(', '));
 		// Its Workshop content, when the server says what it uses or you've joined it before (home.lua).
 		if (st.prep && st.prep.i === s.i && st.prep.ws) fact(ui.dFacts, T('Workshop'), st.prep.ws);
+		// A map you don't have: the Workshop's own search for it (a server that
+		// doesn't send its map needs it subscribed to).
+		if (!s.hasmap && s.map) {
+			var mf = button(T('Find the map on the Workshop'), '', function () { post('browse_map_search', s.map); });
+			mf.title = T("Opens the Workshop's search for {0}. If the server doesn't send it, subscribe to it there.", s.map);
+			ui.dFacts.appendChild(mf);
+		}
+		var items = st.items && st.items.i === s.i ? st.items.list : null;
+		if (items && items.length) drawItems(s, items);
 		// Why the server carries its mark: what it means, who says so and what
 		// they saw, with the page that says how servers are checked.
 		if (s.honest && s.why) {
@@ -1634,6 +1674,7 @@
 			}
 			st.forgot = { i: i, text: parts.length ? T('Forgotten: {0}.', parts.join('; ')) : T('The pack kept nothing about this server.') };
 			if (st.prep && st.prep.i === i) st.prep = null;   // its content line was about what's now forgotten
+			if (st.items && st.items.i === i) st.items = null;
 			if (st.open && st.sel === i) updateDetail();
 		},
 		// A server's players per hour ({ from, counts }) or null for none; kept by address, a few dozen at most.
@@ -1751,6 +1792,12 @@
 		// The picked server's content line (menu_page.lua's browsePrep): text ('' for none), and whether it's the button.
 		prep: function (i, text, ask, ws) {
 			st.prep = { i: i, text: typeof text === 'string' ? text : '', ask: ask === true, ws: typeof ws === 'string' ? ws.substr(0, 120) : '' };
+			if (st.sel !== null) updateDetail();
+		},
+		// The picked server's Workshop items (home.lua's MeowyClientPackContentItems):
+		// [{ t: title, s: bytes, n: still to download }] or null. A click sends the row number back.
+		items: function (i, list) {
+			st.items = list instanceof Array ? { i: i, list: list.slice(0, 60) } : null;
 			if (st.sel !== null) updateDetail();
 		},
 		// The slot queue changed (window.MeowyQueue): the picked server's button follows.

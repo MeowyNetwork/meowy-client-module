@@ -52,6 +52,8 @@ check("advert: reason", why, "not version 1")
 check("merge", list(C.merge({ "1", "2" }, { "2", "3" })), "1,2,3")
 check("merge: learned only", list(C.merge(nil, { "4" })), "4")
 check("merge: bad ids dropped", list(C.merge({ "1", "x" }, { "007", "8" })), "1,8")
+check("merge: the player's own addons left out of what the join opened", list(C.merge({ "1" }, { "2", "3", "4" }, { ["3"] = true })), "1,2,4")
+check("merge: but kept when the server's advert names them", list(C.merge({ "3" }, { "2", "3" }, { ["3"] = true })), "3,2")
 
 -- What needs work
 check("needs: not installed", C.needs(false, false, false, false, nil), true)
@@ -112,6 +114,11 @@ check("label: some failed", text, "Partly ready" .. DOT .. "2 items didn't downl
 check("label: failed is the button", button, true)
 check("label: all failed", (C.label({ state = "ready", items = 1, failed = 1 })), "Not ready" .. DOT .. "1 item didn't download" .. DOT .. "Try again")
 check("label: first failed try", (C.label({ state = "ready", items = 3, failed = 2, failedRuns = 1 })), "Partly ready" .. DOT .. "2 items didn't download" .. DOT .. "Try again")
+check("label: Steam skipping Workshop items: restart from the first try",
+	(C.label({ state = "ready", items = 3, failed = 2, failedRuns = 1, steamBroken = true })),
+	"Not ready" .. DOT .. "Steam isn't downloading Workshop items" .. DOT .. "Restart Steam, then try again")
+check("label: Steam's log alone, nothing failed: no line about it",
+	(C.label({ state = "ready", items = 3, failed = 0, steamBroken = true })), "Ready" .. DOT .. "content downloaded")
 text, button = C.label({ state = "ready", items = 3, failed = 2, failedRuns = 2 })
 check("label: failed again: restart Steam", text, "Not ready" .. DOT .. "2 items didn't download again" .. DOT .. "Restart Steam, then try again")
 check("label: failed again is still the button", button, true)

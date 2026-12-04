@@ -33,6 +33,7 @@
 		+ '#meowy-shell .ms-dtitle { font-size: 13px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; opacity: 0.75; }'
 		+ '#meowy-shell .ms-dreason { font-size: 17px; margin: 6px 0 2px 0; word-wrap: break-word; }'
 		+ '#meowy-shell .ms-daddr { font-size: 13px; opacity: 0.65; }'
+		+ '#meowy-shell .ms-dhint { font-size: 14px; margin-top: 8px; opacity: 0.9; word-wrap: break-word; }'
 		+ '#meowy-shell .ms-dbtns { margin-top: 10px; overflow: hidden; }'
 		+ '#meowy-shell .ms-dbtns .ms-pbtn { float: left; margin: 0 6px 0 0; }'
 		+ '#meowy-shell.ms-browsing .ms-disc { top: auto; bottom: 64px; }'
@@ -134,8 +135,11 @@
 		b.children[0].textContent = T('Waiting for a slot on {0}\u2026 You\u2019ll join the moment there\u2019s room.', typeof q.n === 'string' && q.n ? q.n : q.a);
 	}
 	// The disconnect card (window.MeowyDisconnect = { r: reason, a: address or
-	// '' } or null): Garry's Mod's own message is hidden from our home once
-	// closed, so the reason is said again here. Retry only with an address.
+	// '', h: a line on what to do or '', b: [[label, message]] extra buttons }
+	// or null): Garry's Mod's own message is hidden from our home once closed,
+	// so the reason is said again here. Retry only with an address. The extra
+	// buttons ("Missing map": subscribe, the Workshop) post only their message;
+	// menu_page.lua knows the rest.
 	function disconnectCard() {
 		var s = shell(), d = window.MeowyDisconnect;
 		var c = s ? s.querySelector('.ms-disc') : null;
@@ -145,9 +149,16 @@
 		c.appendChild(node('div', 'ms-dtitle', T('Disconnected')));
 		c.appendChild(node('div', 'ms-dreason', d.r));
 		if (typeof d.a === 'string' && d.a) c.appendChild(node('div', 'ms-daddr', d.a));
+		if (typeof d.h === 'string' && d.h) c.appendChild(node('div', 'ms-dhint', d.h));
 		var btns = node('div', 'ms-dbtns');
 		var gone = function () { window.MeowyDisconnect = null; disconnectCard(); };
 		if (typeof d.a === 'string' && d.a) btns.appendChild(pbtn(T('Retry'), 'go', function () { post('disc_retry'); gone(); }));
+		var extra = d.b instanceof Array ? d.b : [];
+		for (var i = 0; i < extra.length && i < 3; i++) {
+			var e = extra[i];
+			if (!(e instanceof Array) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || e[1].indexOf('disc_map_') !== 0) continue;
+			btns.appendChild(pbtn(e[0], '', (function (kind) { return function () { post(kind); }; })(e[1])));
+		}
 		btns.appendChild(pbtn(T('Copy'), '', function () { post('disc_copy'); }));
 		btns.appendChild(pbtn(T('Dismiss'), '', function () { post('disc_dismiss'); gone(); }));
 		c.appendChild(btns);

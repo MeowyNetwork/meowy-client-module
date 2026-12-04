@@ -470,6 +470,21 @@ S.win.MeowyShellDisconnect();
 check('disconnect: no address, no Retry', discBtn('Retry'), undefined);
 discBtn('Dismiss').onclick();
 check('disconnect: Dismiss asks the pack and closes', JSON.stringify(S.posts.pop()) + ' ' + disc(), '["disc_dismiss",""] null');
+// "Missing map": a line on what to do, and the pack's extra buttons (only disc_map_ ones, at most 3).
+S.win.MeowyDisconnect = { r: "Missing map 'maps/ttt_x.bsp', disconnecting", a: '1.2.3.4:27015', h: '<i>The</i> server didn’t send ttt_x.',
+	b: [['Subscribe to the map', 'disc_map_sub'], ['Open on Workshop', 'disc_map_page'], ['Evil', 'quit'], 'junk'] };
+S.win.MeowyShellDisconnect();
+check('disconnect: the hint as text', disc().querySelector('.ms-dhint').textContent, '<i>The</i> server didn’t send ttt_x.');
+check('disconnect: a hint is never markup', disc().all().some(e => e.tagName === 'I'), false);
+check('disconnect: the buttons', disc().querySelectorAll('.ms-pbtn').map(b => b.textContent).join(','), 'Retry,Subscribe to the map,Open on Workshop,Copy,Dismiss');
+S.posts.length = 0;
+discBtn('Subscribe to the map').onclick();
+check('disconnect: Subscribe asks the pack, the card stays', JSON.stringify(S.posts.pop()) + ' ' + (disc() !== null), '["disc_map_sub",""] true');
+S.win.MeowyDisconnect = { r: 'x', a: '', h: '' };
+S.win.MeowyShellDisconnect();
+check('disconnect: no hint, no line', disc().querySelector('.ms-dhint'), null);
+S.win.MeowyDisconnect = null;
+S.win.MeowyShellDisconnect();
 check('details: the row has the new numbers', bview().querySelectorAll('.mb-srow').find(r => r.className.indexOf('sel') >= 0).querySelector('.mb-c-ply').textContent, '63 / 64');
 det().querySelectorAll('.mb-btn').find(b => b.textContent === 'Copy address').onclick();
 check('details: Copy address', JSON.stringify(S.posts.pop()), '["browse_copy",3]');
@@ -1034,6 +1049,20 @@ S.win.MeowyBrowse.prep(1, '', false, '45 items <b>2.1 GB</b>');
 check('workshop: the line, as text', wsFact(), 'Workshop45 items <b>2.1 GB</b>');
 S.win.MeowyBrowse.prep(2, '', false, '3 items');
 check('workshop: another server\'s is not shown', wsFact(), '');
+// Its Workshop items (home.lua's MeowyClientPackContentItems): folded, then each as text with a link by row.
+const itemsBtn = () => detH().querySelectorAll('.mb-btn').find(b => /Workshop items/.test(b.textContent));
+check('items: nothing until they arrive', itemsBtn(), undefined);
+S.win.MeowyBrowse.items(1, [{ t: '<b>FLK</b> Guys', s: 83886080, n: true }, { t: '', s: 0, n: false }]);
+check('items: folded', itemsBtn().textContent + ' ' + detH().querySelectorAll('.mb-witem').length, 'Show its Workshop items (2) 0');
+itemsBtn().onclick();
+check('items: each one, as text', detH().querySelectorAll('.mb-witem').map(r => r.textContent).join('|'), '<b>FLK</b> Guys · 80 MB · to download|Workshop item 2');
+check('items: never markup', detH().all().some(e => e.tagName === 'B'), false);
+S.posts.length = 0;
+detH().querySelectorAll('.mb-witem')[1].onclick();
+check('items: a click sends the row', JSON.stringify(S.posts.pop()), '["browse_ws_item","1:2"]');
+S.win.MeowyBrowse.items(2, [{ t: 'Other', s: 1 }]);
+check('items: another server\'s are not shown', detH().querySelectorAll('.mb-witem').length + ' ' + itemsBtn(), '0 undefined');
+S.win.MeowyBrowse.items(1, null);
 
 // Steam friends on a server: a tag on its row, the names in its details.
 const friendTags = () => shellH().querySelectorAll('.mb-srow').map(r => r.querySelectorAll('.mb-tag').filter(t => t.className.indexOf('friend') >= 0).map(t => t.textContent).join(',')).join('|');

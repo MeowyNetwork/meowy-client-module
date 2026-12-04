@@ -58,6 +58,7 @@ add_library(meowy SHARED
 	src/console_capture.cpp
 	src/server_query.cpp
 	src/server_index.cpp
+	src/steam_health.cpp
 	src/net_http.cpp
 	src/steam_ugc.cpp
 	src/storage.cpp
@@ -258,6 +259,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 		src/resilience_net.cpp
 		src/server_gate.cpp
 		src/server_index.cpp
+		src/steam_health.cpp
 		src/server_query.cpp
 		src/server_grants.cpp
 		src/server_rep.cpp
@@ -349,6 +351,7 @@ if(MEOWY_BUILD_TESTS AND WIN32)
 	meowy_smoke(server_query_smoke)               # server lists from Steam: the filters passed on
 	meowy_smoke(session_smoke SCRATCH)            # the rejoin-after-a-crash session file
 	meowy_smoke(startup_hook_smoke)               # the start-up line in menu.lua
+	meowy_smoke(steam_health_smoke)               # Steam's workshop log: skipping GMod's items since it started [--live]
 	meowy_smoke(storage_smoke SCRATCH)            # folder sizes: files summed through subfolders
 	meowy_smoke(gma_check_smoke SCRATCH)          # whole, cut short and broken .gma files [--real <file or folder>]
 	meowy_smoke(fastdl_misses_smoke)              # files a server never delivers: statuses, the record, when a file is skipped

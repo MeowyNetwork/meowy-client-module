@@ -45,6 +45,17 @@ namespace server_index
 	bool FetchHistory();
 	Result TakeHistory();
 
+	// Map search: https://meowynetwork.com/api/pack/map?name=<map>, the Workshop
+	// items whose title names a map (best first), for a join that ended in
+	// "Missing map" or a server whose map isn't installed. Unlike the index and
+	// the history this sends something about the player's choice (a map's
+	// name), so Lua only asks when a map is missing and the index is allowed.
+	// The name must be 1-64 of A-Z a-z 0-9 _ . - (false otherwise, or while a
+	// search runs). JSON body, 64 KB at most, 10 s. Result::geo is unused.
+	bool ValidMapName(const std::string& name);
+	bool FetchMap(const std::string& name);
+	Result TakeMap();
+
 	// The ping memory: the whole file (JSON), "" when there is none.
 	std::string LoadPings(const std::wstring& dataDir);
 	// Replaces it. False for anything but a JSON object of at most 256 KB.

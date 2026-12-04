@@ -652,9 +652,16 @@ end
 -- when the next join starts or it's dismissed. The reason is shown as text.
 -- Only a reason from this trip away: leaving with `disconnect` prints no
 -- "Disconnected:" line, so the one before would come back otherwise.
-local disc             -- { reason, address } or nil
-local discSent         -- what the page was last told (a reason, or false)
+--
+-- "Missing map" (Home.discMap): Steam's log is read first (a Steam skipping
+-- Workshop items needs a restart, nothing else helps); otherwise, when the
+-- server index is allowed (the map's name goes to Meowy Network's backend),
+-- the map is looked up on the Workshop and offered to subscribe to. The page
+-- only posts which button was clicked; the item comes from this side.
+local disc             -- { reason, address, map, steam, search, item, sub, ready } or nil
+local discSent         -- what the page was last told (its text, or false)
 local awayAt = -math.huge   -- when the last join (loading) or game began
+local MAP_WAIT = 15         -- seconds a map search may take
 local function discTake(now)
 	if not meowy.ResilienceLastDisconnect then return end
 	local reason, ago, address = meowy.ResilienceLastDisconnect()
@@ -662,14 +669,62 @@ local function discTake(now)
 	if reason:lower():find("^disconnect by user") then return end
 	disc = { reason = reason:sub(1, 128), address = ipv4(address) and address or nil }
 	log("menu page: last disconnect shown (%s)", disc.reason)
+	disc.map = Home.missingMap(disc.reason)
+	if not disc.map then return end
+	disc.steam = Home.steamWorkshopBroken and Home.steamWorkshopBroken() == true or false
+	if disc.steam then return end
+	if meowy.MapSearchFetch and meowy.MapSearchTake and indexWanted() then
+		-- An answer left from before is dropped; a search still running is let
+		-- finish, and this one is asked when it has (discPump).
+		meowy.MapSearchTake()
+		disc.search, disc.searchAt = "asking", now
+		disc.asked = meowy.MapSearchFetch(disc.map)
+	else
+		disc.search = "off"
+	end
+end
+-- The map search's answer, and whether a subscribed map has arrived (every 2 s).
+local function discPump(now)
+	local d = disc
+	if not (d and d.map) then return end
+	if d.search == "asking" then
+		local status, body = meowy.MapSearchTake()
+		if not d.asked then
+			d.asked = meowy.MapSearchFetch(d.map)   -- once the one before has finished (its answer dropped)
+		elseif status then
+			d.search = "done"
+			local answer = status == "ok" and util and util.JSONToTable and util.JSONToTable(body or "") or nil
+			if istable(answer) and answer.map == d.map:lower() then
+				d.item = Home.mapItem(answer)
+				log("menu page: map search for %s: %s", d.map, d.item and ("Workshop item " .. d.item.id) or "nothing named so")
+			else
+				log("menu page: map search for %s: %s", d.map, status == "ok" and "not an answer for it" or status)
+			end
+		end
+		if d.search == "asking" and now - d.searchAt > MAP_WAIT then d.search = "done" end
+	elseif d.sub and not d.ready and d.item and now >= (d.next or 0) then
+		d.next = now + 2
+		local installed = meowy.WorkshopItemState and meowy.WorkshopItemState(d.item.id)
+		if installed then
+			d.ready = true
+			log("menu page: subscribed map %s (%s) is installed", d.map, d.item.id)
+		end
+	end
 end
 local function discTell()
 	if not (IsValid(pnlMainMenu) and pnlMainMenu.Call) then return end
-	local key = disc and (disc.reason .. "|" .. tostring(disc.address)) or false
-	if key == discSent then return end
-	discSent = key
-	pnlMainMenu:Call("window.MeowyDisconnect = " .. (disc and Home.encode({ r = disc.reason, a = disc.address or "" }) or "null")
-		.. ";\nif (window.MeowyShellDisconnect) window.MeowyShellDisconnect();\n")
+	local text = "null"
+	if disc then
+		local hint, buttons = Home.discMap(disc)
+		hint = hint or Home.discNext(disc.reason)
+		text = Home.encode({ r = disc.reason, a = disc.address or "", h = hint or "", b = buttons })
+	end
+	if text == discSent or (text == "null" and discSent == false) then return end
+	discSent = disc and text or false
+	pnlMainMenu:Call("window.MeowyDisconnect = " .. text .. ";\nif (window.MeowyShellDisconnect) window.MeowyShellDisconnect();\n")
+end
+local function workshopPage(id)
+	if gui and isfunction(gui.OpenURL) then gui.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id=" .. id) end
 end
 
 -- The page's messages: kind -> handler(value). Anything else is ignored.
@@ -687,6 +742,32 @@ local handlers = {
 		if disc and SetClipboardText then SetClipboardText(disc.reason .. (disc.address and " (" .. disc.address .. ")" or "")) end
 	end,
 	disc_dismiss = function() disc = nil end,
+	-- "Missing map" (discPump): the item the search found, never one the page names.
+	disc_map_sub = function()
+		local d = disc
+		if not (d and d.item and not d.sub and not d.steam and steamworks and isfunction(steamworks.Subscribe)) then return end
+		log("menu page: subscribing to map %s (Workshop item %s) from the disconnect card", d.map, d.item.id)
+		steamworks.Subscribe(d.item.id)
+		d.sub, d.next = true, 0
+	end,
+	disc_map_page = function()
+		if disc and disc.item then workshopPage(disc.item.id) end
+	end,
+	disc_map_search = function()
+		local url = disc and Home.mapSearchURL(disc.map)
+		if url and gui and isfunction(gui.OpenURL) then gui.OpenURL(url) end
+	end,
+	-- Find servers' details: a server's map on the Workshop's own search (the
+	-- page's map name, checked to be one), and one of its Workshop items by row.
+	browse_map_search = function(v)
+		local url = Home.mapSearchURL(isstring(v) and v:gsub("%.bsp$", "") or nil)
+		if url and gui and isfunction(gui.OpenURL) then gui.OpenURL(url) end
+	end,
+	browse_ws_item = function(v)
+		local i, n = string.match(tostring(v or ""), "^(%d+):(%d+)$")
+		local address = i and browseAddress(tonumber(i))
+		if address and MeowyClientPackContentItemPage then MeowyClientPackContentItemPage(address, tonumber(n)) end
+	end,
 	browse = function(v) browseStart(v) end,
 	browse_stop = function() browseStop() end,
 	-- Parties (party.lua): "create", "leave", "invite" (Steam's dialog), "stay".
@@ -811,7 +892,7 @@ local handlers = {
 			gone[#gone + 1] = "waiting for a slot on it"
 		end
 		for k = 1, #gone do gone[k] = Home.T(gone[k]) end   -- the log has them in English
-		browse.prepSent, browse.histSentFor = nil, nil
+		browse.prepSent, browse.itemsSent, browse.histSentFor = nil, nil, nil
 		pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.forgot) window.MeowyBrowse.forgot(" .. i .. ", " .. Home.encode(gone) .. ");")
 	end,
 	-- The browser's sort, categories and filters, kept between starts (JSON the page reads back).
@@ -969,10 +1050,18 @@ local function browsePrep()
 	-- ... and its Workshop content in a line ("45 items · 2.1 GB · you have all of it").
 	local facts = MeowyClientPackContentSummary and MeowyClientPackContentSummary(address) or nil
 	local key = (text or facts) and (i .. "|" .. (text or "") .. "|" .. tostring(button == true) .. "|" .. (facts or "")) or nil
-	if key == browse.prepSent then return end   -- (nothing to show, and nothing shown: no call)
-	browse.prepSent = key
-	pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.prep) window.MeowyBrowse.prep(" .. i .. ", "
-		.. Home.encode(text or "") .. ", " .. tostring(button == true) .. ", " .. Home.encode(facts or "") .. ");")
+	if key ~= browse.prepSent then   -- (nothing to show, and nothing shown: no call)
+		browse.prepSent = key
+		pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.prep) window.MeowyBrowse.prep(" .. i .. ", "
+			.. Home.encode(text or "") .. ", " .. tostring(button == true) .. ", " .. Home.encode(facts or "") .. ");")
+	end
+	-- ... and the items themselves, each with a link (MeowyClientPackContentItems).
+	local items = MeowyClientPackContentItems and MeowyClientPackContentItems(address) or nil
+	local itemsKey = items and (i .. "|" .. Home.encode(items)) or nil
+	if itemsKey == browse.itemsSent then return end
+	browse.itemsSent = itemsKey
+	pnlMainMenu:Call("if (window.MeowyBrowse && window.MeowyBrowse.items) window.MeowyBrowse.items(" .. i .. ", "
+		.. (items and Home.encode(items) or "null") .. ");")
 end
 
 local function tick()
@@ -989,7 +1078,7 @@ local function tick()
 		local ready = html.OnDocumentReady
 		html.OnDocumentReady = function(self, url, ...)
 			sent, zoomSent, nextLook, addonsSent, loaded = nil, nil, 0, nil, nil
-			browse.prepSent = nil
+			browse.prepSent, browse.itemsSent = nil, nil
 			browse.colourSent = nil
 			browse.cefAsked = nil
 			browse.langSent = nil
@@ -1067,6 +1156,7 @@ local function tick()
 	end
 	if want then browsePrep() browseFriends() browseHistory(now) end
 	if want or queueSent then queueTell() end
+	if disc and not away then discPump(now) end
 	if want or discSent then discTell() end
 
 	-- The page's zoom (meowy_menu_scale), on whatever it shows: sent when it
