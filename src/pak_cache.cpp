@@ -146,38 +146,58 @@ namespace
 	// --- The patch ---------------------------------------------------------------------
 	constexpr int WILD = -1;
 #ifdef _WIN64
-	// filesystem_stdio.dll x86-64 (GMod 2026.10.26 / 11.04), in CZipPackFile::ReadFromPack:
-	//   lea  rcx, [r13+4]               ; props (after the 4-byte zip-LZMA header)
+	// filesystem_stdio.dll x86-64 (GMod 2026.10.26 / 11.04 / 12.03), in CZipPackFile::ReadFromPack:
+	//   lea  rcx, [rX+4]                ; props (after the 4-byte zip-LZMA header)
 	//   mov  qword [rsp+28h], 5         ; props size
 	//   mov  [rsp+20h], rcx
-	//   lea  r8, [r13+9]                ; src: the entry's buffer + 9
+	//   lea  r8, [rX+9]                 ; src: the entry's buffer + 9
 	//   mov  rcx, [rsp+40h]             ; dest
 	//   lea  r9, [rsp+48h]              ; &srcLen = the entry's whole size (the buffer's)
 	//   lea  rdx, [rsp+38h]             ; &destLen
 	//   call LzmaUncompress             ; <- pointed at the cache
+	// rX, the entry's buffer, is whichever register the compiler picked: r13
+	// up to 11.04, r15 in 12.03. Its bytes are wild here; ShapeOk checks both
+	// leas use the same one.
 	const int kPattern[] = {
-		0x49, 0x8D, 0x4D, 0x04,
+		WILD, 0x8D, WILD, 0x04,
 		0x48, 0xC7, 0x44, 0x24, 0x28, 0x05, 0x00, 0x00, 0x00,
 		0x48, 0x89, 0x4C, 0x24, 0x20,
-		0x4D, 0x8D, 0x45, 0x09,
+		WILD, 0x8D, WILD, 0x09,
 		0x48, 0x8B, 0x4C, 0x24, 0x40,
 		0x4C, 0x8D, 0x4C, 0x24, 0x48,
 		0x48, 0x8D, 0x54, 0x24, 0x38,
 		0xE8, WILD, WILD, WILD, WILD,
 	};
+	// "lea rcx, [rX+disp8]" (REX.W, B for r8-r15; modrm 01 001 rX) and
+	// "lea r8, [rX+disp8]" (REX.WR, the same B; modrm 01 000 rX), rX the same
+	// register and not rsp/r12 (those need a SIB byte).
+	bool ShapeOk(const uint8_t* p)
+	{
+		const uint8_t rexA = p[0], modA = p[2], rexB = p[18], modB = p[20];
+		return (rexA & 0xFE) == 0x48 && (rexB & 0xFE) == 0x4C && (rexA & 1) == (rexB & 1)
+			&& (modA & 0xF8) == 0x48 && (modB & 0xF8) == 0x40 && (modA & 7) == (modB & 7) && (modA & 7) != 4;
+	}
 #else
 	// filesystem_stdio.dll x86 (same builds), the same call, __stdcall:
-	//   push 5 / lea eax,[ecx+4] / push eax / lea eax,[ebp-8] / push eax /
-	//   lea eax,[ecx+9] / push eax / lea eax,[ebp-4] / push eax / push [ebp+14h] / call
+	//   push 5 / lea eax,[ecx+4] / push eax / lea eax,[ebp-A] / push eax /
+	//   lea eax,[ecx+9] / push eax / lea eax,[ebp-B] / push eax / push [ebp+14h] / call
+	// The two locals (&destLen, &srcLen) moved with the frame: -8/-4 up to
+	// 11.04, -0Ch/-8 in 12.03. Their offsets are wild; ShapeOk checks both
+	// are below ebp and different.
 	const int kPattern[] = {
 		0x6A, 0x05,
 		0x8D, 0x41, 0x04, 0x50,
-		0x8D, 0x45, 0xF8, 0x50,
+		0x8D, 0x45, WILD, 0x50,
 		0x8D, 0x41, 0x09, 0x50,
-		0x8D, 0x45, 0xFC, 0x50,
+		0x8D, 0x45, WILD, 0x50,
 		0xFF, 0x75, 0x14,
 		0xE8, WILD, WILD, WILD, WILD,
 	};
+	bool ShapeOk(const uint8_t* p)
+	{
+		const int8_t a = static_cast<int8_t>(p[8]), b = static_cast<int8_t>(p[16]);
+		return a < 0 && b < 0 && a != b;
+	}
 #endif
 	constexpr size_t kPatternLen = sizeof(kPattern) / sizeof(kPattern[0]);
 	constexpr size_t kCallAt = kPatternLen - 5;
@@ -209,7 +229,7 @@ namespace
 		for (size_t i = 0; i < kPatternLen; ++i)
 			if (kPattern[i] != WILD && p[i] != static_cast<uint8_t>(kPattern[i]))
 				return false;
-		return true;
+		return ShapeOk(p);
 	}
 
 	bool WriteCode(uint8_t* at, const void* bytes, size_t len)

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #if defined(_WIN64)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -16,11 +17,9 @@ namespace workshop_fast
 #if defined(_WIN64)
 	namespace
 	{
-		// client.dll (x64) as read on 2026-11-30: table entries (rva) and what they hold.
-		constexpr uintptr_t kAddonsThinkEntry = 0x63e6c8;   // CServerAddons table slot 1
-		constexpr uintptr_t kAddonsThink = 0x59ff0;
-		constexpr uintptr_t kItemStepEntry = 0x63e110;      // CWorkshopDownloader table slot 1
-		constexpr uintptr_t kItemStep = 0x591a0;
+		// CServerAddons' table is found by its RTTI name, so a rebuilt client.dll that
+		// moved it still works (its rva was 0x63e6c8 on 2026-11-30, 0x63e728 on 12.03).
+		// Its Think must still read the fields below, or it's left alone.
 		// CServerAddons fields (byte offsets).
 		constexpr size_t kPendingDetails = 0x28;   // items still waiting for their details request
 		constexpr size_t kQueueSize = 0x50;        // CWorkshopDownloaders waiting for their turn
@@ -134,6 +133,87 @@ namespace workshop_fast
 		}
 	}
 
+	namespace
+	{
+		struct Section
+		{
+			unsigned char* begin = nullptr;
+			size_t size = 0;
+			bool Has(const void* p, size_t n) const
+			{
+				auto* c = static_cast<const unsigned char*>(p);
+				return c >= begin && c + n <= begin + size;
+			}
+		};
+
+		Section FindSection(unsigned char* base, const char* name)
+		{
+			auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+			auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+			IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+			for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++s)
+				if (std::strncmp(reinterpret_cast<const char*>(s->Name), name, IMAGE_SIZEOF_SHORT_NAME) == 0)
+					return Section{ base + s->VirtualAddress, s->Misc.VirtualSize };
+			return Section{};
+		}
+
+		// A class's table slot through MSVC RTTI: the type's name in .data, its
+		// complete object locator in .rdata (signature 1, offset 0, type and self
+		// rva), and the table right after the pointer to that locator.
+		void** FindSlot(unsigned char* base, const char* typeName, int slot)
+		{
+			const Section data = FindSection(base, ".data"), rdata = FindSection(base, ".rdata");
+			if (!data.begin || !rdata.begin)
+				return nullptr;
+			const size_t len = std::strlen(typeName) + 1;
+			unsigned char* name = nullptr;
+			for (unsigned char* p = data.begin; p + len <= data.begin + data.size; ++p)
+				if (std::memcmp(p, typeName, len) == 0)
+				{
+					name = p;
+					break;
+				}
+			if (!name)
+				return nullptr;
+			const uint32_t type = static_cast<uint32_t>(name - 16 - base);
+			void** found = nullptr;
+			for (unsigned char* p = rdata.begin; p + 24 <= rdata.begin + rdata.size; p += 4)
+			{
+				const auto* col = reinterpret_cast<const uint32_t*>(p);
+				const uint32_t self = static_cast<uint32_t>(p - base);
+				if (col[0] != 1 || col[1] != 0 || col[3] != type || col[5] != self)
+					continue;
+				const uint64_t ref = reinterpret_cast<uint64_t>(p);
+				for (unsigned char* q = rdata.begin; q + 8 * (slot + 2) <= rdata.begin + rdata.size; q += 8)
+					if (*reinterpret_cast<const uint64_t*>(q) == ref)
+					{
+						if (found)
+							return nullptr;   // more than one table: don't guess
+						found = reinterpret_cast<void**>(q + 8) + slot;
+					}
+			}
+			return found;
+		}
+
+		// The code reads [rcx+disp] for each field Think must still use.
+		bool ReadsFields(const unsigned char* fn)
+		{
+			bool d28 = false, d5c = false, d88 = false;
+			for (int i = 0; i < 0x80; ++i)
+			{
+				const unsigned char m = fn[i];
+				if ((m & 0xC7) == 0x41)
+				{
+					d28 |= fn[i + 1] == kPendingDetails;
+					d5c |= fn[i + 1] == kRemaining;
+				}
+				else if ((m & 0xC7) == 0x81 && *reinterpret_cast<const uint32_t*>(fn + i + 1) == kRequest)
+					d88 = true;
+			}
+			return d28 && d5c && d88;
+		}
+	}
+
 	bool Install(std::string& why)
 	{
 		if (g_installed)
@@ -145,13 +225,16 @@ namespace workshop_fast
 			return false;
 		}
 		auto* base = reinterpret_cast<unsigned char*>(client);
-		auto** think = reinterpret_cast<void**>(base + kAddonsThinkEntry);
-		auto** step = reinterpret_cast<void**>(base + kItemStepEntry);
-		MEMORY_BASIC_INFORMATION a = {}, b = {};
-		if (!VirtualQuery(think, &a, sizeof(a)) || a.State != MEM_COMMIT || !VirtualQuery(step, &b, sizeof(b)) || b.State != MEM_COMMIT
-			|| *think != base + kAddonsThink || *step != base + kItemStep)
+		const Section text = FindSection(base, ".text");
+		void** think = FindSlot(base, ".?AVCServerAddons@@", 1);
+		if (!think)
 		{
-			why = "not the client.dll build this was made for";
+			why = "CServerAddons' table wasn't found";
+			return false;
+		}
+		if (!text.Has(*think, 0x90) || !ReadsFields(static_cast<const unsigned char*>(*think)))
+		{
+			why = "CServerAddons::Think isn't as expected (a different client.dll build)";
 			return false;
 		}
 		LARGE_INTEGER f;
